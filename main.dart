@@ -591,7 +591,9 @@ class _RootPageState extends State<RootPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        body: IndexedStack(index: _i, children: const [CalcPage(), DesignPage()]),
+        body: IndexedStack(
+            index: _i,
+            children: const [CalcPage(), DesignPage(), StructuralPage()]),
         bottomNavigationBar: Container(
           decoration: const BoxDecoration(
             color: kNavy,
@@ -602,7 +604,8 @@ class _RootPageState extends State<RootPage> {
             child: Row(
               children: [
                 _navItem(0, Icons.calculate_outlined, 'الحساب'),
-                _navItem(1, Icons.architecture_outlined, 'التصميم'),
+                _navItem(1, Icons.architecture, 'المعماري'),
+                _navItem(2, Icons.grid_on, 'الإنشائي'),
               ],
             ),
           ),
@@ -2227,6 +2230,362 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+
+// ---------------------------------------------------------------- structural design
+class StructuralPage extends StatelessWidget {
+  const StructuralPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: app,
+      builder: (context, _) {
+        final r = app.result;
+        return Scaffold(
+          backgroundColor: kBg,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.grid_on, size: 22, color: kGold),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('التصميم الإنشائي',
+                            style: _cairo(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: kNavy)),
+                        Text('قواعد وأعمدة وبلاطات — ومنها تأتي الكميات',
+                            style: _cairo(fontSize: 11, color: kMuted)),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (r == null)
+                  _empty()
+                else ...[
+                  _footings(r),
+                  const SizedBox(height: 14),
+                  _columns(r),
+                  const SizedBox(height: 14),
+                  _slabs(r),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _empty() => Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: kLine),
+        ),
+        child: Text('أدخل بيانات المشروع في «الحساب» أولًا.',
+            style: _cairo(fontSize: 13, color: kInk)),
+      );
+
+  Widget _sheet(String title, String subtitle, Widget drawing,
+          List<List<String>> rows) =>
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: kLine),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title,
+                style: _cairo(
+                    fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+            const SizedBox(height: 2),
+            Text(subtitle, style: _cairo(fontSize: 11, color: kMuted)),
+            const SizedBox(height: 10),
+            AspectRatio(aspectRatio: 1.25, child: drawing),
+            const SizedBox(height: 10),
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(row[0],
+                          style: _cairo(fontSize: 12, color: kInk)),
+                    ),
+                    Text(row[1],
+                        style: _cairo(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: kNavy)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+
+  Widget _footings(Estimate r) {
+    final e = r.elements[0];
+    final side = math.sqrt(app.v['foot_v']! / 0.4);
+    return _sheet(
+      'القواعد',
+      'قاعدة تحت كل عمود — ${n(app.v['col_count']!)} قاعدة',
+      CustomPaint(
+        painter: FootingPlanPainter(
+          lengthM: r.length,
+          widthM: r.width,
+          count: app.v['col_count']!.round(),
+          footingSide: side,
+        ),
+      ),
+      [
+        ['مقاس القاعدة', '${dec(side)} × ${dec(side)} م'],
+        ['عدد القواعد', '${n(app.v['col_count']!)}'],
+        ['حجم الخرسانة', '${dec(e.volume)} م³'],
+        ['وزن الحديد (${n(app.v['steel_foot']!)} كجم/م³)', '${n(e.steelKg)} كجم'],
+      ],
+    );
+  }
+
+  Widget _columns(Estimate r) {
+    final e = r.elements[1];
+    final a = app.v['col_sec']!;
+    final b = a / 0.6;
+    return _sheet(
+      'الأعمدة',
+      'شبكة ${n(app.v['col_count']!)} عمود في الدور × ${n(r.floors)} أدوار',
+      CustomPaint(
+        painter: ColumnGridPainter(
+          lengthM: r.length,
+          widthM: r.width,
+          count: app.v['col_count']!.round(),
+        ),
+      ),
+      [
+        ['قطاع العمود', '${dec(b * 100)} × ${dec(60)} سم'],
+        ['عدد الأعمدة', '${n(app.v['col_count']! * r.floors)}'],
+        ['حجم الخرسانة', '${dec(e.volume)} م³'],
+        ['وزن الحديد (${n(app.v['steel_col']!)} كجم/م³)', '${n(e.steelKg)} كجم'],
+      ],
+    );
+  }
+
+  Widget _slabs(Estimate r) {
+    final e = r.elements[2];
+    return _sheet(
+      'البلاطات',
+      '${r.slabLabel} — سمك ${dec(app.v['slab_t']!)} م',
+      CustomPaint(
+        painter: SlabPlanPainter(
+          lengthM: r.length,
+          widthM: r.width,
+          nx: math.max(2, (r.length / 5).ceil()),
+          ny: math.max(2, (r.width / 5).ceil()),
+          label: r.slabLabel,
+        ),
+      ),
+      [
+        ['مساحة البلاطة', '${dec(r.area)} م² لكل دور'],
+        ['إجمالي المسطح', '${n(r.totalArea)} م²'],
+        ['حجم الخرسانة', '${dec(e.volume)} م³'],
+        ['وزن الحديد', '${n(e.steelKg)} كجم'],
+      ],
+    );
+  }
+}
+
+class FootingPlanPainter extends CustomPainter {
+  final double lengthM, widthM, footingSide;
+  final int count;
+  const FootingPlanPainter(
+      {required this.lengthM,
+      required this.widthM,
+      required this.count,
+      required this.footingSide});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pad = 26.0;
+    final w = size.width - pad * 2;
+    final h = size.height - pad * 2;
+    final rect = Rect.fromLTWH(pad, pad, w, h);
+    canvas.drawRect(
+        rect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = kNavy);
+    final nx = math.max(2, math.sqrt(count).ceil());
+    final ny = math.max(2, (count / nx).ceil());
+    final fp = Paint()..color = kGold.withValues(alpha: 0.85);
+    for (var i = 0; i < nx; i++) {
+      for (var j = 0; j < ny; j++) {
+        if (i * ny + j >= count) continue;
+        final x = pad + (nx == 1 ? w / 2 : w * i / (nx - 1));
+        final y = pad + (ny == 1 ? h / 2 : h * j / (ny - 1));
+        final s = (w / lengthM) * footingSide;
+        canvas.drawRect(
+            Rect.fromCenter(center: Offset(x, y), width: s, height: s), fp);
+      }
+    }
+    _label(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
+    _label(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
+    _label(canvas, 'قاعدة ${dec(footingSide)} × ${dec(footingSide)} م',
+        Offset(size.width / 2, 10), size: 10);
+  }
+
+  void _label(Canvas canvas, String t, Offset at,
+      {double size = 11, Color color = kNavy}) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: t,
+          style: TextStyle(
+              fontFamily: 'Cairo',
+              fontSize: size,
+              color: color,
+              fontWeight: FontWeight.w500)),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant FootingPlanPainter old) => true;
+}
+
+class ColumnGridPainter extends CustomPainter {
+  final double lengthM, widthM;
+  final int count;
+  const ColumnGridPainter(
+      {required this.lengthM, required this.widthM, required this.count});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pad = 26.0;
+    final w = size.width - pad * 2;
+    final h = size.height - pad * 2;
+    final rect = Rect.fromLTWH(pad, pad, w, h);
+    final grid = Paint()
+      ..color = kGold.withValues(alpha: 0.35)
+      ..strokeWidth = 0.8;
+    final nx = math.max(2, math.sqrt(count).ceil());
+    final ny = math.max(2, (count / nx).ceil());
+    for (var i = 0; i < nx; i++) {
+      final x = pad + (nx == 1 ? w / 2 : w * i / (nx - 1));
+      canvas.drawLine(Offset(x, pad), Offset(x, pad + h), grid);
+    }
+    for (var j = 0; j < ny; j++) {
+      final y = pad + (ny == 1 ? h / 2 : h * j / (ny - 1));
+      canvas.drawLine(Offset(pad, y), Offset(pad + w, y), grid);
+    }
+    canvas.drawRect(
+        rect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = kNavy);
+    final col = Paint()..color = kNavy;
+    for (var i = 0; i < nx; i++) {
+      for (var j = 0; j < ny; j++) {
+        if (i * ny + j >= count) continue;
+        final x = pad + (nx == 1 ? w / 2 : w * i / (nx - 1));
+        final y = pad + (ny == 1 ? h / 2 : h * j / (ny - 1));
+        canvas.drawRect(
+            Rect.fromCenter(center: Offset(x, y), width: 10, height: 14), col);
+      }
+    }
+    _label(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
+    _label(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
+    _label(canvas, '$count عمود', Offset(size.width / 2, 10), size: 10);
+  }
+
+  void _label(Canvas canvas, String t, Offset at,
+      {double size = 11, Color color = kNavy}) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: t,
+          style: TextStyle(
+              fontFamily: 'Cairo',
+              fontSize: size,
+              color: color,
+              fontWeight: FontWeight.w500)),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant ColumnGridPainter old) => true;
+}
+
+class SlabPlanPainter extends CustomPainter {
+  final double lengthM, widthM;
+  final int nx, ny;
+  final String label;
+  const SlabPlanPainter(
+      {required this.lengthM,
+      required this.widthM,
+      required this.nx,
+      required this.ny,
+      required this.label});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pad = 26.0;
+    final w = size.width - pad * 2;
+    final h = size.height - pad * 2;
+    canvas.drawRect(
+        Rect.fromLTWH(pad, pad, w, h),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = kNavy);
+    final line = Paint()
+      ..color = kGold.withValues(alpha: 0.5)
+      ..strokeWidth = 0.9;
+    for (var i = 1; i < nx; i++) {
+      final x = pad + w * i / nx;
+      canvas.drawLine(Offset(x, pad), Offset(x, pad + h), line);
+    }
+    for (var j = 1; j < ny; j++) {
+      final y = pad + h * j / ny;
+      canvas.drawLine(Offset(pad, y), Offset(pad + w, y), line);
+    }
+    _label(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
+    _label(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
+    _label(canvas, label, Offset(size.width / 2, 10), size: 10);
+  }
+
+  void _label(Canvas canvas, String t, Offset at,
+      {double size = 11, Color color = kNavy}) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: t,
+          style: TextStyle(
+              fontFamily: 'Cairo',
+              fontSize: size,
+              color: color,
+              fontWeight: FontWeight.w500)),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant SlabPlanPainter old) => true;
 }
 
 
