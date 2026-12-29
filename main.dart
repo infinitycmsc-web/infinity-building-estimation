@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -616,7 +616,7 @@ class _HomePageState extends State<HomePage> {
   String _textReport(Estimate r) {
     final b = StringBuffer()
       ..writeln('INFINITY — تقدير تكلفة مبنى')
-      ..writeln('التاريخ: ${DateFormat('d MMMM y', 'ar').format(DateTime.now())}')
+      ..writeln('التاريخ: ${DateFormat('d/M/y').format(DateTime.now())}')
       ..writeln('أسعار السوق: $_priceDate')
       ..writeln('———————————————')
       ..writeln('نوع المبنى: ${r.buildingType}')
