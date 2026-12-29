@@ -32,6 +32,7 @@ jobs:
           cp main.dart lib/main.dart
           flutter create --org com.infinitycmsc --project-name infinity_estimation --platforms android,web /tmp/tpl
           cp -r /tmp/tpl/android .
+          cp -r /tmp/tpl/web .
           curl -sSL -o assets/fonts/Amiri-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
           ls -l assets/fonts/
           sed -i 's/android:label="[^"]*"/android:label="INFINITY"/' android/app/src/main/AndroidManifest.xml
