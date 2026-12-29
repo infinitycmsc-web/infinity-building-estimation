@@ -87,12 +87,16 @@ const List<Spec> kSpecs = [
   Spec('steel_col', 'حديد الأعمدة', 'كجم/م³', 120, gSteel, 'معادلتك'),
   Spec('steel_flat', 'حديد الفلات سلاب', 'كجم/م³', 120, gSteel, 'معادلتك'),
   Spec('steel_solid', 'حديد السوليد سلاب', 'كجم/م³', 75, gSteel, 'معادلتك'),
-  Spec('slab_t', 'سمك السقف', 'م', 0.20, gElements, 'افتراض — عدّله'),
-  Spec('beam_m3', 'كمرات (سوليد فقط)', 'م³/م²', 0.07, gElements, 'افتراض — عدّله'),
-  Spec('col_sec', 'قطاع العمود', 'م²', 0.15, gElements, 'افتراض: 25×60 سم'),
+  Spec('grid_nx', 'أعمدة في اتجاه الطول', 'عمود', 3, gElements, 'شبكة 3 × 4 = 12 عمود'),
+  Spec('grid_ny', 'أعمدة في اتجاه العرض', 'عمود', 4, gElements, 'افتراض — عدّله'),
+  Spec('foot_l', 'طول القاعدة', 'م', 1.8, gElements, 'افتراض — عدّله'),
+  Spec('foot_w', 'عرض القاعدة', 'م', 1.8, gElements, 'افتراض — عدّله'),
+  Spec('foot_h', 'سمك القاعدة', 'م', 0.45, gElements, 'افتراض — عدّله'),
+  Spec('col_b', 'عرض العمود', 'م', 0.30, gElements, 'افتراض — عدّله'),
+  Spec('col_d', 'عمق العمود', 'م', 0.60, gElements, 'افتراض — عدّله'),
+  Spec('slab_t', 'سمك البلاطة', 'م', 0.20, gElements, 'افتراض — عدّله'),
   Spec('col_h', 'ارتفاع الدور', 'م', 3.0, gElements, 'افتراض — عدّله'),
-  Spec('col_count', 'عدد الأعمدة في الدور', 'عمود', 8, gElements, 'افتراض — عدّله'),
-  Spec('foot_v', 'حجم القاعدة', 'م³/قاعدة', 1.0, gElements, 'افتراض — عدّله'),
+  Spec('beam_m3', 'كمرات (سوليد فقط)', 'م³/م²', 0.07, gElements, 'افتراض — عدّله'),
   Spec('open_pct', 'نسبة الفتحات بالواجهة', '%', 15, gElements, 'افتراض — عدّله'),
   Spec('profit_pct', 'هامش الربح', '%', 30, gProd, 'افتراض — عدّله'),
   Spec('prod_day', 'الإنتاجية اليومية', 'م²/يوم', 250, gProd, 'افتراض — عدّله'),
@@ -240,6 +244,9 @@ class Estimate {
   final double adminPct, contPct;
   final String finishing, buildingType, governorate, slabLabel;
   final double concreteM3, steelKg, cementKg, sandM3, aggM3;
+  final int cols;
+  final double concPerM2, steelPerM2;
+  final List<String> warnings;
   final double durationMonths, workers, techs;
 
   Estimate({
@@ -267,6 +274,10 @@ class Estimate {
     required this.buildingType,
     required this.governorate,
     required this.slabLabel,
+    required this.cols,
+    required this.concPerM2,
+    required this.steelPerM2,
+    required this.warnings,
     required this.concreteM3,
     required this.steelKg,
     required this.cementKg,
@@ -303,11 +314,14 @@ Estimate computeEstimate(AppModel m) {
   final wallArea = perimeter * v['col_h']! * m.floors;
   final facadeArea = wallArea * (1 - v['open_pct']! / 100);
 
+  final cols = (v['grid_nx']! * v['grid_ny']!).round();
+  final footEach = v['foot_l']! * v['foot_w']! * v['foot_h']!;
+  final colSec = v['col_b']! * v['col_d']!;
   final slabT = v['slab_t']!;
   final beams = m.solidSlab ? totalArea * v['beam_m3']! : 0.0;
   final vSlab = totalArea * slabT + beams;
-  final vCol = v['col_count']! * v['col_sec']! * v['col_h']! * m.floors;
-  final vFoot = v['col_count']! * v['foot_v']!;
+  final vCol = cols * colSec * v['col_h']! * m.floors;
+  final vFoot = cols * footEach;
   final vTot = vSlab + vCol + vFoot;
 
   final slabRatio = m.solidSlab ? v['steel_solid']! : v['steel_flat']!;
@@ -322,11 +336,11 @@ Estimate computeEstimate(AppModel m) {
 
   final elements = [
     Elem('قواعد', vFoot, sFoot,
-        '${n(v['col_count']!)} قاعدة × ${dec(v['foot_v']!)} م³ — ${n(v['steel_foot']!)} كجم/م³'),
+        '${n(cols)} قاعدة × ${dec(v['foot_l']!)}×${dec(v['foot_w']!)}×${dec(v['foot_h']!)} م = ${dec(vFoot)} م³ — حديد ${n(v['steel_foot']!)} كجم/م³'),
     Elem('أعمدة', vCol, sCol,
-        '${n(v['col_count']!)} عمود × ${dec(v['col_sec']!)} م² × ${dec(v['col_h']!)} م × ${n(m.floors)} دور — ${n(v['steel_col']!)} كجم/م³'),
+        '${n(cols)} عمود × ${dec(v['col_b']!)}×${dec(v['col_d']!)} م × ${dec(v['col_h']!)} م × ${n(m.floors)} دور = ${dec(vCol)} م³ — حديد ${n(v['steel_col']!)} كجم/م³'),
     Elem(m.solidSlab ? 'أسقف سوليد سلاب' : 'أسقف فلات سلاب', vSlab, sSlab,
-        '${n(totalArea)} م² × ${dec(slabT)} م${m.solidSlab ? ' + كمرات ${dec(v['beam_m3']!)} م³/م²' : ''} — ${n(slabRatio)} كجم/م³'),
+        '${n(totalArea)} م² × ${dec(slabT)} م${m.solidSlab ? ' + كمرات ${dec(v['beam_m3']!)} م³/م²' : ''} = ${dec(vSlab)} م³ — حديد ${n(slabRatio)} كجم/م³'),
   ];
 
   final lines = <Line>[];
@@ -386,6 +400,18 @@ Estimate computeEstimate(AppModel m) {
 
   final months = m.floors * v['days_floor']! / 26;
 
+  final concPerM2 = vTot / totalArea;
+  final steelPerM2 = steelKg / totalArea;
+  final warnings = <String>[];
+  if (concPerM2 < 0.25 || concPerM2 > 0.40) {
+    warnings.add(
+        'الخرسانة ${dec(concPerM2)} م³/م² خارج المدى المعتاد 0.25–0.40 — راجع سمك البلاطة أو مقاسات القواعد والأعمدة.');
+  }
+  if (steelPerM2 < 45 || steelPerM2 > 65) {
+    warnings.add(
+        'الحديد ${dec(steelPerM2)} كجم/م² خارج المدى المعتاد للمسكن 45–65 — راجع معاملات الحديد لكل م³ أو سمك البلاطة.');
+  }
+
   return Estimate(
     length: m.length,
     width: m.width,
@@ -411,6 +437,10 @@ Estimate computeEstimate(AppModel m) {
     buildingType: m.buildingType,
     governorate: m.governorate,
     slabLabel: m.solidSlab ? 'سوليد سلاب' : 'فلات سلاب',
+    cols: cols,
+    concPerM2: concPerM2,
+    steelPerM2: steelPerM2,
+    warnings: warnings,
     concreteM3: vTot,
     steelKg: steelKg,
     cementKg: cementKg,
@@ -1112,7 +1142,49 @@ class _CalcPageState extends State<CalcPage> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text('الخرسانة ${dec(r.concPerM2)} م³/م²',
+                    style: _cairo(fontSize: 11, color: kInk)),
+              ),
+              Expanded(
+                child: Text('الحديد ${dec(r.steelPerM2)} كجم/م²',
+                    textAlign: TextAlign.left,
+                    style: _cairo(fontSize: 11, color: kInk)),
+              ),
+            ],
+          ),
+          if (r.warnings.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final w in r.warnings)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF4E5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFF0D3A6)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        size: 15, color: Color(0xFFB4771A)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(w,
+                          style: _cairo(
+                              fontSize: 10.5,
+                              color: const Color(0xFF7A5312),
+                              height: 1.6)),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 10),
           Row(
             children: [
               const Icon(Icons.info_outline, size: 14, color: kMuted),
@@ -2133,6 +2205,38 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            if (app.result != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: kLine),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('ما تعنيه افتراضاتك الآن',
+                        style: _cairo(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: kNavy)),
+                    const SizedBox(height: 6),
+                    for (final e in app.result!.elements)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Text('${e.label}: ${e.assumption}',
+                            style: _cairo(fontSize: 10.5, color: kMuted, height: 1.6)),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                        'الإجمالي: ${dec(app.result!.concreteM3)} م³ خرسانة (${dec(app.result!.concPerM2)} م³/م²) — ${n(app.result!.steelKg)} كجم حديد (${dec(app.result!.steelPerM2)} كجم/م²)',
+                        style: _cairo(fontSize: 10.5, color: kNavy, height: 1.6)),
+                  ],
+                ),
+              ),
+            ],
             for (final g in groups) ...[
               const SizedBox(height: 16),
               Text(g,
@@ -2269,13 +2373,48 @@ class StructuralPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 if (r == null)
-                  _empty()
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: kLine),
+                    ),
+                    child: Text('أدخل بيانات المشروع في «الحساب» أولًا.',
+                        style: _cairo(fontSize: 13, color: kInk)),
+                  )
                 else ...[
-                  _footings(r),
+                  _totals(r),
                   const SizedBox(height: 14),
-                  _columns(r),
+                  _sheet(r, 0, CustomPaint(
+                    painter: FootingPlanPainter(
+                      lengthM: r.length,
+                      widthM: r.width,
+                      nx: app.v['grid_nx']!.round(),
+                      ny: app.v['grid_ny']!.round(),
+                      footingL: app.v['foot_l']!,
+                      footingW: app.v['foot_w']!,
+                    ),
+                  )),
                   const SizedBox(height: 14),
-                  _slabs(r),
+                  _sheet(r, 1, CustomPaint(
+                    painter: ColumnGridPainter(
+                      lengthM: r.length,
+                      widthM: r.width,
+                      nx: app.v['grid_nx']!.round(),
+                      ny: app.v['grid_ny']!.round(),
+                    ),
+                  )),
+                  const SizedBox(height: 14),
+                  _sheet(r, 2, CustomPaint(
+                    painter: SlabPlanPainter(
+                      lengthM: r.length,
+                      widthM: r.width,
+                      nx: math.max(2, (r.length / 5).ceil()),
+                      ny: math.max(2, (r.width / 5).ceil()),
+                      label: '${r.slabLabel} — ${dec(app.v['slab_t']!)} م',
+                    ),
+                  )),
                 ],
               ],
             ),
@@ -2285,20 +2424,7 @@ class StructuralPage extends StatelessWidget {
     );
   }
 
-  Widget _empty() => Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: kLine),
-        ),
-        child: Text('أدخل بيانات المشروع في «الحساب» أولًا.',
-            style: _cairo(fontSize: 13, color: kInk)),
-      );
-
-  Widget _sheet(String title, String subtitle, Widget drawing,
-          List<List<String>> rows) =>
-      Container(
+  Widget _totals(Estimate r) => Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -2308,146 +2434,184 @@ class StructuralPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
+            Text('ملخص العناصر',
                 style: _cairo(
                     fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
-            const SizedBox(height: 2),
-            Text(subtitle, style: _cairo(fontSize: 11, color: kMuted)),
-            const SizedBox(height: 10),
-            AspectRatio(aspectRatio: 1.25, child: drawing),
-            const SizedBox(height: 10),
-            for (final row in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(row[0],
-                          style: _cairo(fontSize: 12, color: kInk)),
-                    ),
-                    Text(row[1],
-                        style: _cairo(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: kNavy)),
-                  ],
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                    child: _mini('إجمالي الخرسانة',
+                        '${dec(r.concreteM3)} م³', '${dec(r.concPerM2)} م³/م²')),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: _mini('إجمالي الحديد',
+                        '${n(r.steelKg / 1000)} طن', '${dec(r.steelPerM2)} كجم/م²')),
+              ],
+            ),
+            if (r.warnings.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              for (final w in r.warnings)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4E5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF0D3A6)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.warning_amber_rounded,
+                          size: 16, color: Color(0xFFB4771A)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(w,
+                            style: _cairo(
+                                fontSize: 10.5,
+                                color: const Color(0xFF7A5312),
+                                height: 1.6)),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+            ],
           ],
         ),
       );
 
-  Widget _footings(Estimate r) {
-    final e = r.elements[0];
-    final side = math.sqrt(app.v['foot_v']! / 0.4);
-    return _sheet(
-      'القواعد',
-      'قاعدة تحت كل عمود — ${n(app.v['col_count']!)} قاعدة',
-      CustomPaint(
-        painter: FootingPlanPainter(
-          lengthM: r.length,
-          widthM: r.width,
-          count: app.v['col_count']!.round(),
-          footingSide: side,
+  Widget _mini(String label, String value, String sub) => Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: kCream,
+          borderRadius: BorderRadius.circular(12),
         ),
-      ),
-      [
-        ['مقاس القاعدة', '${dec(side)} × ${dec(side)} م'],
-        ['عدد القواعد', '${n(app.v['col_count']!)}'],
-        ['حجم الخرسانة', '${dec(e.volume)} م³'],
-        ['وزن الحديد (${n(app.v['steel_foot']!)} كجم/م³)', '${n(e.steelKg)} كجم'],
-      ],
-    );
-  }
-
-  Widget _columns(Estimate r) {
-    final e = r.elements[1];
-    final a = app.v['col_sec']!;
-    final b = a / 0.6;
-    return _sheet(
-      'الأعمدة',
-      'شبكة ${n(app.v['col_count']!)} عمود في الدور × ${n(r.floors)} أدوار',
-      CustomPaint(
-        painter: ColumnGridPainter(
-          lengthM: r.length,
-          widthM: r.width,
-          count: app.v['col_count']!.round(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: _cairo(fontSize: 11, color: kMuted)),
+            const SizedBox(height: 4),
+            Text(value,
+                style: _cairo(
+                    fontSize: 16, fontWeight: FontWeight.w800, color: kNavy)),
+            Text(sub, style: _cairo(fontSize: 10.5, color: kMuted)),
+          ],
         ),
-      ),
-      [
-        ['قطاع العمود', '${dec(b * 100)} × ${dec(60)} سم'],
-        ['عدد الأعمدة', '${n(app.v['col_count']! * r.floors)}'],
-        ['حجم الخرسانة', '${dec(e.volume)} م³'],
-        ['وزن الحديد (${n(app.v['steel_col']!)} كجم/م³)', '${n(e.steelKg)} كجم'],
-      ],
-    );
-  }
+      );
 
-  Widget _slabs(Estimate r) {
-    final e = r.elements[2];
-    return _sheet(
-      'البلاطات',
+  Widget _sheet(Estimate r, int i, Widget drawing) {
+    final e = r.elements[i];
+    final titles = ['القواعد', 'الأعمدة', 'البلاطات'];
+    final subs = [
+      'قاعدة تحت كل عمود — ${n(r.cols)} قاعدة',
+      'شبكة ${n(app.v['grid_nx']!)} × ${n(app.v['grid_ny']!)} = ${n(r.cols)} عمود × ${n(r.floors)} أدوار',
       '${r.slabLabel} — سمك ${dec(app.v['slab_t']!)} م',
-      CustomPaint(
-        painter: SlabPlanPainter(
-          lengthM: r.length,
-          widthM: r.width,
-          nx: math.max(2, (r.length / 5).ceil()),
-          ny: math.max(2, (r.width / 5).ceil()),
-          label: r.slabLabel,
-        ),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kLine),
       ),
-      [
-        ['مساحة البلاطة', '${dec(r.area)} م² لكل دور'],
-        ['إجمالي المسطح', '${n(r.totalArea)} م²'],
-        ['حجم الخرسانة', '${dec(e.volume)} م³'],
-        ['وزن الحديد', '${n(e.steelKg)} كجم'],
-      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titles[i],
+              style: _cairo(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+          const SizedBox(height: 2),
+          Text(subs[i], style: _cairo(fontSize: 11, color: kMuted)),
+          const SizedBox(height: 10),
+          AspectRatio(aspectRatio: 1.25, child: drawing),
+          const SizedBox(height: 10),
+          Text(e.assumption,
+              style: _cairo(fontSize: 10.5, color: kMuted, height: 1.6)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text('حجم الخرسانة',
+                    style: _cairo(fontSize: 12, color: kInk)),
+              ),
+              Text('${dec(e.volume)} م³',
+                  style: _cairo(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: kNavy)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Text('وزن الحديد',
+                    style: _cairo(fontSize: 12, color: kInk)),
+              ),
+              Text('${n(e.steelKg)} كجم',
+                  style: _cairo(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: kNavy)),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
 class FootingPlanPainter extends CustomPainter {
-  final double lengthM, widthM, footingSide;
-  final int count;
+  final double lengthM, widthM, footingL, footingW;
+  final int nx, ny;
   const FootingPlanPainter(
       {required this.lengthM,
       required this.widthM,
-      required this.count,
-      required this.footingSide});
+      required this.nx,
+      required this.ny,
+      required this.footingL,
+      required this.footingW});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pad = 26.0;
+    final pad = 30.0;
     final w = size.width - pad * 2;
     final h = size.height - pad * 2;
-    final rect = Rect.fromLTWH(pad, pad, w, h);
     canvas.drawRect(
-        rect,
+        Rect.fromLTWH(pad, pad, w, h),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
-          ..color = kNavy);
-    final nx = math.max(2, math.sqrt(count).ceil());
-    final ny = math.max(2, (count / nx).ceil());
-    final fp = Paint()..color = kGold.withValues(alpha: 0.85);
+          ..strokeWidth = 1.2
+          ..color = kNavy.withValues(alpha: 0.5));
+    final fp = Paint()..color = kGold.withValues(alpha: 0.9);
+    final sx = w / lengthM;
+    final sy = h / widthM;
     for (var i = 0; i < nx; i++) {
       for (var j = 0; j < ny; j++) {
-        if (i * ny + j >= count) continue;
         final x = pad + (nx == 1 ? w / 2 : w * i / (nx - 1));
         final y = pad + (ny == 1 ? h / 2 : h * j / (ny - 1));
-        final s = (w / lengthM) * footingSide;
         canvas.drawRect(
-            Rect.fromCenter(center: Offset(x, y), width: s, height: s), fp);
+            Rect.fromCenter(
+                center: Offset(x, y), width: footingL * sx, height: footingW * sy),
+            fp);
+        canvas.drawRect(
+            Rect.fromCenter(
+                center: Offset(x, y), width: footingL * sx, height: footingW * sy),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1
+              ..color = kNavy);
       }
     }
-    _label(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
-    _label(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
-    _label(canvas, 'قاعدة ${dec(footingSide)} × ${dec(footingSide)} م',
-        Offset(size.width / 2, 10), size: 10);
+    _lbl(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
+    _lbl(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
+    _lbl(canvas, 'قاعدة ${dec(footingL)}×${dec(footingW)} م',
+        Offset(size.width / 2, 12),
+        size: 10);
   }
 
-  void _label(Canvas canvas, String t, Offset at,
+  void _lbl(Canvas canvas, String t, Offset at,
       {double size = 11, Color color = kNavy}) {
     final tp = TextPainter(
       text: TextSpan(
@@ -2468,21 +2632,21 @@ class FootingPlanPainter extends CustomPainter {
 
 class ColumnGridPainter extends CustomPainter {
   final double lengthM, widthM;
-  final int count;
+  final int nx, ny;
   const ColumnGridPainter(
-      {required this.lengthM, required this.widthM, required this.count});
+      {required this.lengthM,
+      required this.widthM,
+      required this.nx,
+      required this.ny});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pad = 26.0;
+    final pad = 30.0;
     final w = size.width - pad * 2;
     final h = size.height - pad * 2;
-    final rect = Rect.fromLTWH(pad, pad, w, h);
     final grid = Paint()
-      ..color = kGold.withValues(alpha: 0.35)
+      ..color = kGold.withValues(alpha: 0.4)
       ..strokeWidth = 0.8;
-    final nx = math.max(2, math.sqrt(count).ceil());
-    final ny = math.max(2, (count / nx).ceil());
     for (var i = 0; i < nx; i++) {
       final x = pad + (nx == 1 ? w / 2 : w * i / (nx - 1));
       canvas.drawLine(Offset(x, pad), Offset(x, pad + h), grid);
@@ -2492,27 +2656,27 @@ class ColumnGridPainter extends CustomPainter {
       canvas.drawLine(Offset(pad, y), Offset(pad + w, y), grid);
     }
     canvas.drawRect(
-        rect,
+        Rect.fromLTWH(pad, pad, w, h),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
-          ..color = kNavy);
+          ..strokeWidth = 1.2
+          ..color = kNavy.withValues(alpha: 0.5));
     final col = Paint()..color = kNavy;
     for (var i = 0; i < nx; i++) {
       for (var j = 0; j < ny; j++) {
-        if (i * ny + j >= count) continue;
         final x = pad + (nx == 1 ? w / 2 : w * i / (nx - 1));
         final y = pad + (ny == 1 ? h / 2 : h * j / (ny - 1));
         canvas.drawRect(
-            Rect.fromCenter(center: Offset(x, y), width: 10, height: 14), col);
+            Rect.fromCenter(center: Offset(x, y), width: 9, height: 15), col);
       }
     }
-    _label(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
-    _label(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
-    _label(canvas, '$count عمود', Offset(size.width / 2, 10), size: 10);
+    _lbl(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
+    _lbl(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
+    _lbl(canvas, '$nx × $ny = ${nx * ny} عمود', Offset(size.width / 2, 12),
+        size: 10);
   }
 
-  void _label(Canvas canvas, String t, Offset at,
+  void _lbl(Canvas canvas, String t, Offset at,
       {double size = 11, Color color = kNavy}) {
     final tp = TextPainter(
       text: TextSpan(
@@ -2544,7 +2708,7 @@ class SlabPlanPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final pad = 26.0;
+    final pad = 30.0;
     final w = size.width - pad * 2;
     final h = size.height - pad * 2;
     canvas.drawRect(
@@ -2564,12 +2728,12 @@ class SlabPlanPainter extends CustomPainter {
       final y = pad + h * j / ny;
       canvas.drawLine(Offset(pad, y), Offset(pad + w, y), line);
     }
-    _label(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
-    _label(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
-    _label(canvas, label, Offset(size.width / 2, 10), size: 10);
+    _lbl(canvas, '${dec(lengthM)} م', Offset(size.width / 2, size.height - 12));
+    _lbl(canvas, '${dec(widthM)} م', Offset(12, size.height / 2));
+    _lbl(canvas, label, Offset(size.width / 2, 12), size: 10);
   }
 
-  void _label(Canvas canvas, String t, Offset at,
+  void _lbl(Canvas canvas, String t, Offset at,
       {double size = 11, Color color = kNavy}) {
     final tp = TextPainter(
       text: TextSpan(
