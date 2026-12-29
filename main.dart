@@ -96,6 +96,7 @@ const List<Spec> kSpecs = [
   Spec('open_pct', 'نسبة الفتحات بالواجهة', '%', 15, gElements, 'افتراض — عدّله'),
   Spec('profit_pct', 'هامش الربح', '%', 30, gProd, 'افتراض — عدّله'),
   Spec('prod_day', 'الإنتاجية اليومية', 'م²/يوم', 250, gProd, 'افتراض — عدّله'),
+  Spec('days_floor', 'مدة تنفيذ الدور', 'يوم/دور', 45, gProd, 'افتراض — عدّله'),
   Spec('workers', 'عمال لكل 1000 م²', 'عامل', 58, gProd, 'افتراض — عدّله'),
   Spec('techs', 'فنيين لكل 1000 م²', 'فني', 13, gProd, 'افتراض — عدّله'),
 ];
@@ -383,7 +384,7 @@ Estimate computeEstimate(AppModel m) {
   final profit = cost * v['profit_pct']! / 100;
   final total = cost + profit;
 
-  final months = totalArea / math.max(v['prod_day']!, 1) / 26;
+  final months = m.floors * v['days_floor']! / 26;
 
   return Estimate(
     length: m.length,
@@ -696,7 +697,7 @@ class _CalcPageState extends State<CalcPage> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('INFINITY.',
+              Text('INFINITY',
                   style: _cairo(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
