@@ -2471,7 +2471,7 @@ class StructuralPage extends StatelessWidget {
   }
 
   Widget _dxfButton(Estimate r) => InkWell(
-        onTap: () => _exportDxf(r),
+        onTap: () => _exportDxf(r, context),
         borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18),
@@ -2488,7 +2488,7 @@ class StructuralPage extends StatelessWidget {
         ),
       );
 
-  Future<void> _exportDxf(Estimate r) async {
+  Future<void> _exportDxf(Estimate r, BuildContext context) async {
     try {
       final data = buildStructuralDxf(app, r);
       final dir = await getTemporaryDirectory();
@@ -2498,7 +2498,6 @@ class StructuralPage extends StatelessWidget {
           subject: 'INFINITY — لوحة إنشائية DXF',
           text: 'ستة شيتات: قواعد وأعمدة، تفاصيل القواعد بالسيخ L، مسقط الأعمدة وجدولها، تسليح البلاطة، جدول التسليح، وملاحظات. تفتح في أوتوكاد وتتحفظ DWG.');
     } catch (e) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('تعذر إنشاء ملف DXF')));
     }
@@ -4061,14 +4060,14 @@ class _DxfPageState extends State<DxfPage> {
               _card('البلاطات', [
                 'عدد اللوحات: ${n(r.slabs.length)} — المساحة ${dec(r.slabArea)} م²',
                 for (final s in r.slabs.take(8))
-                  '${s.layer}: ${dec(s.area)} م² — سماكة ${s.thickness > 0 ? '${dec(s.thickness * 100, 0)} سم' : 'غير معروفة'}${s.closed ? '' : ' — غير مغلقة'}',
+                  '${s.layer}: ${dec(s.area)} م² — سماكة ${s.thickness > 0 ? '${dec(s.thickness * 100)} سم' : 'غير معروفة'}${s.closed ? '' : ' — غير مغلقة'}',
                 if (r.slabs.length > 8) '… و${n(r.slabs.length - 8)} لوحة أخرى',
               ]),
               const SizedBox(height: 12),
               _card('الكمرات والفتحات', [
                 'الكمرات: ${n(r.beams.length)} خطًا بطول ${dec(r.beamLength)} م',
                 for (final b in r.beams.take(6))
-                  '${b.layer}: عرض ${dec(b.width * 100, 0)} سم — طول ${dec(b.length)} م',
+                  '${b.layer}: عرض ${dec(b.width * 100)} سم — طول ${dec(b.length)} م',
                 'الفتحات: ${n(r.voidsCount)} بمساحة ${dec(r.voidsArea)} م²',
                 if (r.unread.isNotEmpty) 'كيانات لم تُقرأ: ${r.unread.join(', ')}',
               ]),
