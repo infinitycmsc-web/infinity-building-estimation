@@ -1,0 +1,69 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Scaffold Android project
+        run: |
+          mkdir -p lib assets/fonts
+          cp main.dart lib/main.dart
+          flutter create --org com.infinitycmsc --project-name infinity_estimation --platforms android /tmp/tpl
+          cp -r /tmp/tpl/android .
+          curl -sSL -o assets/fonts/Amiri-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
+          ls -l assets/fonts/
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text(encoding='utf-8')
+          s = re.sub(r'android:label="[^"]*"', 'android:label="INFINITY"', s)
+          p.write_text(s, encoding='utf-8')
+          print('label patched')
+          PY
+
+      - name: Fixed signing key (stable across builds)
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 -d <<'B64' > "$HOME/.android/debug.keystore"
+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
+B64
+          ls -l "$HOME/.android/debug.keystore"
+
+      - name: Build
+        run: |
+          flutter --version
+          flutter pub get
+          flutter build apk --release
+
+      - name: Keep the APK as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: infinity-estimation-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish to a download link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: INFINITY estimation v1.0.${{ github.run_number }}
+          files: build/app/outputs/flutter-apk/app-release.apk
