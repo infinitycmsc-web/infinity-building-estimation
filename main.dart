@@ -33,6 +33,9 @@ const Map<String, double> kCoefficients = {
   'aggregate_m3_per_m2': 0.18,
 };
 
+const double kFloorHeight = 3.0;
+const double kOpeningAllowance = 0.15; // نسبة الفتحات من مساحة الواجهات
+
 const Map<String, double> kFinishingMultiplier = {
   'اقتصادي': 0.80,
   'متوسط': 1.00,
@@ -95,6 +98,14 @@ class Estimate {
   final double total;
   final double adminPercent;
   final double contingencyPercent;
+  final Map<String, double> lineQty;
+  final Map<String, String> lineUnit;
+  final Map<String, double> unitPrices;
+  final Map<String, String> lineNotes;
+  final Set<String> includedLines;
+  final double perimeter;
+  final double wallAreaGross;
+  final double facadeArea;
 
   Estimate({
     required this.area,
@@ -111,9 +122,18 @@ class Estimate {
     required this.total,
     required this.adminPercent,
     required this.contingencyPercent,
+    required this.lineQty,
+    required this.lineUnit,
+    required this.unitPrices,
+    required this.lineNotes,
+    required this.includedLines,
+    required this.perimeter,
+    required this.wallAreaGross,
+    required this.facadeArea,
   });
 
   double get perM2 => totalArea == 0 ? 0 : total / totalArea;
+  double get side => _sqrt(area);
 }
 
 Estimate computeEstimate({
@@ -127,6 +147,9 @@ Estimate computeEstimate({
   required Map<String, double> prices,
 }) {
   final total = area * floors;
+  final perimeter = 4 * _sqrt(area);
+  final wallAreaGross = perimeter * kFloorHeight * floors;
+  final facadeArea = wallAreaGross * (1 - kOpeningAllowance);
   final q = <String, double>{
     'concrete_m3': total * kCoefficients['concrete_m3_per_m2']!,
     'steel_kg': total * kCoefficients['steel_kg_per_m2']!,
@@ -135,15 +158,56 @@ Estimate computeEstimate({
     'aggregate_m3': total * kCoefficients['aggregate_m3_per_m2']!,
   };
   final multiplier = kFinishingMultiplier[finishing] ?? 1.0;
+  final lineQty = <String, double>{
+    'concrete': q['concrete_m3']!,
+    'steel': q['steel_kg']!,
+    'cement': q['cement_bag']!,
+    'sand': q['sand_m3']!,
+    'aggregate': q['aggregate_m3']!,
+    'labor': total,
+    'finishing': total,
+    'facade': facadeArea,
+  };
+  final lineUnit = <String, String>{
+    'concrete': 'م³',
+    'steel': 'كجم',
+    'cement': 'شيكارة',
+    'sand': 'م³',
+    'aggregate': 'م³',
+    'labor': 'م²',
+    'finishing': 'م²',
+    'facade': 'م²',
+  };
+  final unitPrices = <String, double>{
+    'concrete': prices['concrete']!,
+    'steel': prices['steel']!,
+    'cement': prices['cement']!,
+    'sand': prices['sand']!,
+    'aggregate': prices['aggregate']!,
+    'labor': prices['labor']!,
+    'finishing': prices['finishing_per_m2']! * multiplier,
+    'facade': prices['facade_per_m2']!,
+  };
+  final lineNotes = <String, String>{
+    'concrete': 'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط',
+    'steel': 'كمية الحديد = المسطح × معامل الحديد',
+    'cement': 'كمية استرشادية — داخل بند الخرسانة، لا تُضاف مرة ثانية',
+    'sand': 'كمية استرشادية — داخل بند الخرسانة، لا تُضاف مرة ثانية',
+    'aggregate': 'كمية استرشادية — داخل بند الخرسانة، لا تُضاف مرة ثانية',
+    'labor': 'المصنعية × إجمالي المسطح',
+    'finishing': 'السعر بعد معامل مستوى التشطيب (${kNum.format(multiplier)}×)',
+    'facade': 'المحيط × ${kNum.format(kFloorHeight)} م × الأدوار − ${kNum.format(kOpeningAllowance * 100)}٪ فتحات',
+  };
+  const included = <String>{'cement', 'sand', 'aggregate'};
   final c = <String, double>{
-    'concrete': q['concrete_m3']! * prices['concrete']!,
-    'steel': q['steel_kg']! * prices['steel']!,
-    'cement': q['cement_bag']! * prices['cement']!,
-    'sand': q['sand_m3']! * prices['sand']!,
-    'aggregate': q['aggregate_m3']! * prices['aggregate']!,
-    'labor': total * prices['labor']!,
-    'finishing': total * prices['finishing_per_m2']! * multiplier,
-    'facade': total * prices['facade_per_m2']!,
+    'concrete': lineQty['concrete']! * unitPrices['concrete']!,
+    'steel': lineQty['steel']! * unitPrices['steel']!,
+    'cement': 0,
+    'sand': 0,
+    'aggregate': 0,
+    'labor': lineQty['labor']! * unitPrices['labor']!,
+    'finishing': lineQty['finishing']! * unitPrices['finishing']!,
+    'facade': lineQty['facade']! * unitPrices['facade']!,
   };
   final direct = c.values.fold<double>(0, (a, b) => a + b);
   final admin = direct * adminPercent / 100;
@@ -163,8 +227,17 @@ Estimate computeEstimate({
     total: direct + admin + contingency,
     adminPercent: adminPercent,
     contingencyPercent: contingencyPercent,
+    lineQty: lineQty,
+    lineUnit: lineUnit,
+    unitPrices: unitPrices,
+    lineNotes: lineNotes,
+    includedLines: included,
+    perimeter: perimeter,
+    wallAreaGross: wallAreaGross,
+    facadeArea: facadeArea,
   );
 }
+
 
 const Color kNavy = Color(0xFF101C32);
 const Color kNavy2 = Color(0xFF182A48);
@@ -372,7 +445,7 @@ class _HomePageState extends State<HomePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Text('تصور كتلي 3D',
+            Text('تصور كتلي ثلاثي الأبعاد',
                 style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
             const Spacer(),
             Text('${qty(r.floors)} أدوار',
@@ -701,22 +774,22 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 8),
           _row('خرسانة', '${qty2(r.quantities['concrete_m3']!)} م³'),
           _row('حديد تسليح', '${qty(r.quantities['steel_kg']!)} كجم'),
-          _row('أسمنت', '${qty(r.quantities['cement_bag']!)} شيكارة'),
-          _row('رمل', '${qty2(r.quantities['sand_m3']!)} م³'),
-          _row('زلط / سن', '${qty2(r.quantities['aggregate_m3']!)} م³'),
+          _row('أسمنت (داخل بند الخرسانة)', '${qty(r.quantities['cement_bag']!)} شيكارة'),
+          _row('رمل (داخل بند الخرسانة)', '${qty2(r.quantities['sand_m3']!)} م³'),
+          _row('زلط / سن (داخل بند الخرسانة)', '${qty2(r.quantities['aggregate_m3']!)} م³'),
           _notesField(_qtyNotes, 'ملاحظات على الكميات'),
           const SizedBox(height: 18),
           Text('تفصيل التكلفة',
               style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
           const SizedBox(height: 8),
-          _row('خرسانة جاهزة', money(r.costs['concrete']!)),
-          _row('حديد تسليح', money(r.costs['steel']!)),
-          _row('أسمنت', money(r.costs['cement']!)),
-          _row('رمل', money(r.costs['sand']!)),
-          _row('زلط / سن', money(r.costs['aggregate']!)),
-          _row('مصنعية', money(r.costs['labor']!)),
-          _row('تشطيب — ${r.finishing}', money(r.costs['finishing']!)),
-          _row('واجهات', money(r.costs['facade']!)),
+          _costLine('خرسانة جاهزة', r, 'concrete'),
+          _costLine('حديد تسليح', r, 'steel'),
+          _costLine('أسمنت', r, 'cement'),
+          _costLine('رمل', r, 'sand'),
+          _costLine('زلط / سن', r, 'aggregate'),
+          _costLine('مصنعية', r, 'labor'),
+          _costLine('تشطيب — ${r.finishing}', r, 'finishing'),
+          _costLine('واجهات', r, 'facade'),
           _notesField(_costNotes, 'ملاحظات على بنود التكلفة'),
           const Divider(height: 22),
           _row('التكلفة المباشرة', money(r.direct), bold: true),
@@ -734,6 +807,7 @@ class _HomePageState extends State<HomePage> {
             ),
             child: Text(
               'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
+              'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط، لذلك لا تُضاف تكلفتها مرة ثانية. '
               'الأسعار المستخدمة بتاريخ $_priceDate، وأي تغير في السوق بعدها غير مشمول.',
               style: _cairo(fontSize: 11.5, color: const Color(0xFF70551E), height: 1.7),
             ),
@@ -814,6 +888,47 @@ class _HomePageState extends State<HomePage> {
         ),
       );
 
+  Widget _costLine(String label, Estimate r, String key) {
+    final q = r.lineQty[key] ?? 0;
+    final unit = r.lineUnit[key] ?? '';
+    final price = r.unitPrices[key] ?? 0;
+    final cost = r.costs[key] ?? 0;
+    final note = r.lineNotes[key] ?? '';
+    final included = r.includedLines.contains(key);
+    final basis = '${qty2(q)} $unit × ${money(price)}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(label,
+                    softWrap: true,
+                    style: _cairo(fontSize: 13, color: kInk)),
+              ),
+              const SizedBox(width: 10),
+              Text(included ? '٠' : money(cost),
+                  softWrap: false,
+                  style: _cairo(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: included ? const Color(0xFF9AA5B4) : kInk)),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(note.isEmpty ? basis : '$basis · $note',
+              style: _cairo(
+                  fontSize: 10.5,
+                  color: const Color(0xFF718096),
+                  height: 1.5)),
+        ],
+      ),
+    );
+  }
+
   String _textReport(Estimate r) {
     final b = StringBuffer()
       ..writeln('INFINITY — تقدير تكلفة مبنى')
@@ -832,6 +947,16 @@ class _HomePageState extends State<HomePage> {
       ..writeln('أسمنت: ${kNum.format(r.quantities['cement_bag'])} شيكارة')
       ..writeln('رمل: ${kNum2.format(r.quantities['sand_m3'])} م³')
       ..writeln('زلط: ${kNum2.format(r.quantities['aggregate_m3'])} م³')
+      ..writeln('———————————————')
+      ..writeln('تفصيل التكلفة:')
+      ..writeln('خرسانة جاهزة: ${qty2(r.lineQty['concrete']!)} م³ × ${money(r.unitPrices['concrete']!)} = ${money(r.costs['concrete']!)}')
+      ..writeln('حديد تسليح: ${qty(r.lineQty['steel']!)} كجم × ${money(r.unitPrices['steel']!)} = ${money(r.costs['steel']!)}')
+      ..writeln('أسمنت: ${qty(r.lineQty['cement']!)} شيكارة — داخل بند الخرسانة (٠)')
+      ..writeln('رمل: ${qty2(r.lineQty['sand']!)} م³ — داخل بند الخرسانة (٠)')
+      ..writeln('زلط / سن: ${qty2(r.lineQty['aggregate']!)} م³ — داخل بند الخرسانة (٠)')
+      ..writeln('مصنعية: ${qty(r.lineQty['labor']!)} م² × ${money(r.unitPrices['labor']!)} = ${money(r.costs['labor']!)}')
+      ..writeln('تشطيب — ${r.finishing}: ${qty(r.lineQty['finishing']!)} م² × ${money(r.unitPrices['finishing']!)} = ${money(r.costs['finishing']!)}')
+      ..writeln('واجهات: ${qty(r.facadeArea)} م² × ${money(r.unitPrices['facade']!)} = ${money(r.costs['facade']!)}')
       ..writeln('———————————————')
       ..writeln('التكلفة المباشرة: ${money(r.direct)}')
       ..writeln('مصروفات إدارية (${kNum.format(r.adminPercent)}%): ${money(r.admin)}')
@@ -885,6 +1010,32 @@ class _HomePageState extends State<HomePage> {
         );
       }
 
+      pw.Widget costLine(String label, String key) {
+        final q = r.lineQty[key] ?? 0;
+        final unit = r.lineUnit[key] ?? '';
+        final price = r.unitPrices[key] ?? 0;
+        final cost = r.costs[key] ?? 0;
+        final note = r.lineNotes[key] ?? '';
+        final included = r.includedLines.contains(key);
+        final small = pw.TextStyle(font: font, fontSize: 8.5, color: PdfColors.grey700);
+        return pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 3),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(label, style: base),
+                  pw.Text(included ? '٠' : money(cost), style: head),
+                ],
+              ),
+              pw.Text('${qty2(q)} $unit × ${money(price)}${note.isEmpty ? '' : ' · $note'}', style: small),
+            ],
+          ),
+        );
+      }
+
       doc.addPage(
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
@@ -913,14 +1064,14 @@ class _HomePageState extends State<HomePage> {
             pw.Divider(),
             pw.Text('تفصيل التكلفة', style: head),
             pw.SizedBox(height: 4),
-            kv('خرسانة جاهزة', money(r.costs['concrete']!)),
-            kv('حديد تسليح', money(r.costs['steel']!)),
-            kv('أسمنت', money(r.costs['cement']!)),
-            kv('رمل', money(r.costs['sand']!)),
-            kv('زلط / سن', money(r.costs['aggregate']!)),
-            kv('مصنعية', money(r.costs['labor']!)),
-            kv('تشطيب — ${r.finishing}', money(r.costs['finishing']!)),
-            kv('واجهات', money(r.costs['facade']!)),
+            costLine('خرسانة جاهزة', 'concrete'),
+            costLine('حديد تسليح', 'steel'),
+            costLine('أسمنت', 'cement'),
+            costLine('رمل', 'sand'),
+            costLine('زلط / سن', 'aggregate'),
+            costLine('مصنعية', 'labor'),
+            costLine('تشطيب — ${r.finishing}', 'finishing'),
+            costLine('واجهات', 'facade'),
             pw.Divider(),
             kv('التكلفة المباشرة', money(r.direct)),
             kv('مصروفات إدارية (${kNum.format(r.adminPercent)}%)', money(r.admin)),
@@ -934,6 +1085,7 @@ class _HomePageState extends State<HomePage> {
             pw.SizedBox(height: 10),
             pw.Text(
               'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
+              'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط، لذلك لا تُضاف تكلفتها مرة ثانية. '
               'الأسعار بتاريخ $_priceDate، وأي تغير في السوق بعدها غير مشمول.',
               style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey800),
             ),
