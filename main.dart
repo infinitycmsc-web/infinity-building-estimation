@@ -1,61 +1,39 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:excel/excel.dart' as xl;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart' hide TextDirection;
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
-const String kPricesUrl =
-    'https://infinitycmsc-web.github.io/infinity-building-estimation/pricing.json';
+// ---------------------------------------------------------------- palette
+const Color kNavy = Color(0xFF0B1B33);
+const Color kNavy2 = Color(0xFF16304F);
+const Color kGold = Color(0xFFD4A548);
+const Color kGoldSoft = Color(0xFFF3E3BE);
+const Color kCream = Color(0xFFF7F4EC);
+const Color kBg = Color(0xFFF2F4F7);
+const Color kInk = Color(0xFF16233A);
+const Color kMuted = Color(0xFF7A869A);
+const Color kLine = Color(0xFFE2E7EE);
+const Color kGreen = Color(0xFF1E8E5A);
+const Color kBlue = Color(0xFF2F6FD0);
 
-const Map<String, double> kDefaultPrices = {
-  'concrete': 4050,
-  'steel': 41,
-  'cement': 210,
-  'sand': 440,
-  'aggregate': 450,
-  'labor': 450,
-  'finishing_per_m2': 4750,
-  'facade_per_m2': 250,
-};
+// ---------------------------------------------------------------- numbers
+final NumberFormat _nf0 = NumberFormat('#,##0', 'en');
+final NumberFormat _nf2 = NumberFormat('#,##0.##', 'en');
 
-const Map<String, double> kCoefficients = {
-  'concrete_m3_per_m2': 0.32,
-  'steel_kg_per_m2': 45,
-  'cement_bag_per_m2': 2.5,
-  'sand_m3_per_m2': 0.12,
-  'aggregate_m3_per_m2': 0.18,
-};
-
-const double kFloorHeight = 3.0;
-const double kOpeningAllowance = 0.15; // نسبة الفتحات من مساحة الواجهات
-
-const Map<String, double> kFinishingMultiplier = {
-  'اقتصادي': 0.80,
-  'متوسط': 1.00,
-  'سوبر لوكس': 1.35,
-  'ألترا لوكس': 1.70,
-};
-
-const String kDefaultPriceDate = '2026-12-29';
-
-const Map<String, String> kPriceLabels = {
-  'concrete': 'خرسانة جاهزة (م³)',
-  'steel': 'حديد تسليح (كجم)',
-  'cement': 'أسمنت (شيكارة 50 كجم)',
-  'sand': 'رمل (م³)',
-  'aggregate': 'زلط / سن (م³)',
-  'labor': 'مصنعية (م²)',
-  'finishing_per_m2': 'تشطيب (م²)',
-  'facade_per_m2': 'واجهات (م²)',
-};
-
+String n(num v) => _nf0.format(v.round());
+String dec(num v) => _nf2.format(v);
+String money(num v) => '${n(v)} ج.م';
+String qty(num v) => _nf0.format(v.round());
+String qty2(num v) => _nf2.format(v);
 
 TextStyle _cairo({
   double? fontSize,
@@ -73,180 +51,379 @@ TextStyle _cairo({
       letterSpacing: letterSpacing,
     );
 
-final NumberFormat kNum = NumberFormat('#,##0', 'ar_EG');
-final NumberFormat kNum2 = NumberFormat('#,##0.##', 'ar_EG');
+// ---------------------------------------------------------------- settings
+class Spec {
+  final String key;
+  final String label;
+  final String unit;
+  final double def;
+  final String group;
+  final String? note;
+  const Spec(this.key, this.label, this.unit, this.def, this.group, [this.note]);
+}
 
-double _sqrt(double v) => math.sqrt(v);
+const String gPrices = 'الأسعار';
+const String gConcrete = 'معاملات الخرسانة';
+const String gSteel = 'معاملات الحديد';
+const String gElements = 'افتراضات العناصر';
+const String gProd = 'الإنتاجية والربح';
 
-String _thinGroup(String s) => s.replaceAll('\u066C', '\u2009');
-String money(num v) => '${_thinGroup(kNum.format(v.round()))} ج.م';
-String qty(num v) => _thinGroup(kNum.format(v.round()));
-String qty2(num v) => _thinGroup(kNum2.format(v));
+const List<Spec> kSpecs = [
+  Spec('p_concrete', 'خرسانة جاهزة (سعري)', 'ج.م/م³', 2600, gPrices,
+      'سعرك أنت — 29 ديسمبر 2026'),
+  Spec('p_concrete_pub', 'خرسانة جاهزة (السعر المنشور)', 'ج.م/م³', 4050, gPrices,
+      'وزارة الإسكان — نشرة 27 نوفمبر 2026'),
+  Spec('p_steel', 'حديد تسليح', 'ج.م/كجم', 41, gPrices, 'اليوم السابع — 29 ديسمبر 2026'),
+  Spec('p_cement', 'أسمنت (شيكارة 50 كجم)', 'ج.م', 210, gPrices, 'اليوم السابع — 29 ديسمبر 2026'),
+  Spec('p_sand', 'رمل', 'ج.م/م³', 440, gPrices, 'تشطيبي — 28 ديسمبر 2026'),
+  Spec('p_aggregate', 'زلط / سن', 'ج.م/م³', 450, gPrices, 'بورصة مصر — 29 ديسمبر 2026'),
+  Spec('p_labor', 'مصنعية', 'ج.م/م²', 450, gPrices, 'مشتقة من 900–1100 ج.م/م³ ÷ 0.32'),
+  Spec('p_finishing', 'تشطيب (أساس متوسط)', 'ج.م/م²', 4750, gPrices, 'كايا / شلبي — ديسمبر 2026'),
+  Spec('p_facade', 'واجهات', 'ج.م/م²', 250, gPrices, 'العلمانية / سعدي — نوفمبر 2026'),
+  Spec('cement_kg', 'أسمنت', 'كجم/م³ خرسانة', 350, gConcrete, 'معادلتك'),
+  Spec('sand_m3', 'رمل', 'م³/م³ خرسانة', 0.4, gConcrete, 'معادلتك'),
+  Spec('agg_m3', 'سن', 'م³/م³ خرسانة', 0.8, gConcrete, 'معادلتك'),
+  Spec('steel_foot', 'حديد القواعد', 'كجم/م³', 45, gSteel, 'معادلتك'),
+  Spec('steel_col', 'حديد الأعمدة', 'كجم/م³', 120, gSteel, 'معادلتك'),
+  Spec('steel_flat', 'حديد الفلات سلاب', 'كجم/م³', 120, gSteel, 'معادلتك'),
+  Spec('steel_solid', 'حديد السوليد سلاب', 'كجم/م³', 75, gSteel, 'معادلتك'),
+  Spec('slab_t', 'سمك السقف', 'م', 0.20, gElements, 'افتراض — عدّله'),
+  Spec('beam_m3', 'كمرات (سوليد فقط)', 'م³/م²', 0.07, gElements, 'افتراض — عدّله'),
+  Spec('col_sec', 'قطاع العمود', 'م²', 0.15, gElements, 'افتراض: 25×60 سم'),
+  Spec('col_h', 'ارتفاع الدور', 'م', 3.0, gElements, 'افتراض — عدّله'),
+  Spec('col_count', 'عدد الأعمدة في الدور', 'عمود', 8, gElements, 'افتراض — عدّله'),
+  Spec('foot_v', 'حجم القاعدة', 'م³/قاعدة', 1.0, gElements, 'افتراض — عدّله'),
+  Spec('open_pct', 'نسبة الفتحات بالواجهة', '%', 15, gElements, 'افتراض — عدّله'),
+  Spec('profit_pct', 'هامش الربح', '%', 30, gProd, 'افتراض — عدّله'),
+  Spec('prod_day', 'الإنتاجية اليومية', 'م²/يوم', 250, gProd, 'افتراض — عدّله'),
+  Spec('workers', 'عمال لكل 1000 م²', 'عامل', 58, gProd, 'افتراض — عدّله'),
+  Spec('techs', 'فنيين لكل 1000 م²', 'فني', 13, gProd, 'افتراض — عدّله'),
+];
+
+Map<String, double> defaultSettings() =>
+    {for (final s in kSpecs) s.key: s.def};
+
+class AppModel extends ChangeNotifier {
+  Map<String, double> v = defaultSettings();
+  double get price => v['p_concrete']!;
+  bool readyMix = true;
+  bool solidSlab = false;
+  String buildingType = 'سكني';
+  String finishing = 'متوسط';
+  String governorate = 'القاهرة';
+  double length = 15;
+  double width = 10;
+  int floors = 4;
+  double adminPct = 5;
+  double contPct = 7;
+  Estimate? result;
+  String priceDate = '2026-12-29';
+  String priceOrigin = 'أسعار مدمجة في التطبيق';
+  String projectNotes = '';
+  String qtyNotes = '';
+  String costNotes = '';
+  String resultNotes = '';
+
+  Future<File> _file() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/infinity_settings.json');
+  }
+
+  Future<void> load() async {
+    try {
+      final f = await _file();
+      if (!await f.exists()) return;
+      final m = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final s = m['settings'] as Map<String, dynamic>?;
+      if (s != null) {
+        for (final e in s.entries) {
+          v[e.key] = (e.value as num).toDouble();
+        }
+      }
+      readyMix = (m['ready_mix'] as bool?) ?? readyMix;
+      solidSlab = (m['solid_slab'] as bool?) ?? solidSlab;
+      buildingType = (m['type'] as String?) ?? buildingType;
+      finishing = (m['finishing'] as String?) ?? finishing;
+      governorate = (m['gov'] as String?) ?? governorate;
+      length = (m['length'] as num?)?.toDouble() ?? length;
+      width = (m['width'] as num?)?.toDouble() ?? width;
+      floors = (m['floors'] as num?)?.toInt() ?? floors;
+      adminPct = (m['admin'] as num?)?.toDouble() ?? adminPct;
+      contPct = (m['cont'] as num?)?.toDouble() ?? contPct;
+      projectNotes = (m['n1'] as String?) ?? '';
+      qtyNotes = (m['n2'] as String?) ?? '';
+      costNotes = (m['n3'] as String?) ?? '';
+      resultNotes = (m['n4'] as String?) ?? '';
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> save() async {
+    try {
+      final f = await _file();
+      await f.writeAsString(jsonEncode({
+        'settings': v,
+        'ready_mix': readyMix,
+        'solid_slab': solidSlab,
+        'type': buildingType,
+        'finishing': finishing,
+        'gov': governorate,
+        'length': length,
+        'width': width,
+        'floors': floors,
+        'admin': adminPct,
+        'cont': contPct,
+        'n1': projectNotes,
+        'n2': qtyNotes,
+        'n3': costNotes,
+        'n4': resultNotes,
+      }));
+    } catch (_) {}
+  }
+
+  void resetPrices() {
+    for (final s in kSpecs) {
+      if (s.group == gPrices) v[s.key] = s.def;
+    }
+    save();
+    notifyListeners();
+  }
+
+  void set(String k, double x) {
+    v[k] = x;
+    save();
+    notifyListeners();
+  }
+
+  void calculate() {
+    result = computeEstimate(this);
+    save();
+    notifyListeners();
+  }
+
+  double get area => length * width;
+  double get totalArea => area * floors;
+}
+
+final AppModel app = AppModel();
+
+// ---------------------------------------------------------------- model
+class Elem {
+  final String label;
+  final double volume;
+  final double steelKg;
+  final String assumption;
+  const Elem(this.label, this.volume, this.steelKg, this.assumption);
+}
+
+class Line {
+  final String label;
+  final String group;
+  final double qty;
+  final String unit;
+  final double price;
+  final double cost;
+  final bool included;
+  final String note;
+  const Line(this.label, this.group, this.qty, this.unit, this.price, this.cost,
+      this.included, this.note);
+}
 
 class Estimate {
-  final double area;
-  final int floors;
-  final double totalArea;
-  final String finishing;
-  final String buildingType;
-  final String governorate;
-  final Map<String, double> quantities;
-  final Map<String, double> costs;
-  final double direct;
-  final double admin;
-  final double contingency;
-  final double total;
-  final double adminPercent;
-  final double contingencyPercent;
-  final Map<String, double> lineQty;
-  final Map<String, String> lineUnit;
-  final Map<String, double> unitPrices;
-  final Map<String, String> lineNotes;
-  final Set<String> includedLines;
-  final double perimeter;
-  final double wallAreaGross;
-  final double facadeArea;
+  final double length, width, area, floors, totalArea, perimeter;
+  final double wallArea, facadeArea;
+  final List<Elem> elements;
+  final List<Line> lines;
+  final double direct, admin, contingency, cost, profit, profitPct;
+  final double total, perM2;
+  final double adminPct, contPct;
+  final String finishing, buildingType, governorate, slabLabel;
+  final double concreteM3, steelKg, cementKg, sandM3, aggM3;
+  final double durationMonths, workers, techs;
 
   Estimate({
+    required this.length,
+    required this.width,
     required this.area,
     required this.floors,
     required this.totalArea,
-    required this.finishing,
-    required this.buildingType,
-    required this.governorate,
-    required this.quantities,
-    required this.costs,
+    required this.perimeter,
+    required this.wallArea,
+    required this.facadeArea,
+    required this.elements,
+    required this.lines,
     required this.direct,
     required this.admin,
     required this.contingency,
+    required this.cost,
+    required this.profit,
+    required this.profitPct,
     required this.total,
-    required this.adminPercent,
-    required this.contingencyPercent,
-    required this.lineQty,
-    required this.lineUnit,
-    required this.unitPrices,
-    required this.lineNotes,
-    required this.includedLines,
-    required this.perimeter,
-    required this.wallAreaGross,
-    required this.facadeArea,
+    required this.perM2,
+    required this.adminPct,
+    required this.contPct,
+    required this.finishing,
+    required this.buildingType,
+    required this.governorate,
+    required this.slabLabel,
+    required this.concreteM3,
+    required this.steelKg,
+    required this.cementKg,
+    required this.sandM3,
+    required this.aggM3,
+    required this.durationMonths,
+    required this.workers,
+    required this.techs,
   });
 
-  double get perM2 => totalArea == 0 ? 0 : total / totalArea;
-  double get side => _sqrt(area);
+  double cat(String g) =>
+      lines.where((l) => l.group == g).fold<double>(0, (a, b) => a + b.cost);
 }
 
-Estimate computeEstimate({
-  required double area,
-  required int floors,
-  required String finishing,
-  required String buildingType,
-  required String governorate,
-  required double adminPercent,
-  required double contingencyPercent,
-  required Map<String, double> prices,
-}) {
-  final total = area * floors;
-  final perimeter = 4 * _sqrt(area);
-  final wallAreaGross = perimeter * kFloorHeight * floors;
-  final facadeArea = wallAreaGross * (1 - kOpeningAllowance);
-  final q = <String, double>{
-    'concrete_m3': total * kCoefficients['concrete_m3_per_m2']!,
-    'steel_kg': total * kCoefficients['steel_kg_per_m2']!,
-    'cement_bag': total * kCoefficients['cement_bag_per_m2']!,
-    'sand_m3': total * kCoefficients['sand_m3_per_m2']!,
-    'aggregate_m3': total * kCoefficients['aggregate_m3_per_m2']!,
-  };
-  final multiplier = kFinishingMultiplier[finishing] ?? 1.0;
-  final lineQty = <String, double>{
-    'concrete': q['concrete_m3']!,
-    'steel': q['steel_kg']!,
-    'cement': q['cement_bag']!,
-    'sand': q['sand_m3']!,
-    'aggregate': q['aggregate_m3']!,
-    'labor': total,
-    'finishing': total,
-    'facade': facadeArea,
-  };
-  final lineUnit = <String, String>{
-    'concrete': 'م³',
-    'steel': 'كجم',
-    'cement': 'شيكارة',
-    'sand': 'م³',
-    'aggregate': 'م³',
-    'labor': 'م²',
-    'finishing': 'م²',
-    'facade': 'م²',
-  };
-  final unitPrices = <String, double>{
-    'concrete': prices['concrete']!,
-    'steel': prices['steel']!,
-    'cement': prices['cement']!,
-    'sand': prices['sand']!,
-    'aggregate': prices['aggregate']!,
-    'labor': prices['labor']!,
-    'finishing': prices['finishing_per_m2']! * multiplier,
-    'facade': prices['facade_per_m2']!,
-  };
-  final lineNotes = <String, String>{
-    'concrete': 'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط',
-    'steel': 'كمية الحديد = المسطح × معامل الحديد',
-    'cement': 'كمية استرشادية — داخل بند الخرسانة، لا تُضاف مرة ثانية',
-    'sand': 'كمية استرشادية — داخل بند الخرسانة، لا تُضاف مرة ثانية',
-    'aggregate': 'كمية استرشادية — داخل بند الخرسانة، لا تُضاف مرة ثانية',
-    'labor': 'المصنعية × إجمالي المسطح',
-    'finishing': 'السعر بعد معامل مستوى التشطيب (${kNum.format(multiplier)}×)',
-    'facade': 'المحيط × ${kNum.format(kFloorHeight)} م × الأدوار − ${kNum.format(kOpeningAllowance * 100)}٪ فتحات',
-  };
-  const included = <String>{'cement', 'sand', 'aggregate'};
-  final c = <String, double>{
-    'concrete': lineQty['concrete']! * unitPrices['concrete']!,
-    'steel': lineQty['steel']! * unitPrices['steel']!,
-    'cement': 0,
-    'sand': 0,
-    'aggregate': 0,
-    'labor': lineQty['labor']! * unitPrices['labor']!,
-    'finishing': lineQty['finishing']! * unitPrices['finishing']!,
-    'facade': lineQty['facade']! * unitPrices['facade']!,
-  };
-  final direct = c.values.fold<double>(0, (a, b) => a + b);
-  final admin = direct * adminPercent / 100;
-  final contingency = (direct + admin) * contingencyPercent / 100;
+double _finishingMultiplier(String level) {
+  switch (level) {
+    case 'اقتصادي':
+      return 0.80;
+    case 'متوسط':
+      return 1.0;
+    case 'سوبر لوكس':
+      return 1.35;
+    case 'ألترا لوكس':
+      return 1.70;
+  }
+  return 1.0;
+}
+
+Estimate computeEstimate(AppModel m) {
+  final v = m.v;
+  final area = m.length * m.width;
+  final totalArea = area * m.floors;
+  final perimeter = 2 * (m.length + m.width);
+  final wallArea = perimeter * v['col_h']! * m.floors;
+  final facadeArea = wallArea * (1 - v['open_pct']! / 100);
+
+  final slabT = v['slab_t']!;
+  final beams = m.solidSlab ? totalArea * v['beam_m3']! : 0.0;
+  final vSlab = totalArea * slabT + beams;
+  final vCol = v['col_count']! * v['col_sec']! * v['col_h']! * m.floors;
+  final vFoot = v['col_count']! * v['foot_v']!;
+  final vTot = vSlab + vCol + vFoot;
+
+  final slabRatio = m.solidSlab ? v['steel_solid']! : v['steel_flat']!;
+  final sFoot = vFoot * v['steel_foot']!;
+  final sCol = vCol * v['steel_col']!;
+  final sSlab = vSlab * slabRatio;
+  final steelKg = sFoot + sCol + sSlab;
+
+  final cementKg = vTot * v['cement_kg']!;
+  final sandM3 = vTot * v['sand_m3']!;
+  final aggM3 = vTot * v['agg_m3']!;
+
+  final elements = [
+    Elem('قواعد', vFoot, sFoot,
+        '${n(v['col_count']!)} قاعدة × ${dec(v['foot_v']!)} م³ — ${n(v['steel_foot']!)} كجم/م³'),
+    Elem('أعمدة', vCol, sCol,
+        '${n(v['col_count']!)} عمود × ${dec(v['col_sec']!)} م² × ${dec(v['col_h']!)} م × ${n(m.floors)} دور — ${n(v['steel_col']!)} كجم/م³'),
+    Elem(m.solidSlab ? 'أسقف سوليد سلاب' : 'أسقف فلات سلاب', vSlab, sSlab,
+        '${n(totalArea)} م² × ${dec(slabT)} م${m.solidSlab ? ' + كمرات ${dec(v['beam_m3']!)} م³/م²' : ''} — ${n(slabRatio)} كجم/م³'),
+  ];
+
+  final lines = <Line>[];
+  final concreteCost = m.readyMix ? vTot * v['p_concrete']! : 0.0;
+  final materialCost = m.readyMix
+      ? 0.0
+      : cementKg / 50 * v['p_cement']! + sandM3 * v['p_sand']! + aggM3 * v['p_aggregate']!;
+
+  lines.add(Line(
+      m.readyMix ? 'خرسانة جاهزة' : 'مواد خرسانة موقع',
+      'هيكل',
+      vTot,
+      'م³',
+      m.readyMix ? v['p_concrete']! : 0,
+      concreteCost,
+      false,
+      m.readyMix
+          ? 'يشمل الأسمنت والرمل والزلط — لا تُحسب مرة ثانية'
+          : 'أسمنت + رمل + سن محسوبة بالبنود التالية'));
+
+  lines.add(Line('أسمنت', 'هيكل', cementKg / 50, 'شيكارة', v['p_cement']!,
+      m.readyMix ? 0 : cementKg / 50 * v['p_cement']!, m.readyMix,
+      '${n(cementKg)} كجم ÷ 50 كجم'));
+
+  lines.add(Line('رمل', 'هيكل', sandM3, 'م³', v['p_sand']!,
+      m.readyMix ? 0 : sandM3 * v['p_sand']!, m.readyMix,
+      '${dec(v['sand_m3']!)} م³ لكل م³ خرسانة'));
+
+  lines.add(Line('زلط / سن', 'هيكل', aggM3, 'م³', v['p_aggregate']!,
+      m.readyMix ? 0 : aggM3 * v['p_aggregate']!, m.readyMix,
+      '${dec(v['agg_m3']!)} م³ لكل م³ خرسانة'));
+
+  lines.add(Line('حديد تسليح', 'هيكل', steelKg, 'كجم', v['p_steel']!,
+      steelKg * v['p_steel']!, false, 'قواعد ${n(sFoot)} + أعمدة ${n(sCol)} + أسقف ${n(sSlab)} كجم'));
+
+  final mult = _finishingMultiplier(m.finishing);
+  final finishingCost = totalArea * v['p_finishing']! * mult;
+  lines.add(Line('تشطيب — ${m.finishing}', 'تشطيبات', totalArea, 'م²',
+      v['p_finishing']! * mult, finishingCost, false,
+      'السعر بعد معامل المستوى (${dec(mult)}×)'));
+
+  final laborCost = totalArea * v['p_labor']!;
+  lines.add(Line('مصنعية', 'تشطيبات', totalArea, 'م²', v['p_labor']!, laborCost,
+      false, 'المصنعية × إجمالي المسطح'));
+
+  final facadeCost = facadeArea * v['p_facade']!;
+  lines.add(Line('واجهات', 'واجهات', facadeArea, 'م²', v['p_facade']!,
+      facadeCost, false,
+      'محيط ${n(perimeter)} م × ${dec(v['col_h']!)} م × ${n(m.floors)} دور − ${n(v['open_pct']!)}٪ فتحات'));
+
+  final direct = concreteCost + materialCost + steelKg * v['p_steel']! + finishingCost + laborCost + facadeCost;
+  final admin = direct * m.adminPct / 100;
+  final contingency = (direct + admin) * m.contPct / 100;
+  final cost = direct + admin + contingency;
+  final profit = cost * v['profit_pct']! / 100;
+  final total = cost + profit;
+
+  final months = totalArea / math.max(v['prod_day']!, 1) / 26;
+
   return Estimate(
+    length: m.length,
+    width: m.width,
     area: area,
-    floors: floors,
-    totalArea: total,
-    finishing: finishing,
-    buildingType: buildingType,
-    governorate: governorate,
-    quantities: q,
-    costs: c,
+    floors: m.floors.toDouble(),
+    totalArea: totalArea,
+    perimeter: perimeter,
+    wallArea: wallArea,
+    facadeArea: facadeArea,
+    elements: elements,
+    lines: lines,
     direct: direct,
     admin: admin,
     contingency: contingency,
-    total: direct + admin + contingency,
-    adminPercent: adminPercent,
-    contingencyPercent: contingencyPercent,
-    lineQty: lineQty,
-    lineUnit: lineUnit,
-    unitPrices: unitPrices,
-    lineNotes: lineNotes,
-    includedLines: included,
-    perimeter: perimeter,
-    wallAreaGross: wallAreaGross,
-    facadeArea: facadeArea,
+    cost: cost,
+    profit: profit,
+    profitPct: v['profit_pct']!,
+    total: total,
+    perM2: totalArea == 0 ? 0 : total / totalArea,
+    adminPct: m.adminPct,
+    contPct: m.contPct,
+    finishing: m.finishing,
+    buildingType: m.buildingType,
+    governorate: m.governorate,
+    slabLabel: m.solidSlab ? 'سوليد سلاب' : 'فلات سلاب',
+    concreteM3: vTot,
+    steelKg: steelKg,
+    cementKg: cementKg,
+    sandM3: sandM3,
+    aggM3: aggM3,
+    durationMonths: months,
+    workers: totalArea / 1000 * v['workers']!,
+    techs: totalArea / 1000 * v['techs']!,
   );
 }
 
 
-const Color kNavy = Color(0xFF101C32);
-const Color kNavy2 = Color(0xFF182A48);
-const Color kGold = Color(0xFFC6A15B);
-const Color kBg = Color(0xFFF3F5F8);
-const Color kInk = Color(0xFF172235);
-
+// ---------------------------------------------------------------- app shell
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
   runApp(const InfinityApp());
 }
 
@@ -268,146 +445,473 @@ class InfinityApp extends StatelessWidget {
           surface: Colors.white,
         ),
       ),
-      home: const HomePage(),
+      home: const SplashPage(),
     );
   }
 }
 
-class HomePage extends StatefulWidget {
-  const HomePage({super.key});
-
+class SplashPage extends StatefulWidget {
+  const SplashPage({super.key});
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<SplashPage> createState() => _SplashPageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  final _areaCtrl = TextEditingController(text: '150');
-  final _floorsCtrl = TextEditingController(text: '4');
-  final _adminCtrl = TextEditingController(text: '5');
-  final _reserveCtrl = TextEditingController(text: '7');
-
-  final _projectNotes = TextEditingController();
-  final _qtyNotes = TextEditingController();
-  final _costNotes = TextEditingController();
-  final _resultNotes = TextEditingController();
-
-  double _yaw = -0.7;
-  double _pitch = 0.32;
-  double _zoom = 1.0;
-  double _baseZoom = 1.0;
-  Offset _lastFocal = Offset.zero;
-
-  String _type = 'سكني';
-  String _finishing = 'متوسط';
-  String _governorate = 'القاهرة';
-
-  Map<String, double> _prices = Map<String, double>.from(kDefaultPrices);
-  String _priceDate = kDefaultPriceDate;
-  String _priceOrigin = 'أسعار مدمجة في التطبيق';
-  bool _loadingPrices = false;
-
-  Estimate? _result;
-
+class _SplashPageState extends State<SplashPage> {
   @override
   void initState() {
     super.initState();
-    _loadCachedPrices();
-    _refreshPrices(silent: true);
-  }
-
-  @override
-  void dispose() {
-    _areaCtrl.dispose();
-    _floorsCtrl.dispose();
-    _adminCtrl.dispose();
-    _reserveCtrl.dispose();
-    _projectNotes.dispose();
-    _qtyNotes.dispose();
-    _costNotes.dispose();
-    _resultNotes.dispose();
-    super.dispose();
-  }
-
-  Future<File> _cacheFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/infinity_prices.json');
-  }
-
-  Future<void> _loadCachedPrices() async {
-    try {
-      final f = await _cacheFile();
-      if (!await f.exists()) return;
-      final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-      final prices = (data['unit_prices'] as Map).map(
-        (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
-      );
+    app.load().then((_) {
+      app.calculate();
       if (!mounted) return;
-      setState(() {
-        _prices = Map<String, double>.from(kDefaultPrices)..addAll(prices);
-        _priceDate = (data['last_updated'] ?? _priceDate).toString();
-        _priceOrigin = 'أسعار محفوظة على الجهاز';
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _refreshPrices({bool silent = false}) async {
-    setState(() => _loadingPrices = true);
-    try {
-      final res = await http
-          .get(Uri.parse(kPricesUrl))
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        final prices = (data['unit_prices'] as Map).map(
-          (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
-        );
-        final f = await _cacheFile();
-        await f.writeAsString(jsonEncode(data));
+      Future.delayed(const Duration(milliseconds: 1400), () {
         if (!mounted) return;
-        setState(() {
-          _prices = Map<String, double>.from(kDefaultPrices)..addAll(prices);
-          _priceDate = (data['last_updated'] ?? _priceDate).toString();
-          _priceOrigin = 'أسعار محدثة من الإنترنت';
-        });
-      }
-    } catch (_) {
-      if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('لا يوجد اتصال — يتم استخدام آخر أسعار محفوظة')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loadingPrices = false);
-    }
-  }
-
-  void _calculate() {
-    final area = double.tryParse(_areaCtrl.text.trim()) ?? 0;
-    final floors = int.tryParse(_floorsCtrl.text.trim()) ?? 0;
-    if (area <= 0 || floors <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أدخل مسطحًا وعدد أدوار صحيحين')),
-      );
-      return;
-    }
-    final admin = double.tryParse(_adminCtrl.text.trim()) ?? 0;
-    final reserve = double.tryParse(_reserveCtrl.text.trim()) ?? 0;
-    setState(() {
-      _result = computeEstimate(
-        area: area,
-        floors: floors,
-        finishing: _finishing,
-        buildingType: _type,
-        governorate: _governorate,
-        adminPercent: admin.clamp(0, 100),
-        contingencyPercent: reserve.clamp(0, 100),
-        prices: _prices,
-      );
+        Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const RootPage()));
+      });
     });
   }
 
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: kNavy,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const CustomPaint(painter: SkylinePainter()),
+            SafeArea(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 150,
+                    height: 90,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                          colors: [Color(0xFFF0D38A), kGold, Color(0xFF9C7420)]),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Center(
+                      child: Text('∞',
+                          style: _cairo(
+                              fontSize: 64,
+                              fontWeight: FontWeight.w700,
+                              color: kNavy)),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Text('INFINITY',
+                      style: _cairo(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 3)),
+                  const SizedBox(height: 8),
+                  Text('Building Cost & Quantity Estimation',
+                      style: _cairo(fontSize: 13, color: kGoldSoft)),
+                  const SizedBox(height: 6),
+                  Text('حاسبة تكلفة وحصر المباني باحترافية',
+                      style: _cairo(fontSize: 13, color: Colors.white70)),
+                  const SizedBox(height: 40),
+                  SizedBox(
+                    width: 200,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: const LinearProgressIndicator(
+                        minHeight: 7,
+                        backgroundColor: Color(0xFF22375A),
+                        valueColor: AlwaysStoppedAnimation<Color>(kGold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('جاري التحميل...',
+                      style: _cairo(fontSize: 12, color: Colors.white54)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SkylinePainter extends CustomPainter {
+  const SkylinePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = const Color(0xFF14294A);
+    final g = Paint()
+      ..shader = const LinearGradient(
+              colors: [Color(0xFF0B1B33), Color(0xFF17365C)],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter)
+          .createShader(Rect.fromLTWH(0, size.height * 0.55, size.width,
+              size.height * 0.45));
+    canvas.drawRect(Rect.fromLTWH(0, size.height * 0.55, size.width,
+        size.height * 0.45), g);
+    final rnd = math.Random(7);
+    var x = 0.0;
+    while (x < size.width) {
+      final w = 18 + rnd.nextDouble() * 26;
+      final h = 30 + rnd.nextDouble() * 150;
+      final top = size.height * 0.9 - h;
+      canvas.drawRect(Rect.fromLTWH(x, top, w, h), p);
+      final win = Paint()..color = kGold.withValues(alpha: 0.35);
+      for (var wy = top + 8; wy < size.height * 0.9 - 6; wy += 14) {
+        for (var wx = x + 4; wx < x + w - 4; wx += 9) {
+          if (rnd.nextDouble() > 0.55) {
+            canvas.drawRect(Rect.fromLTWH(wx, wy, 3, 5), win);
+          }
+        }
+      }
+      x += w + 6;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class RootPage extends StatefulWidget {
+  const RootPage({super.key});
+  @override
+  State<RootPage> createState() => _RootPageState();
+}
+
+class _RootPageState extends State<RootPage> {
+  int _i = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        body: IndexedStack(index: _i, children: const [CalcPage(), DesignPage()]),
+        bottomNavigationBar: Container(
+          decoration: const BoxDecoration(
+            color: kNavy,
+            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                _navItem(0, Icons.calculate_outlined, 'الحساب'),
+                _navItem(1, Icons.architecture_outlined, 'التصميم'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _navItem(int i, IconData icon, String label) {
+    final active = _i == i;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _i = i),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 24, color: active ? kGold : Colors.white54),
+              const SizedBox(height: 4),
+              Text(label,
+                  style: _cairo(
+                      fontSize: 12,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+                      color: active ? kGold : Colors.white54)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- calc page
+class CalcPage extends StatefulWidget {
+  const CalcPage({super.key});
+  @override
+  State<CalcPage> createState() => _CalcPageState();
+}
+
+class _CalcPageState extends State<CalcPage> {
+  late final TextEditingController _len =
+      TextEditingController(text: dec(app.length));
+  late final TextEditingController _wid =
+      TextEditingController(text: dec(app.width));
+  late final TextEditingController _flr =
+      TextEditingController(text: n(app.floors));
+  late final TextEditingController _admin =
+      TextEditingController(text: dec(app.adminPct));
+  late final TextEditingController _cont =
+      TextEditingController(text: dec(app.contPct));
+  late final TextEditingController _n1 = TextEditingController(text: app.projectNotes);
+  late final TextEditingController _n2 = TextEditingController(text: app.qtyNotes);
+  late final TextEditingController _n3 = TextEditingController(text: app.costNotes);
+  late final TextEditingController _n4 = TextEditingController(text: app.resultNotes);
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: app,
+      builder: (context, _) {
+        final r = app.result;
+        return Scaffold(
+          backgroundColor: kBg,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
+              children: [
+                _header(),
+                const SizedBox(height: 14),
+                _formCard(),
+                if (r != null) ...[
+                  const SizedBox(height: 16),
+                  _resultCard(r),
+                  const SizedBox(height: 16),
+                  _qtyCard(r),
+                  const SizedBox(height: 16),
+                  _timelineCard(r),
+                  const SizedBox(height: 16),
+                  _reportCard(r),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _header() => Row(
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('INFINITY.',
+                  style: _cairo(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: kNavy,
+                      letterSpacing: 1)),
+              Text('حصر كميات وتقدير تكلفة المباني — مصر',
+                  style: _cairo(fontSize: 11, color: kMuted)),
+            ],
+          ),
+          const Spacer(),
+          InkWell(
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsPage())),
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kLine),
+              ),
+              child: const Icon(Icons.tune, size: 20, color: kNavy),
+            ),
+          ),
+        ],
+      );
+
+  Widget _field(String label, IconData icon, TextEditingController c,
+          {String? hint}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: kGold),
+                const SizedBox(width: 6),
+                Text(label,
+                    style: _cairo(
+                        fontSize: 12.5, fontWeight: FontWeight.w700, color: kInk)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: c,
+              keyboardType: TextInputType.number,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              style: _cairo(fontSize: 14, color: kInk),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFFFBFCFE),
+                hintText: hint,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: kLine)),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: kLine)),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _picker(String label, IconData icon, List<String> items, String value,
+          ValueChanged<String> onChanged) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: kGold),
+                const SizedBox(width: 6),
+                Text(label,
+                    style: _cairo(
+                        fontSize: 12.5, fontWeight: FontWeight.w700, color: kInk)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBFCFE),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: kLine),
+              ),
+              child: DropdownButton<String>(
+                value: value,
+                isExpanded: true,
+                underline: const SizedBox(),
+                icon: const Icon(Icons.expand_more, color: kMuted, size: 20),
+                style: _cairo(fontSize: 14, color: kInk),
+                items: items
+                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v == null) return;
+                  onChanged(v);
+                  setState(() {});
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _formCard() {
+    final area = (double.tryParse(_len.text) ?? 0) *
+        (double.tryParse(_wid.text) ?? 0);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('بيانات المشروع',
+              style: _cairo(
+                  fontSize: 16, fontWeight: FontWeight.w800, color: kNavy)),
+          const SizedBox(height: 14),
+          _picker('نوع المبنى', Icons.home_outlined,
+              ['سكني', 'تجاري', 'إداري'], app.buildingType, (v) {
+            app.buildingType = v;
+            app.save();
+          }),
+          Row(
+            children: [
+              Expanded(
+                  child: _field('الطول (م)', Icons.straighten, _len,
+                      hint: '15')),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: _field('العرض (م)', Icons.straighten, _wid, hint: '10')),
+            ],
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: kCream,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.crop_free, size: 16, color: kGold),
+                const SizedBox(width: 6),
+                Text('مساحة الدور',
+                    style: _cairo(fontSize: 12.5, color: kInk)),
+                const Spacer(),
+                Text('${dec(area)} م²',
+                    style: _cairo(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: kNavy)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _field('عدد الأدوار', Icons.apartment, _flr, hint: '4'),
+          _picker('مستوى التشطيب', Icons.star_border,
+              ['اقتصادي', 'متوسط', 'سوبر لوكس', 'ألترا لوكس'], app.finishing,
+              (v) {
+            app.finishing = v;
+            app.save();
+          }),
+          _picker('المحافظة', Icons.place_outlined,
+              ['القاهرة', 'الجيزة', 'الإسكندرية', 'القليوبية', 'الدقهلية', 'أخرى'],
+              app.governorate, (v) {
+            app.governorate = v;
+            app.save();
+          }),
+          Row(
+            children: [
+              Expanded(
+                  child: _field('مصروفات إدارية (%)', Icons.percent, _admin,
+                      hint: '5')),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: _field('احتياطي (%)', Icons.shield_outlined, _cont,
+                      hint: '7')),
+            ],
+          ),
+          _notesField(_n1, 'ملاحظات على بيانات المشروع'),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _calc,
+              icon: const Icon(Icons.calculate_outlined, size: 20),
+              label: Text('احسب التكلفة الآن',
+                  style: _cairo(fontSize: 16, fontWeight: FontWeight.w800)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kGold,
+                foregroundColor: kNavy,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _notesField(TextEditingController c, String hint) => Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 4),
         child: TextField(
           controller: c,
           minLines: 1,
@@ -416,488 +920,95 @@ class _HomePageState extends State<HomePage> {
           decoration: InputDecoration(
             isDense: true,
             filled: true,
-            fillColor: const Color(0xFFFAFBFD),
+            fillColor: const Color(0xFFFBFCFE),
             hintText: hint,
-            hintStyle: _cairo(fontSize: 12, color: const Color(0xFF9AA5B4)),
+            hintStyle: _cairo(fontSize: 12, color: kMuted),
             prefixIcon: const Icon(Icons.edit_note, size: 18, color: kGold),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+                borderSide: const BorderSide(color: kLine)),
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+                borderSide: const BorderSide(color: kLine)),
           ),
         ),
       );
 
-  Widget _massingCard(Estimate r) {
-    final w = _sqrt(r.area);
-    final h = r.floors * 3.0;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE3E8EF)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Text('تصور كتلي ثلاثي الأبعاد',
-                style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-            const Spacer(),
-            Text('${qty(r.floors)} أدوار',
-                style: _cairo(fontSize: 12, color: const Color(0xFF718096))),
-          ]),
-          const SizedBox(height: 4),
-          Text('تصور كتلي لما أدخلته، وليس تصميمًا معماريًا — اسحب للتدوير، واقرص للتكبير.',
-              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: 1.15,
-            child: GestureDetector(
-              onScaleStart: (d) {
-                _baseZoom = _zoom;
-                _lastFocal = d.focalPoint;
-              },
-              onScaleUpdate: (d) {
-                setState(() {
-                  _yaw += (d.focalPoint.dx - _lastFocal.dx) * 0.012;
-                  _pitch = (_pitch + (d.focalPoint.dy - _lastFocal.dy) * 0.008).clamp(0.05, 1.25);
-                  if (d.pointerCount > 1) {
-                    _zoom = (_baseZoom * d.scale).clamp(0.5, 3.0);
-                  }
-                  _lastFocal = d.focalPoint;
-                });
-              },
-              child: CustomPaint(
-                painter: MassingPainter(
-                  widthM: w,
-                  depthM: w,
-                  heightM: h,
-                  floors: r.floors,
-                  yaw: _yaw,
-                  pitch: _pitch,
-                  zoom: _zoom,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: Text('العرض ${qty(w)} م × العمق ${qty(w)} م × الارتفاع ${qty(h)} م',
-                  style: _cairo(fontSize: 12, color: kInk)),
-            ),
-            TextButton(
-              onPressed: () => setState(() {
-                _yaw = -0.7;
-                _pitch = 0.32;
-                _zoom = 1.0;
-              }),
-              child: Text('إعادة الضبط', style: _cairo(fontSize: 12, color: kNavy)),
-            ),
-          ]),
-        ],
-      ),
-    );
+  void _calc() {
+    final l = double.tryParse(_len.text.trim()) ?? 0;
+    final w = double.tryParse(_wid.text.trim()) ?? 0;
+    final f = int.tryParse(_flr.text.trim()) ?? 0;
+    if (l <= 0 || w <= 0 || f <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('أدخل الطول والعرض وعدد أدوار صحيحين')));
+      return;
+    }
+    app.length = l;
+    app.width = w;
+    app.floors = f;
+    app.adminPct = double.tryParse(_admin.text.trim()) ?? 5;
+    app.contPct = double.tryParse(_cont.text.trim()) ?? 7;
+    app.projectNotes = _n1.text;
+    app.qtyNotes = _n2.text;
+    app.costNotes = _n3.text;
+    app.resultNotes = _n4.text;
+    app.calculate();
+    setState(() {});
   }
 
-  Widget _drawingsCard(Estimate r) {
-    final w = _sqrt(r.area);
-    final h = r.floors * 3.0;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE3E8EF)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('الواجهة والقطاع',
-              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: 1.6,
-            child: CustomPaint(
-              painter: ElevationPainter(
-                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
-            ),
-          ),
-          const SizedBox(height: 14),
-          AspectRatio(
-            aspectRatio: 1.6,
-            child: CustomPaint(
-              painter: SectionPainter(
-                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text('الرسمان من الأبعاد التي أدخلتها، للتوضيح فقط.',
-              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
-        ],
-      ),
-    );
-  }
 
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            children: [
-              _header(),
-              const SizedBox(height: 18),
-              _formCard(),
-              if (_result != null) ...[
-                const SizedBox(height: 18),
-                _resultCard(_result!),
-                const SizedBox(height: 18),
-                _massingCard(_result!),
-                const SizedBox(height: 18),
-                _drawingsCard(_result!),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _header() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [kNavy, kNavy2]),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(
-                        text: 'INFINITY',
-                        style: _cairo(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 2)),
-                    TextSpan(
-                        text: '.',
-                        style: _cairo(
-                            fontSize: 24, fontWeight: FontWeight.w800, color: kGold)),
-                  ]),
-                ),
-              ),
-              const Spacer(),
-              InkWell(
-                onTap: _loadingPrices ? null : () => _refreshPrices(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: Row(children: [
-                    if (_loadingPrices)
-                      const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: kGold))
-                    else
-                      const Icon(Icons.refresh, size: 14, color: kGold),
-                    const SizedBox(width: 6),
-                    Text(_priceDate,
-                        style: _cairo(fontSize: 11.5, color: Colors.white)),
-                  ]),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text('حصر كميات وتقدير تكلفة المباني — مصر',
-              style: _cairo(fontSize: 12.5, color: const Color(0xFFCBD5E1))),
-          const SizedBox(height: 2),
-          Text(_priceOrigin,
-              style: _cairo(fontSize: 11, color: kGold)),
-        ],
-      ),
-    );
-  }
-
-  Widget _formCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE3E8EF)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('بيانات المشروع',
-              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 14),
-          _label('نوع المبنى'),
-          _dropdown(['سكني', 'تجاري', 'إداري', 'صناعي'], _type, (v) => setState(() => _type = v)),
-          _label('مسطح الدور (م²)'),
-          _textField(_areaCtrl, 'مثال: 150'),
-          _label('عدد الأدوار'),
-          _textField(_floorsCtrl, 'مثال: 4'),
-          _label('مستوى التشطيب'),
-          _dropdown(kFinishingMultiplier.keys.toList(), _finishing,
-              (v) => setState(() => _finishing = v)),
-          _label('المحافظة'),
-          _dropdown(['القاهرة', 'الجيزة', 'الإسكندرية', 'القليوبية', 'الدقهلية', 'أخرى'],
-              _governorate, (v) => setState(() => _governorate = v)),
-          Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _label('مصروفات إدارية (%)'),
-              _textField(_adminCtrl, '5'),
-            ])),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _label('احتياطي (%)'),
-              _textField(_reserveCtrl, '7'),
-            ])),
-          ]),
-          _notesField(_projectNotes, 'ملاحظات على بيانات المشروع'),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _calculate,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kGold,
-                foregroundColor: kInk,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: Text('احسب التقدير',
-                  style: _cairo(fontSize: 16, fontWeight: FontWeight.w700)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _label(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 6, top: 10),
-        child: Text(t,
-            style: _cairo(
-                fontSize: 12.5, fontWeight: FontWeight.w700, color: kInk)),
-      );
-
-  Widget _textField(TextEditingController c, String hint) => TextField(
-        controller: c,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textDirection: TextDirection.rtl,
-        decoration: InputDecoration(
-          hintText: hint,
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFFD5DCE6)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFFD5DCE6)),
-          ),
-        ),
-      );
-
-  Widget _dropdown(List<String> items, String value, ValueChanged<String> onChanged) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+  Widget _card({required Widget child, EdgeInsets? pad}) => Container(
+        padding: pad ?? const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFD5DCE6)),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: kLine),
         ),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<String>(
-            isExpanded: true,
-            value: value,
-            items: items
-                .map((e) => DropdownMenuItem(
-                    value: e,
-                    child: Text(e, style: _cairo(fontSize: 14))))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) onChanged(v);
-            },
-          ),
-        ),
+        child: child,
       );
 
-  Widget _resultCard(Estimate r) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE3E8EF)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('ملخص التقدير',
-              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(child: _stat('إجمالي المسطح', '${qty(r.totalArea)} م²')),
-            const SizedBox(width: 10),
-            Expanded(child: _stat('تكلفة المتر', money(r.perM2))),
-          ]),
-          const SizedBox(height: 10),
-          _stat('التكلفة التقديرية', money(r.total), highlight: true),
-          const SizedBox(height: 18),
-          Text('حصر الكميات التقريبي',
-              style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
-          const SizedBox(height: 8),
-          _row('خرسانة', '${qty2(r.quantities['concrete_m3']!)} م³'),
-          _row('حديد تسليح', '${qty(r.quantities['steel_kg']!)} كجم'),
-          _row('أسمنت (داخل بند الخرسانة)', '${qty(r.quantities['cement_bag']!)} شيكارة'),
-          _row('رمل (داخل بند الخرسانة)', '${qty2(r.quantities['sand_m3']!)} م³'),
-          _row('زلط / سن (داخل بند الخرسانة)', '${qty2(r.quantities['aggregate_m3']!)} م³'),
-          _notesField(_qtyNotes, 'ملاحظات على الكميات'),
-          const SizedBox(height: 18),
-          Text('تفصيل التكلفة',
-              style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
-          const SizedBox(height: 8),
-          _costLine('خرسانة جاهزة', r, 'concrete'),
-          _costLine('حديد تسليح', r, 'steel'),
-          _costLine('أسمنت', r, 'cement'),
-          _costLine('رمل', r, 'sand'),
-          _costLine('زلط / سن', r, 'aggregate'),
-          _costLine('مصنعية', r, 'labor'),
-          _costLine('تشطيب — ${r.finishing}', r, 'finishing'),
-          _costLine('واجهات', r, 'facade'),
-          _notesField(_costNotes, 'ملاحظات على بنود التكلفة'),
-          const Divider(height: 22),
-          _row('التكلفة المباشرة', money(r.direct), bold: true),
-          _row('مصروفات إدارية (${kNum.format(r.adminPercent)}%)', money(r.admin)),
-          _row('احتياطي (${kNum.format(r.contingencyPercent)}%)', money(r.contingency)),
-          _row('الإجمالي التقديري', money(r.total), bold: true, big: true),
-          _notesField(_resultNotes, 'ملاحظات على النتيجة'),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF8E9),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFF0DFB7)),
-            ),
-            child: Text(
-              'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
-              'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط، لذلك لا تُضاف تكلفتها مرة ثانية. '
-              'الأسعار المستخدمة بتاريخ $_priceDate، وأي تغير في السوق بعدها غير مشمول.',
-              style: _cairo(fontSize: 11.5, color: const Color(0xFF70551E), height: 1.7),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: () => _sharePdf(r),
-                icon: const Icon(Icons.picture_as_pdf, size: 18),
-                label: Text('مشاركة PDF', style: _cairo(fontSize: 14)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kNavy,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => _shareText(r),
-                icon: const Icon(Icons.share, size: 18),
-                label: Text('مشاركة نص', style: _cairo(fontSize: 14)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: kNavy,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  side: const BorderSide(color: Color(0xFFD5DCE6)),
-                ),
-              ),
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  Widget _stat(String label, String value, {bool highlight = false}) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
+  Widget _statBox(String label, String value, String sub, IconData icon,
+          Color tint) =>
+      Container(
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE3E8EF)),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: kLine),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: _cairo(fontSize: 11.5, color: const Color(0xFF718096))),
-          const SizedBox(height: 6),
-          Text(value,
-              style: _cairo(
-                  fontSize: highlight ? 20 : 17,
-                  fontWeight: FontWeight.w700,
-                  color: highlight ? const Color(0xFF1F7A4D) : kNavy)),
-        ]),
-      );
-
-  Widget _row(String label, String value, {bool bold = false, bool big = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Text(label,
-                  softWrap: true,
+            Icon(icon, size: 18, color: tint),
+            const SizedBox(height: 8),
+            Text(label, style: _cairo(fontSize: 11.5, color: kMuted)),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(value,
                   style: _cairo(
-                      fontSize: big ? 15 : 13,
-                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                      color: kInk)),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: kNavy)),
             ),
-            const SizedBox(width: 10),
-            Text(value,
-                softWrap: false,
-                style: _cairo(
-                    fontSize: big ? 16 : 14,
-                    fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-                    color: bold ? kNavy : kInk)),
+            if (sub.isNotEmpty)
+              Text(sub, style: _cairo(fontSize: 11, color: tint)),
           ],
         ),
       );
 
-  Widget _costLine(String label, Estimate r, String key) {
-    final q = r.lineQty[key] ?? 0;
-    final unit = r.lineUnit[key] ?? '';
-    final price = r.unitPrices[key] ?? 0;
-    final cost = r.costs[key] ?? 0;
-    final note = r.lineNotes[key] ?? '';
-    final included = r.includedLines.contains(key);
-    final basis = '${qty2(q)} $unit × ${money(price)}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+  Widget _resultCard(Estimate r) {
+    final catStruct = r.cat('هيكل');
+    final catFinish = r.cat('تشطيبات');
+    final catFacade = r.cat('واجهات');
+    final catOther = math.max(0.0, r.total - catStruct - catFinish - catFacade);
+    final sum = catStruct + catFinish + catFacade + catOther;
+    double pc(double x) => sum == 0 ? 0 : x / sum * 100;
+
+    return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -905,87 +1016,487 @@ class _HomePageState extends State<HomePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(label,
-                    softWrap: true,
-                    style: _cairo(fontSize: 13, color: kInk)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('إجمالي تكلفة المشروع',
+                        style: _cairo(fontSize: 12.5, color: kMuted)),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(n(r.total),
+                          style: _cairo(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                              color: kNavy)),
+                    ),
+                    Text('ج.م',
+                        style: _cairo(fontSize: 12, color: kMuted)),
+                  ],
+                ),
               ),
-              const SizedBox(width: 10),
-              Text(included ? '٠' : money(cost),
-                  softWrap: false,
-                  style: _cairo(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: included ? const Color(0xFF9AA5B4) : kInk)),
+              const SizedBox(width: 12),
+              Container(
+                width: 86,
+                height: 86,
+                decoration: BoxDecoration(
+                  color: kCream,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.apartment, size: 52, color: kNavy),
+              ),
             ],
           ),
-          const SizedBox(height: 2),
-          Text(note.isEmpty ? basis : '$basis · $note',
-              style: _cairo(
-                  fontSize: 10.5,
-                  color: const Color(0xFF718096),
-                  height: 1.5)),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _statBox(
+                    'صافي الربح المتوقع',
+                    n(r.profit),
+                    '${dec(r.profitPct)}%',
+                    Icons.trending_up,
+                    kGreen),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _statBox('تكلفة المتر المسطح', n(r.perM2), 'ج.م/م²',
+                    Icons.straighten, kGold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: kNavy,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text('تفاصيل التكلفة الرئيسية',
+                textAlign: TextAlign.center,
+                style: _cairo(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              SizedBox(
+                width: 120,
+                height: 120,
+                child: CustomPaint(
+                  painter: DonutPainter(
+                    values: [catStruct, catFinish, catFacade, catOther],
+                    colors: const [kBlue, kGold, kGreen, Color(0xFF8E6BD6)],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  children: [
+                    _legend('الهيكل الخرساني', pc(catStruct), kBlue),
+                    _legend('التشطيبات', pc(catFinish), kGold),
+                    _legend('الواجهات', pc(catFacade), kGreen),
+                    _legend('أخرى (إدارة واحتياطي وربح)', pc(catOther),
+                        const Color(0xFF8E6BD6)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Icon(Icons.info_outline, size: 14, color: kMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                    'قطاع مستطيل ${dec(r.length)} م × ${dec(r.width)} م — محيط ${n(r.perimeter)} م',
+                    style: _cairo(fontSize: 11, color: kMuted)),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
+  Widget _legend(String label, double pct, Color color) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                    color: color, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(label,
+                  style: _cairo(fontSize: 11.5, color: kInk),
+                  overflow: TextOverflow.ellipsis),
+            ),
+            Text('${n(pct)}%',
+                style: _cairo(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: kNavy)),
+          ],
+        ),
+      );
+
+  Widget _qtyCard(Estimate r) => _QtyCard(r: r);
+
+  Widget _timelineCard(Estimate r) {
+    final months = r.durationMonths;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.event_note_outlined, size: 18, color: kGold),
+              const SizedBox(width: 6),
+              Text('الجدول الزمني والإنتاجية',
+                  style: _cairo(
+                      fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: kCream,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: kGoldSoft),
+            ),
+            child: Column(
+              children: [
+                Text('مدة التنفيذ المتوقعة',
+                    style: _cairo(fontSize: 12, color: kInk)),
+                const SizedBox(height: 4),
+                Text('${dec(months)} شهر',
+                    style: _cairo(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: kNavy)),
+                Text('${n(r.totalArea)} م² ÷ ${n(app.v['prod_day']!)} م²/يوم',
+                    style: _cairo(fontSize: 10.5, color: kMuted)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                  child: _statBox('متوسط الإنتاجية اليومية',
+                      '${n(app.v['prod_day']!)} م²', 'افتراض قابل للتعديل',
+                      Icons.speed, kBlue)),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: _statBox('عدد العمال المطلوب',
+                      n(r.workers), 'عامل', Icons.engineering_outlined, kGold)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                  child: _statBox('عدد الفنيين', n(r.techs), 'فني',
+                      Icons.handyman_outlined, kGreen)),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: _statBox('إجمالي المسطح', n(r.totalArea), 'م²',
+                      Icons.crop_free, kMuted)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text('درجات التشطيب',
+              style: _cairo(
+                  fontSize: 13, fontWeight: FontWeight.w700, color: kNavy)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final lvl in ['اقتصادي', 'متوسط', 'سوبر لوكس', 'ألترا لوكس'])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: InkWell(
+                      onTap: () {
+                        app.finishing = lvl;
+                        app.calculate();
+                        setState(() {});
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: app.finishing == lvl ? kNavy : kCream,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(lvl,
+                            textAlign: TextAlign.center,
+                            style: _cairo(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: app.finishing == lvl
+                                    ? Colors.white
+                                    : kNavy)),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportCard(Estimate r) => _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.description_outlined, size: 18, color: kGold),
+                const SizedBox(width: 6),
+                Text('تقرير المشروع',
+                    style: _cairo(
+                        fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF7F0),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.check_circle, size: 18, color: kGreen),
+                      const SizedBox(width: 6),
+                      Text('تقرير Excel جاهز',
+                          style: _cairo(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: kGreen)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text('يحتوي على: الحصر والكميات، التكاليف، الجدول الزمني، الأرباح المتوقعة.',
+                      style: _cairo(fontSize: 11, color: kInk)),
+                ],
+              ),
+            ),
+            _notesField(_n2, 'ملاحظات على الكميات'),
+            _notesField(_n3, 'ملاحظات على التكاليف'),
+            _notesField(_n4, 'ملاحظات على النتيجة'),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _excel(r),
+                    icon: const Icon(Icons.table_chart_outlined, size: 18),
+                    label: Text('تحميل Excel',
+                        style: _cairo(fontSize: 13.5)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _pdf(r),
+                    icon: const Icon(Icons.picture_as_pdf, size: 18),
+                    label: Text('مشاركة PDF', style: _cairo(fontSize: 13.5)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kNavy,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _text(r),
+                icon: const Icon(Icons.share_outlined, size: 18),
+                label: Text('مشاركة نص', style: _cairo(fontSize: 13.5)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: kNavy,
+                  side: const BorderSide(color: kLine),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'تقدير مبدئي بمعاملات وافتراضات ظاهرة وقابلة للتعديل، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
+              'الأسعار المستخدمة بتاريخ ${app.priceDate}.',
+              style: _cairo(fontSize: 10.5, color: kMuted, height: 1.6),
+            ),
+          ],
+        ),
+      );
+
   String _textReport(Estimate r) {
     final b = StringBuffer()
       ..writeln('INFINITY — تقدير تكلفة مبنى')
       ..writeln('التاريخ: ${DateFormat('d/M/y').format(DateTime.now())}')
-      ..writeln('أسعار السوق: $_priceDate')
+      ..writeln('أسعار: ${app.priceDate} — ${app.priceOrigin}')
       ..writeln('———————————————')
       ..writeln('نوع المبنى: ${r.buildingType}')
       ..writeln('المحافظة: ${r.governorate}')
-      ..writeln('مسطح الدور: ${kNum.format(r.area)} م² × ${kNum.format(r.floors)} أدوار')
-      ..writeln('إجمالي المسطح: ${kNum.format(r.totalArea)} م²')
+      ..writeln('القطاع: ${dec(r.length)} م × ${dec(r.width)} م = ${dec(r.area)} م² × ${n(r.floors)} أدوار')
+      ..writeln('إجمالي المسطح: ${n(r.totalArea)} م²')
       ..writeln('مستوى التشطيب: ${r.finishing}')
+      ..writeln('نوع البلاطة: ${r.slabLabel}')
       ..writeln('———————————————')
-      ..writeln('الكميات:')
-      ..writeln('خرسانة: ${kNum2.format(r.quantities['concrete_m3'])} م³')
-      ..writeln('حديد: ${kNum.format(r.quantities['steel_kg'])} كجم')
-      ..writeln('أسمنت: ${kNum.format(r.quantities['cement_bag'])} شيكارة')
-      ..writeln('رمل: ${kNum2.format(r.quantities['sand_m3'])} م³')
-      ..writeln('زلط: ${kNum2.format(r.quantities['aggregate_m3'])} م³')
+      ..writeln('حصر الكميات:');
+    for (final e in r.elements) {
+      b.writeln('${e.label}: ${dec(e.volume)} م³ — حديد ${n(e.steelKg)} كجم (${e.assumption})');
+    }
+    b
+      ..writeln('إجمالي الخرسانة: ${dec(r.concreteM3)} م³')
+      ..writeln('إجمالي الحديد: ${n(r.steelKg)} كجم (${dec(r.steelKg / 1000)} طن)')
+      ..writeln('الأسمنت: ${n(r.cementKg)} كجم (${n(r.cementKg / 50)} شيكارة)')
+      ..writeln('الرمل: ${dec(r.sandM3)} م³')
+      ..writeln('الزلط / السن: ${dec(r.aggM3)} م³')
       ..writeln('———————————————')
-      ..writeln('تفصيل التكلفة:')
-      ..writeln('خرسانة جاهزة: ${qty2(r.lineQty['concrete']!)} م³ × ${money(r.unitPrices['concrete']!)} = ${money(r.costs['concrete']!)}')
-      ..writeln('حديد تسليح: ${qty(r.lineQty['steel']!)} كجم × ${money(r.unitPrices['steel']!)} = ${money(r.costs['steel']!)}')
-      ..writeln('أسمنت: ${qty(r.lineQty['cement']!)} شيكارة — داخل بند الخرسانة (٠)')
-      ..writeln('رمل: ${qty2(r.lineQty['sand']!)} م³ — داخل بند الخرسانة (٠)')
-      ..writeln('زلط / سن: ${qty2(r.lineQty['aggregate']!)} م³ — داخل بند الخرسانة (٠)')
-      ..writeln('مصنعية: ${qty(r.lineQty['labor']!)} م² × ${money(r.unitPrices['labor']!)} = ${money(r.costs['labor']!)}')
-      ..writeln('تشطيب — ${r.finishing}: ${qty(r.lineQty['finishing']!)} م² × ${money(r.unitPrices['finishing']!)} = ${money(r.costs['finishing']!)}')
-      ..writeln('واجهات: ${qty(r.facadeArea)} م² × ${money(r.unitPrices['facade']!)} = ${money(r.costs['facade']!)}')
-      ..writeln('———————————————')
+      ..writeln('تفصيل التكلفة:');
+    for (final l in r.lines) {
+      b.writeln(
+          '${l.label}: ${dec(l.qty)} ${l.unit} × ${n(l.price)} = ${n(l.cost)}${l.included ? ' (داخل بند الخرسانة)' : ''}');
+    }
+    b
       ..writeln('التكلفة المباشرة: ${money(r.direct)}')
-      ..writeln('مصروفات إدارية (${kNum.format(r.adminPercent)}%): ${money(r.admin)}')
-      ..writeln('احتياطي (${kNum.format(r.contingencyPercent)}%): ${money(r.contingency)}')
-      ..writeln('الإجمالي التقديري: ${money(r.total)}')
+      ..writeln('مصروفات إدارية (${dec(r.adminPct)}%): ${money(r.admin)}')
+      ..writeln('احتياطي (${dec(r.contPct)}%): ${money(r.contingency)}')
+      ..writeln('التكلفة: ${money(r.cost)}')
+      ..writeln('صافي الربح المتوقع (${dec(r.profitPct)}%): ${money(r.profit)}')
+      ..writeln('الإجمالي: ${money(r.total)}')
       ..writeln('تكلفة المتر: ${money(r.perM2)}')
+      ..writeln('مدة التنفيذ: ${dec(r.durationMonths)} شهر')
       ..writeln('———————————————')
-      ..writeln('ملاحظات المشروع: ${_projectNotes.text.trim().isEmpty ? '—' : _projectNotes.text.trim()}')
-      ..writeln('ملاحظات الكميات: ${_qtyNotes.text.trim().isEmpty ? '—' : _qtyNotes.text.trim()}')
-      ..writeln('ملاحظات التكلفة: ${_costNotes.text.trim().isEmpty ? '—' : _costNotes.text.trim()}')
-      ..writeln('ملاحظات النتيجة: ${_resultNotes.text.trim().isEmpty ? '—' : _resultNotes.text.trim()}')
+      ..writeln('ملاحظات المشروع: ${app.projectNotes.trim().isEmpty ? '—' : app.projectNotes.trim()}')
+      ..writeln('ملاحظات الكميات: ${app.qtyNotes.trim().isEmpty ? '—' : app.qtyNotes.trim()}')
+      ..writeln('ملاحظات التكاليف: ${app.costNotes.trim().isEmpty ? '—' : app.costNotes.trim()}')
+      ..writeln('ملاحظات النتيجة: ${app.resultNotes.trim().isEmpty ? '—' : app.resultNotes.trim()}')
       ..writeln('———————————————')
-      ..writeln('تقدير مبدئي بمعاملات افتراضية، وليس حصرًا تنفيذيًا أو مقايسة معتمدة.');
+      ..writeln('تقدير مبدئي بمعاملات افتراضية ظاهرة، وليس حصرًا تنفيذيًا أو مقايسة معتمدة.');
     return b.toString();
   }
 
-  Future<void> _shareText(Estimate r) async {
+  Future<void> _text(Estimate r) async {
     await Share.share(_textReport(r), subject: 'INFINITY — تقدير تكلفة');
   }
 
-  Future<void> _sharePdf(Estimate r) async {
+
+  Future<void> _excel(Estimate r) async {
+    try {
+      final excel = xl.Excel.createExcel();
+      final q = excel['الحصر والكميات'];
+      q.appendRow([xl.TextCellValue('البند'), xl.TextCellValue('الكمية'), xl.TextCellValue('الوحدة'), xl.TextCellValue('ملاحظة')]);
+      for (final e in r.elements) {
+        q.appendRow([
+          xl.TextCellValue(e.label),
+          xl.DoubleCellValue(double.parse(e.volume.toStringAsFixed(2))),
+          xl.TextCellValue('م³'),
+          xl.TextCellValue(e.assumption),
+        ]);
+        q.appendRow([
+          xl.TextCellValue('حديد ${e.label}'),
+          xl.DoubleCellValue(double.parse(e.steelKg.toStringAsFixed(1))),
+          xl.TextCellValue('كجم'),
+          xl.TextCellValue(''),
+        ]);
+      }
+      q.appendRow([xl.TextCellValue('إجمالي الخرسانة'), xl.DoubleCellValue(double.parse(r.concreteM3.toStringAsFixed(2))), xl.TextCellValue('م³'), xl.TextCellValue('')]);
+      q.appendRow([xl.TextCellValue('إجمالي الحديد'), xl.DoubleCellValue(double.parse(r.steelKg.toStringAsFixed(1))), xl.TextCellValue('كجم'), xl.TextCellValue('')]);
+      q.appendRow([xl.TextCellValue('الأسمنت'), xl.DoubleCellValue(double.parse((r.cementKg / 50).toStringAsFixed(0))), xl.TextCellValue('شيكارة'), xl.TextCellValue('${n(r.cementKg)} كجم')]);
+      q.appendRow([xl.TextCellValue('الرمل'), xl.DoubleCellValue(double.parse(r.sandM3.toStringAsFixed(2))), xl.TextCellValue('م³'), xl.TextCellValue('')]);
+      q.appendRow([xl.TextCellValue('الزلط / السن'), xl.DoubleCellValue(double.parse(r.aggM3.toStringAsFixed(2))), xl.TextCellValue('م³'), xl.TextCellValue('')]);
+
+      final c = excel['التكاليف'];
+      c.appendRow([xl.TextCellValue('البند'), xl.TextCellValue('الكمية'), xl.TextCellValue('الوحدة'), xl.TextCellValue('سعر الوحدة'), xl.TextCellValue('التكلفة'), xl.TextCellValue('ملاحظة')]);
+      for (final l in r.lines) {
+        c.appendRow([
+          xl.TextCellValue(l.label),
+          xl.DoubleCellValue(double.parse(l.qty.toStringAsFixed(2))),
+          xl.TextCellValue(l.unit),
+          xl.DoubleCellValue(double.parse(l.price.toStringAsFixed(2))),
+          xl.DoubleCellValue(double.parse(l.cost.toStringAsFixed(2))),
+          xl.TextCellValue(l.note),
+        ]);
+      }
+      c.appendRow([xl.TextCellValue('التكلفة المباشرة'), xl.TextCellValue(''), xl.TextCellValue(''), xl.TextCellValue(''), xl.DoubleCellValue(double.parse(r.direct.toStringAsFixed(2))), xl.TextCellValue('')]);
+      c.appendRow([xl.TextCellValue('مصروفات إدارية'), xl.TextCellValue('${dec(r.adminPct)}%'), xl.TextCellValue(''), xl.TextCellValue(''), xl.DoubleCellValue(double.parse(r.admin.toStringAsFixed(2))), xl.TextCellValue('')]);
+      c.appendRow([xl.TextCellValue('احتياطي'), xl.TextCellValue('${dec(r.contPct)}%'), xl.TextCellValue(''), xl.TextCellValue(''), xl.DoubleCellValue(double.parse(r.contingency.toStringAsFixed(2))), xl.TextCellValue('')]);
+      c.appendRow([xl.TextCellValue('التكلفة'), xl.TextCellValue(''), xl.TextCellValue(''), xl.TextCellValue(''), xl.DoubleCellValue(double.parse(r.cost.toStringAsFixed(2))), xl.TextCellValue('')]);
+
+      final t = excel['الجدول الزمني'];
+      t.appendRow([xl.TextCellValue('البند'), xl.TextCellValue('القيمة'), xl.TextCellValue('ملاحظة')]);
+      t.appendRow([xl.TextCellValue('مدة التنفيذ (شهر)'), xl.DoubleCellValue(double.parse(r.durationMonths.toStringAsFixed(1))), xl.TextCellValue('المسطح ÷ الإنتاجية ÷ 26 يوم')]);
+      t.appendRow([xl.TextCellValue('الإنتاجية اليومية (م²)'), xl.DoubleCellValue(app.v['prod_day']!), xl.TextCellValue('افتراض')]);
+      t.appendRow([xl.TextCellValue('عدد العمال'), xl.DoubleCellValue(double.parse(r.workers.toStringAsFixed(0))), xl.TextCellValue('افتراض')]);
+      t.appendRow([xl.TextCellValue('عدد الفنيين'), xl.DoubleCellValue(double.parse(r.techs.toStringAsFixed(0))), xl.TextCellValue('افتراض')]);
+
+      final p = excel['الأرباح'];
+      p.appendRow([xl.TextCellValue('البند'), xl.TextCellValue('القيمة'), xl.TextCellValue('ملاحظة')]);
+      p.appendRow([xl.TextCellValue('التكلفة'), xl.DoubleCellValue(double.parse(r.cost.toStringAsFixed(2))), xl.TextCellValue('')]);
+      p.appendRow([xl.TextCellValue('هامش الربح'), xl.TextCellValue('${dec(r.profitPct)}%'), xl.TextCellValue('افتراض قابل للتعديل')]);
+      p.appendRow([xl.TextCellValue('صافي الربح'), xl.DoubleCellValue(double.parse(r.profit.toStringAsFixed(2))), xl.TextCellValue('')]);
+      p.appendRow([xl.TextCellValue('الإجمالي'), xl.DoubleCellValue(double.parse(r.total.toStringAsFixed(2))), xl.TextCellValue('')]);
+      p.appendRow([xl.TextCellValue('تكلفة المتر'), xl.DoubleCellValue(double.parse(r.perM2.toStringAsFixed(2))), xl.TextCellValue('')]);
+
+      final bytes = excel.encode();
+      if (bytes == null) throw 'encode failed';
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/INFINITY-report-${DateTime.now().millisecondsSinceEpoch}.xlsx');
+      await f.writeAsBytes(bytes, flush: true);
+      await Share.shareXFiles([XFile(f.path)],
+          subject: 'INFINITY — تقرير المشروع',
+          text: 'تقرير الحصر والتكاليف والجدول الزمني والأرباح');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إنشاء ملف Excel — تم إرسال الملخص النصي')));
+      await _text(r);
+    }
+  }
+
+  Future<void> _pdf(Estimate r) async {
     try {
       final data = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
       final font = pw.Font.ttf(data);
       final bold = pw.Font.ttf(data);
       final doc = pw.Document();
-      final base = pw.TextStyle(font: font, fontSize: 11, color: PdfColors.black);
-      final head = pw.TextStyle(font: bold, fontSize: 13, fontWeight: pw.FontWeight.bold);
+      final base = pw.TextStyle(font: font, fontSize: 10.5, color: PdfColors.black);
+      final head = pw.TextStyle(font: bold, fontSize: 12.5, fontWeight: pw.FontWeight.bold);
       final title = pw.TextStyle(font: bold, fontSize: 20, fontWeight: pw.FontWeight.bold);
+      final small = pw.TextStyle(font: font, fontSize: 8, color: PdfColors.grey700);
 
       pw.Widget kv(String k, String v) => pw.Padding(
             padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -995,194 +1506,728 @@ class _HomePageState extends State<HomePage> {
             ),
           );
 
-      pw.Widget noteLine(String label, String text) {
-        final t = text.trim();
-        return pw.Container(
-          padding: const pw.EdgeInsets.symmetric(vertical: 3),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Text('$label:', style: head),
-              pw.SizedBox(height: 2),
-              pw.Text(t.isEmpty ? '—' : t, style: base),
-            ],
-          ),
-        );
-      }
-
-      pw.Widget costLine(String label, String key) {
-        final q = r.lineQty[key] ?? 0;
-        final unit = r.lineUnit[key] ?? '';
-        final price = r.unitPrices[key] ?? 0;
-        final cost = r.costs[key] ?? 0;
-        final note = r.lineNotes[key] ?? '';
-        final included = r.includedLines.contains(key);
-        final small = pw.TextStyle(font: font, fontSize: 8.5, color: PdfColors.grey700);
-        return pw.Container(
-          padding: const pw.EdgeInsets.symmetric(vertical: 3),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text(label, style: base),
-                  pw.Text(included ? '٠' : money(cost), style: head),
-                ],
-              ),
-              pw.Text('${qty2(q)} $unit × ${money(price)}${note.isEmpty ? '' : ' · $note'}', style: small),
-            ],
-          ),
-        );
-      }
-
-      doc.addPage(
-        pw.MultiPage(
-          pageFormat: PdfPageFormat.a4,
-          textDirection: pw.TextDirection.rtl,
-          margin: const pw.EdgeInsets.all(28),
-          build: (ctx) => [
-            pw.Text('INFINITY', style: title),
-            pw.Text('حصر كميات وتقدير تكلفة المباني — مصر', style: base),
-            pw.SizedBox(height: 6),
-            pw.Text('أسعار السوق: $_priceDate', style: head),
-            pw.Divider(),
-            kv('نوع المبنى', r.buildingType),
-            kv('المحافظة', r.governorate),
-            kv('مسطح الدور', '${kNum.format(r.area)} م²'),
-            kv('عدد الأدوار', kNum.format(r.floors)),
-            kv('إجمالي المسطح', '${qty(r.totalArea)} م²'),
-            kv('مستوى التشطيب', r.finishing),
-            pw.Divider(),
-            pw.Text('حصر الكميات التقريبي', style: head),
-            pw.SizedBox(height: 4),
-            kv('خرسانة', '${qty2(r.quantities['concrete_m3']!)} م³'),
-            kv('حديد تسليح', '${qty(r.quantities['steel_kg']!)} كجم'),
-            kv('أسمنت', '${qty(r.quantities['cement_bag']!)} شيكارة'),
-            kv('رمل', '${qty2(r.quantities['sand_m3']!)} م³'),
-            kv('زلط / سن', '${qty2(r.quantities['aggregate_m3']!)} م³'),
-            pw.Divider(),
-            pw.Text('تفصيل التكلفة', style: head),
-            pw.SizedBox(height: 4),
-            costLine('خرسانة جاهزة', 'concrete'),
-            costLine('حديد تسليح', 'steel'),
-            costLine('أسمنت', 'cement'),
-            costLine('رمل', 'sand'),
-            costLine('زلط / سن', 'aggregate'),
-            costLine('مصنعية', 'labor'),
-            costLine('تشطيب — ${r.finishing}', 'finishing'),
-            costLine('واجهات', 'facade'),
-            pw.Divider(),
-            kv('التكلفة المباشرة', money(r.direct)),
-            kv('مصروفات إدارية (${kNum.format(r.adminPercent)}%)', money(r.admin)),
-            kv('احتياطي (${kNum.format(r.contingencyPercent)}%)', money(r.contingency)),
-            kv('الإجمالي التقديري', money(r.total)),
-            kv('تكلفة المتر', money(r.perM2)),
-            noteLine('ملاحظات المشروع', _projectNotes.text),
-            noteLine('ملاحظات الكميات', _qtyNotes.text),
-            noteLine('ملاحظات التكلفة', _costNotes.text),
-            noteLine('ملاحظات النتيجة', _resultNotes.text),
-            pw.SizedBox(height: 10),
-            pw.Text(
-              'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
-              'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط، لذلك لا تُضاف تكلفتها مرة ثانية. '
-              'الأسعار بتاريخ $_priceDate، وأي تغير في السوق بعدها غير مشمول.',
-              style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey800),
+      pw.Widget noteLine(String label, String text) => pw.Container(
+            padding: const pw.EdgeInsets.symmetric(vertical: 3),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('$label:', style: head),
+                pw.SizedBox(height: 2),
+                pw.Text(text.trim().isEmpty ? '—' : text.trim(), style: base),
+              ],
             ),
+          );
+
+      doc.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: pw.TextDirection.rtl,
+        margin: const pw.EdgeInsets.all(26),
+        build: (ctx) => [
+          pw.Text('INFINITY', style: title),
+          pw.Text('حصر كميات وتقدير تكلفة المباني — مصر', style: base),
+          pw.SizedBox(height: 4),
+          pw.Text('أسعار: ${app.priceDate} — ${app.priceOrigin}', style: head),
+          pw.Divider(),
+          kv('نوع المبنى', r.buildingType),
+          kv('المحافظة', r.governorate),
+          kv('القطاع', '${dec(r.length)} م × ${dec(r.width)} م = ${dec(r.area)} م²'),
+          kv('عدد الأدوار', n(r.floors)),
+          kv('إجمالي المسطح', '${n(r.totalArea)} م²'),
+          kv('مستوى التشطيب', r.finishing),
+          kv('نوع البلاطة', r.slabLabel),
+          pw.Divider(),
+          pw.Text('حصر الكميات التفصيلي', style: head),
+          pw.SizedBox(height: 4),
+          for (final e in r.elements) ...[
+            kv('${e.label} — ${dec(e.volume)} م³', 'حديد ${n(e.steelKg)} كجم'),
+            pw.Text(e.assumption, style: small),
           ],
-        ),
-      );
-      final sideM = _sqrt(r.area);
-      doc.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          textDirection: pw.TextDirection.rtl,
-          margin: const pw.EdgeInsets.all(28),
-          build: (ctx) => pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              pw.Text('الواجهة والقطاع', style: head),
-              pw.SizedBox(height: 4),
-              pw.Text('من الأبعاد المدخلة (${qty(sideM)} م × ${qty(sideM)} م، ${qty(r.floors.toDouble())} أدوار) — للتوضيح فقط وليس تصميمًا معماريًا.', style: base),
-              pw.SizedBox(height: 10),
-              pw.Text('الواجهة', style: head),
-              pw.SizedBox(height: 4),
-              pw.Container(
-                height: 300,
-                decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
-                child: pw.Column(
-                  children: [
-                    for (var f = 0; f < r.floors; f++)
-                      pw.Expanded(
-                        child: pw.Container(
-                          decoration: pw.BoxDecoration(
-                            border: pw.Border(
-                              bottom: pw.BorderSide(color: PdfColors.grey500, width: 0.6),
-                            ),
-                          ),
-                          child: pw.Center(
-                            child: pw.Text(
-                              'الدور ${qty((r.floors - f).toDouble())} — ${qty(r.area)} م²',
-                              style: base,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              pw.SizedBox(height: 6),
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          pw.SizedBox(height: 4),
+          kv('إجمالي الخرسانة', '${dec(r.concreteM3)} م³'),
+          kv('إجمالي الحديد', '${n(r.steelKg)} كجم (${dec(r.steelKg / 1000)} طن)'),
+          kv('الأسمنت', '${n(r.cementKg / 50)} شيكارة (${n(r.cementKg)} كجم)'),
+          kv('الرمل', '${dec(r.sandM3)} م³'),
+          kv('الزلط / السن', '${dec(r.aggM3)} م³'),
+          pw.Divider(),
+          pw.Text('تفصيل التكلفة', style: head),
+          pw.SizedBox(height: 4),
+          for (final l in r.lines) ...[
+            kv(l.label, l.included ? '٠' : money(l.cost)),
+            pw.Text('${dec(l.qty)} ${l.unit} × ${n(l.price)} ج.م · ${l.note}', style: small),
+          ],
+          pw.Divider(),
+          kv('التكلفة المباشرة', money(r.direct)),
+          kv('مصروفات إدارية (${dec(r.adminPct)}%)', money(r.admin)),
+          kv('احتياطي (${dec(r.contPct)}%)', money(r.contingency)),
+          kv('التكلفة', money(r.cost)),
+          kv('صافي الربح المتوقع (${dec(r.profitPct)}%)', money(r.profit)),
+          kv('الإجمالي', money(r.total)),
+          kv('تكلفة المتر', money(r.perM2)),
+          pw.Divider(),
+          noteLine('ملاحظات المشروع', app.projectNotes),
+          noteLine('ملاحظات الكميات', app.qtyNotes),
+          noteLine('ملاحظات التكاليف', app.costNotes),
+          noteLine('ملاحظات النتيجة', app.resultNotes),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'تنبيه: هذا تقدير مبدئي بمعاملات وافتراضات ظاهرة وقابلة للتعديل، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
+            'سعر الخرسانة الجاهزة يشمل الأسمنت والرمل والزلط فلا تُحسب مرة ثانية. الأسعار بتاريخ ${app.priceDate}.',
+            style: pw.TextStyle(font: font, fontSize: 8.5, color: PdfColors.grey800),
+          ),
+        ],
+      ));
+      doc.addPage(pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: pw.TextDirection.rtl,
+        margin: const pw.EdgeInsets.all(26),
+        build: (ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Text('الواجهة والقطاع', style: head),
+            pw.SizedBox(height: 4),
+            pw.Text(
+                'من الأبعاد المدخلة (${dec(r.length)} م × ${dec(r.width)} م، ${n(r.floors)} أدوار) — للتوضيح فقط وليس تصميمًا معماريًا.',
+                style: base),
+            pw.SizedBox(height: 10),
+            pw.Text('الواجهة', style: head),
+            pw.SizedBox(height: 4),
+            pw.Container(
+              height: 300,
+              decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
+              child: pw.Column(
                 children: [
-                  pw.Text('العرض ${qty(sideM)} م', style: base),
-                  pw.Text('الارتفاع ${qty(r.floors * 3.0)} م', style: base),
-                ],
-              ),
-              pw.SizedBox(height: 14),
-              pw.Text('القطاع', style: head),
-              pw.SizedBox(height: 4),
-              pw.Container(
-                height: 34.0 * r.floors + 8,
-                decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
-                child: pw.Column(
-                  children: [
-                    for (var f = 0; f < r.floors; f++)
-                      pw.Container(
-                        height: 34,
+                  for (var f = 0; f < r.floors; f++)
+                    pw.Expanded(
+                      child: pw.Container(
                         decoration: pw.BoxDecoration(
                           border: pw.Border(
-                            bottom: pw.BorderSide(color: PdfColors.grey500, width: 0.6),
-                          ),
+                              bottom: pw.BorderSide(
+                                  color: PdfColors.grey500, width: 0.6)),
                         ),
                         child: pw.Center(
-                          child: pw.Text('الدور ${qty((r.floors - f).toDouble())} — ارتفاع ٣ م', style: base),
+                          child: pw.Text(
+                              'الدور ${n(r.floors - f)} — ${dec(r.area)} م²',
+                              style: base),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              pw.SizedBox(height: 6),
-              pw.Text('ارتفاع الدور ${qty(3)} م — السماكات توضيحية.', style: base),
-            ],
-          ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('العرض ${dec(r.width)} م', style: base),
+                pw.Text('الارتفاع ${dec(r.floors * app.v['col_h']!)} م', style: base),
+              ],
+            ),
+            pw.SizedBox(height: 14),
+            pw.Text('القطاع', style: head),
+            pw.SizedBox(height: 4),
+            pw.Container(
+              height: 34.0 * r.floors + 8,
+              decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
+              child: pw.Column(
+                children: [
+                  for (var f = 0; f < r.floors; f++)
+                    pw.Container(
+                      height: 34,
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border(
+                            bottom: pw.BorderSide(
+                                color: PdfColors.grey500, width: 0.6)),
+                      ),
+                      child: pw.Center(
+                          child: pw.Text(
+                              'الدور ${n(r.floors - f)} — ارتفاع ${dec(app.v['col_h']!)} م',
+                              style: base)),
+                    ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Text('ارتفاع الدور ${dec(app.v['col_h']!)} م — السماكات توضيحية.', style: base),
+          ],
         ),
-      );
+      ));
       final bytes = await doc.save();
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/INFINITY-estimate-$_priceDate.pdf');
-      await file.writeAsBytes(bytes, flush: true);
-      await Share.shareXFiles([XFile(file.path)],
+      final f = File('${dir.path}/INFINITY-estimate-${DateTime.now().millisecondsSinceEpoch}.pdf');
+      await f.writeAsBytes(bytes, flush: true);
+      await Share.shareXFiles([XFile(f.path)],
           subject: 'INFINITY — تقدير تكلفة', text: _textReport(r));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر إنشاء PDF — تم إرسال الملخص النصي')),
-      );
-      await _shareText(r);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('تعذر إنشاء PDF — تم إرسال الملخص النصي')));
+      await _text(r);
     }
   }
 }
+
+// ---------------------------------------------------------------- quantities card
+class _QtyCard extends StatefulWidget {
+  final Estimate r;
+  const _QtyCard({required this.r});
+  @override
+  State<_QtyCard> createState() => _QtyCardState();
+}
+
+class _QtyCardState extends State<_QtyCard> {
+  int _tab = 0;
+  static const _tabs = ['الخرسانات', 'التشطيبات', 'الواجهات'];
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.r;
+    final rows = <List<String>>[];
+    if (_tab == 0) {
+      rows.add(['البند', 'الكمية', 'الوحدة']);
+      for (final e in r.elements) {
+        rows.add([e.label, dec(e.volume), 'م³']);
+      }
+      rows.add(['حديد التسليح', n(r.steelKg), 'كجم']);
+      rows.add(['الأسمنت', n(r.cementKg / 50), 'شيكارة']);
+      rows.add(['الرمل', dec(r.sandM3), 'م³']);
+      rows.add(['الزلط / السن', dec(r.aggM3), 'م³']);
+    } else if (_tab == 1) {
+      rows.add(['البند', 'الكمية', 'الوحدة']);
+      for (final l in r.lines.where((l) => l.group == 'تشطيبات')) {
+        rows.add([l.label, dec(l.qty), l.unit]);
+      }
+    } else {
+      rows.add(['البند', 'الكمية', 'الوحدة']);
+      rows.add(['مساحة الواجهات', dec(r.facadeArea), 'م²']);
+      rows.add(['محيط المبنى', dec(r.perimeter), 'م']);
+      rows.add(['ارتفاع المبنى', dec(r.floors * app.v['col_h']!), 'م']);
+      for (final l in r.lines.where((l) => l.group == 'واجهات')) {
+        rows.add([l.label, dec(l.qty), l.unit]);
+      }
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.list_alt, size: 18, color: kGold),
+              const SizedBox(width: 6),
+              Text('حصر الكميات التفصيلي',
+                  style: _cairo(
+                      fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (var i = 0; i < _tabs.length; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: InkWell(
+                      onTap: () => setState(() => _tab = i),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        decoration: BoxDecoration(
+                          color: _tab == i ? kNavy : kCream,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(_tabs[i],
+                            textAlign: TextAlign.center,
+                            style: _cairo(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _tab == i ? Colors.white : kNavy)),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < rows.length; i++)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              decoration: BoxDecoration(
+                border: Border(
+                    bottom: BorderSide(
+                        color: i == 0 ? kLine : const Color(0xFFF0F3F7))),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: Text(rows[i][0],
+                        style: _cairo(
+                            fontSize: 12,
+                            fontWeight:
+                                i == 0 ? FontWeight.w700 : FontWeight.w400,
+                            color: i == 0 ? kMuted : kInk)),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(rows[i][1],
+                        textAlign: TextAlign.center,
+                        style: _cairo(
+                            fontSize: 12.5,
+                            fontWeight:
+                                i == 0 ? FontWeight.w700 : FontWeight.w700,
+                            color: i == 0 ? kMuted : kNavy)),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Text(rows[i][2],
+                        textAlign: TextAlign.left,
+                        style: _cairo(
+                            fontSize: 11.5,
+                            color: i == 0 ? kMuted : kMuted)),
+                  ),
+                ],
+              ),
+            ),
+          if (_tab == 0) ...[
+            const SizedBox(height: 10),
+            Text('كل كمية تتبع معادلة ظاهرة: الحجم × معامل الحديد، والمواد لكل م³ خرسانة.',
+                style: _cairo(fontSize: 10.5, color: kMuted)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class DonutPainter extends CustomPainter {
+  final List<double> values;
+  final List<Color> colors;
+  const DonutPainter({required this.values, required this.colors});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final total = values.fold<double>(0, (a, b) => a + b);
+    final rect = Rect.fromLTWH(4, 4, size.width - 8, size.height - 8);
+    if (total <= 0) return;
+    var start = -math.pi / 2;
+    for (var i = 0; i < values.length; i++) {
+      final sweep = values[i] / total * 2 * math.pi;
+      final p = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 18
+        ..color = colors[i % colors.length];
+      canvas.drawArc(rect, start, sweep, false, p);
+      start += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant DonutPainter old) => true;
+}
+
+
+// ---------------------------------------------------------------- design page
+class DesignPage extends StatefulWidget {
+  const DesignPage({super.key});
+  @override
+  State<DesignPage> createState() => _DesignPageState();
+}
+
+class _DesignPageState extends State<DesignPage> {
+  double _yaw = -0.7;
+  double _pitch = 0.32;
+  double _zoom = 1.0;
+  double _baseZoom = 1.0;
+  Offset _lastFocal = Offset.zero;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: app,
+      builder: (context, _) {
+        final r = app.result;
+        return Scaffold(
+          backgroundColor: kBg,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.architecture, size: 22, color: kGold),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('التصميم',
+                            style: _cairo(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: kNavy)),
+                        Text('الكتلة والواجهة والقطاع من أبعادك',
+                            style: _cairo(fontSize: 11, color: kMuted)),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (r == null)
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: kLine),
+                    ),
+                    child: Text('أدخل بيانات المشروع في «الحساب» أولًا.',
+                        style: _cairo(fontSize: 13, color: kInk)),
+                  )
+                else ...[
+                  _massing(r),
+                  const SizedBox(height: 16),
+                  _drawings(r),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _massing(Estimate r) {
+    final h = r.floors * app.v['col_h']!;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('تصور كتلي ثلاثي الأبعاد',
+                  style: _cairo(
+                      fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+              const Spacer(),
+              InkWell(
+                onTap: () => setState(() {
+                  _yaw = -0.7;
+                  _pitch = 0.32;
+                  _zoom = 1.0;
+                  _baseZoom = 1.0;
+                }),
+                child: Text('إعادة الضبط',
+                    style: _cairo(fontSize: 11, color: kGold)),
+              ),
+            ],
+          ),
+          Text('تصور كتلي لما أدخلته، وليس تصميمًا معماريًا أو تصميمًا تنفيذيًا.',
+              style: _cairo(fontSize: 11, color: kMuted, height: 1.6)),
+          const SizedBox(height: 10),
+          GestureDetector(
+            onScaleStart: (d) {
+              _baseZoom = _zoom;
+              _lastFocal = d.localFocalPoint;
+            },
+            onScaleUpdate: (d) {
+              setState(() {
+                _zoom = (_baseZoom * d.scale).clamp(0.5, 3.0);
+                final dx = d.localFocalPoint.dx - _lastFocal.dx;
+                final dy = d.localFocalPoint.dy - _lastFocal.dy;
+                _yaw += dx * 0.01;
+                _pitch = (_pitch + dy * 0.01).clamp(-1.2, 1.2);
+                _lastFocal = d.localFocalPoint;
+              });
+            },
+            child: AspectRatio(
+              aspectRatio: 1.05,
+              child: CustomPaint(
+                painter: MassingPainter(
+                  widthM: r.length,
+                  depthM: r.width,
+                  heightM: h,
+                  floors: r.floors.toInt(),
+                  yaw: _yaw,
+                  pitch: _pitch,
+                  zoom: _zoom,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+              'العرض ${dec(r.length)} م × العمق ${dec(r.width)} م × الارتفاع ${dec(h)} م',
+              textAlign: TextAlign.center,
+              style: _cairo(fontSize: 11.5, color: kInk)),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawings(Estimate r) {
+    final h = r.floors * app.v['col_h']!;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('الواجهة والقطاع',
+              style: _cairo(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+          const SizedBox(height: 10),
+          Text('الواجهة',
+              textAlign: TextAlign.center,
+              style: _cairo(fontSize: 12, color: kInk)),
+          const SizedBox(height: 4),
+          AspectRatio(
+            aspectRatio: 1.6,
+            child: CustomPaint(
+              painter: ElevationPainter(
+                  widthM: r.length,
+                  heightM: h,
+                  floors: r.floors.toInt(),
+                  areaPerFloor: r.area),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text('قطاع',
+              textAlign: TextAlign.center,
+              style: _cairo(fontSize: 12, color: kInk)),
+          const SizedBox(height: 4),
+          AspectRatio(
+            aspectRatio: 1.6,
+            child: CustomPaint(
+              painter: SectionPainter(
+                  widthM: r.length,
+                  heightM: h,
+                  floors: r.floors.toInt(),
+                  areaPerFloor: r.area),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text('الرسمان من الأبعاد التي أدخلتها، للتوضيح فقط.',
+              style: _cairo(fontSize: 11, color: kMuted)),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- settings page
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final Map<String, TextEditingController> _c = {};
+
+  @override
+  void initState() {
+    super.initState();
+    for (final s in kSpecs) {
+      _c[s.key] = TextEditingController(text: dec(app.v[s.key]!));
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = <String>[];
+    for (final s in kSpecs) {
+      if (!groups.contains(s.group)) groups.add(s.group);
+    }
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: kBg,
+        appBar: AppBar(
+          backgroundColor: kNavy,
+          foregroundColor: Colors.white,
+          title: Text('الأسعار والمعاملات',
+              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: kCream,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kGoldSoft),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Switch(
+                        value: app.readyMix,
+                        activeColor: kGold,
+                        onChanged: (v) {
+                          app.readyMix = v;
+                          app.save();
+                          app.calculate();
+                          setState(() {});
+                        },
+                      ),
+                      Expanded(
+                        child: Text(
+                            app.readyMix
+                                ? 'خرسانة جاهزة — سعر المتر يشمل الأسمنت والرمل والزلط'
+                                : 'خرسانة موقع — تُحسب المواد بالبنود',
+                            style: _cairo(fontSize: 12, color: kInk)),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Switch(
+                        value: app.solidSlab,
+                        activeColor: kGold,
+                        onChanged: (v) {
+                          app.solidSlab = v;
+                          app.save();
+                          app.calculate();
+                          setState(() {});
+                        },
+                      ),
+                      Expanded(
+                        child: Text(
+                            app.solidSlab
+                                ? 'سوليد سلاب — حديد 75 كجم/م³'
+                                : 'فلات سلاب — حديد 120 كجم/م³',
+                            style: _cairo(fontSize: 12, color: kInk)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            for (final g in groups) ...[
+              const SizedBox(height: 16),
+              Text(g,
+                  style: _cairo(
+                      fontSize: 14, fontWeight: FontWeight.w800, color: kNavy)),
+              const SizedBox(height: 8),
+              for (final s in kSpecs.where((s) => s.group == g))
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kLine),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.label,
+                                style: _cairo(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: kInk)),
+                            if (s.note != null)
+                              Text(s.note!,
+                                  style: _cairo(fontSize: 10, color: kMuted)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 78,
+                        child: TextField(
+                          controller: _c[s.key],
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.left,
+                          textDirection: TextDirection.ltr,
+                          style: _cairo(fontSize: 13, color: kNavy),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            suffixText: s.unit,
+                            suffixStyle:
+                                _cairo(fontSize: 9, color: kMuted),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 8),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide: const BorderSide(color: kLine)),
+                            enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide: const BorderSide(color: kLine)),
+                          ),
+                          onSubmitted: (v) {
+                            final x = double.tryParse(v.trim());
+                            if (x != null) app.set(s.key, x);
+                            app.calculate();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () {
+                app.resetPrices();
+                for (final s in kSpecs) {
+                  _c[s.key]!.text = dec(app.v[s.key]!);
+                }
+                app.calculate();
+                setState(() {});
+              },
+              icon: const Icon(Icons.restore, size: 18),
+              label: Text('استعادة الأسعار المنشورة',
+                  style: _cairo(fontSize: 13)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: kNavy,
+                side: const BorderSide(color: kLine),
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+                'الأسعار الافتراضية: خرسانة 2600 (سعرك، 29 ديسمبر 2026) والمنشور 4050 للمرجعية؛ '
+                'حديد 41 ج.م/كجم؛ أسمنت 210 ج.م/شيكارة؛ رمل 440؛ زلط 450؛ مصنعية 450 ج.م/م²؛ تشطيب 4750؛ واجهات 250.',
+                style: _cairo(fontSize: 10.5, color: kMuted, height: 1.7)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 
 class _Pt3 {
   final double x, y, z;
