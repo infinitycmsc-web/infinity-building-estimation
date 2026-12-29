@@ -342,9 +342,9 @@ Estimate computeEstimate(AppModel m) {
 
   final elements = [
     Elem('قواعد', vFoot, sFoot,
-        '${n(cols)} قاعدة تحت ${n(cols)} عمود من المسقط × ${dec(v['foot_l']!)}×${dec(v['foot_w']!)}×${dec(v['foot_h']!)} م = ${dec(vFoot)} م³ — حديد ${n(v['steel_foot']!)} كجم/م³'),
+        '${n(cols)} قاعدة × ${dec(v['foot_l']!)}×${dec(v['foot_w']!)}×${dec(v['foot_h']!)} م = ${dec(vFoot)} م³ — حديد ${n(v['steel_foot']!)} كجم/م³'),
     Elem('أعمدة', vCol, sCol,
-        '${n(cols)} عمود من المسقط × ${dec(v['col_b']!)}×${dec(v['col_d']!)} م × ${dec(v['col_h']!)} م × ${n(m.floors)} دور = ${dec(vCol)} م³ — حديد ${n(v['steel_col']!)} كجم/م³'),
+        '${n(cols)} عمود × ${dec(v['col_b']!)}×${dec(v['col_d']!)} م × ${dec(v['col_h']!)} م × ${n(m.floors)} دور = ${dec(vCol)} م³ — حديد ${n(v['steel_col']!)} كجم/م³'),
     Elem(m.solidSlab ? 'أسقف سوليد سلاب' : 'أسقف فلات سلاب', vSlab, sSlab,
         '${n(totalArea)} م² × ${dec(slabT)} م${m.solidSlab ? ' + كمرات ${dec(v['beam_m3']!)} م³/م²' : ''} = ${dec(vSlab)} م³ — حديد ${n(slabRatio)} كجم/م³'),
   ];
@@ -458,6 +458,7 @@ Estimate computeEstimate(AppModel m) {
     techs: totalArea / 1000 * v['techs']!,
   );
 }
+
 
 // ---------------------------------------------------------------- app shell
 void main() {
@@ -998,6 +999,7 @@ class _CalcPageState extends State<CalcPage> {
     setState(() {});
   }
 
+
   Widget _card({required Widget child, EdgeInsets? pad}) => Container(
         padding: pad ?? const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -1494,6 +1496,7 @@ class _CalcPageState extends State<CalcPage> {
     await Share.share(_textReport(r), subject: 'INFINITY — تقدير تكلفة');
   }
 
+
   Future<void> _excel(Estimate r) async {
     try {
       final excel = xl.Excel.createExcel();
@@ -1911,6 +1914,7 @@ class DonutPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant DonutPainter old) => true;
 }
+
 
 // ---------------------------------------------------------------- design page
 class DesignPage extends StatefulWidget {
@@ -2341,6 +2345,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
+
 // ---------------------------------------------------------------- structural design
 class StructuralPage extends StatelessWidget {
   const StructuralPage({super.key});
@@ -2752,6 +2757,253 @@ class SlabPlanPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant SlabPlanPainter old) => true;
 }
+
+
+class _Pt3 {
+  final double x, y, z;
+  const _Pt3(this.x, this.y, this.z);
+}
+
+class MassingPainter extends CustomPainter {
+  final double widthM, depthM, heightM;
+  final int floors;
+  final double yaw, pitch, zoom;
+
+  MassingPainter({
+    required this.widthM,
+    required this.depthM,
+    required this.heightM,
+    required this.floors,
+    required this.yaw,
+    required this.pitch,
+    required this.zoom,
+  });
+
+  Offset _project(_Pt3 p, Offset center, double scale) {
+    final cy = math.cos(yaw), sy = math.sin(yaw);
+    final cp = math.cos(pitch), sp = math.sin(pitch);
+    final x1 = p.x * cy - p.z * sy;
+    final z1 = p.x * sy + p.z * cy;
+    final y1 = p.y * cp - z1 * sp;
+    final z2 = p.y * sp + z1 * cp;
+    return Offset(center.dx + x1 * scale, center.dy - y1 * scale + z2 * scale * 0.0);
+  }
+
+  double _depth(_Pt3 p) {
+    final cy = math.cos(yaw), sy = math.sin(yaw);
+    final cp = math.cos(pitch), sp = math.sin(pitch);
+    final x1 = p.x * cy - p.z * sy;
+    final z1 = p.x * sy + p.z * cy;
+    final y1 = p.y * cp - z1 * sp;
+    return p.y * sp + z1 * cp;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.56);
+    final maxDim = math.max(math.max(widthM, depthM), heightM);
+    final scale = (math.min(size.width, size.height) * 0.62 / maxDim) * zoom;
+
+    final hw = widthM / 2, hd = depthM / 2;
+    final v = <_Pt3>[
+      _Pt3(-hw, 0, -hd), _Pt3(hw, 0, -hd), _Pt3(hw, 0, hd), _Pt3(-hw, 0, hd),
+      _Pt3(-hw, heightM, -hd), _Pt3(hw, heightM, -hd), _Pt3(hw, heightM, hd), _Pt3(-hw, heightM, hd),
+    ];
+    final faces = <List<int>>[
+      [4, 5, 6, 7], // top
+      [0, 1, 5, 4], // front
+      [1, 2, 6, 5], // right
+      [2, 3, 7, 6], // back
+      [3, 0, 4, 7], // left
+    ];
+    final faceColors = <Color>[
+      kGold.withValues(alpha: 0.92),
+      const Color(0xFF1B2C4B),
+      const Color(0xFF22385E),
+      const Color(0xFF16243D),
+      const Color(0xFF2A4066),
+    ];
+
+    final order = List<int>.generate(faces.length, (i) => i);
+    order.sort((a, b) {
+      double da = 0, db = 0;
+      for (final i in faces[a]) {
+        da += _depth(v[i]);
+      }
+      for (final i in faces[b]) {
+        db += _depth(v[i]);
+      }
+      da /= faces[a].length;
+      db /= faces[b].length;
+      return da.compareTo(db);
+    });
+
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = kGold.withValues(alpha: 0.85);
+
+    for (final fi in order) {
+      final path = Path();
+      final idx = faces[fi];
+      for (var k = 0; k < idx.length; k++) {
+        final o = _project(v[idx[k]], center, scale);
+        if (k == 0) {
+          path.moveTo(o.dx, o.dy);
+        } else {
+          path.lineTo(o.dx, o.dy);
+        }
+      }
+      path.close();
+      canvas.drawPath(path, Paint()..color = faceColors[fi]);
+      canvas.drawPath(path, edge);
+    }
+
+    // floor lines on the two visible side faces
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = kGold.withValues(alpha: 0.35);
+    for (var f = 1; f < floors; f++) {
+      final y = heightM * f / floors;
+      for (final pair in [
+        [_Pt3(-hw, y, -hd), _Pt3(hw, y, -hd)],
+        [_Pt3(hw, y, -hd), _Pt3(hw, y, hd)],
+      ]) {
+        final a = _project(pair[0], center, scale);
+        final b = _project(pair[1], center, scale);
+        canvas.drawLine(a, b, line);
+      }
+    }
+
+    // labels
+    void label(String text, Offset at, {bool bold = false}) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: 'Cairo',
+            fontSize: 11,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            color: kInk,
+          ),
+        ),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    final baseLeft = _project(_Pt3(-hw, 0, hd), center, scale);
+    final baseRight = _project(_Pt3(hw, 0, hd), center, scale);
+    label('${qty(widthM)} م', Offset((baseLeft.dx + baseRight.dx) / 2, baseRight.dy + 14));
+
+    final topCorner = _project(_Pt3(hw, heightM, -hd), center, scale);
+    label('${qty(heightM)} م', Offset(topCorner.dx + 26, (topCorner.dy + baseRight.dy) / 2));
+    label('${qty(floors.toDouble())} أدوار', Offset(size.width / 2, 14), bold: true);
+  }
+
+  @override
+  bool shouldRepaint(covariant MassingPainter old) =>
+      old.yaw != yaw || old.pitch != pitch || old.zoom != zoom ||
+      old.widthM != widthM || old.heightM != heightM || old.floors != floors;
+}
+
+class ElevationPainter extends CustomPainter {
+  final double widthM, heightM, areaPerFloor;
+  final int floors;
+  ElevationPainter({required this.widthM, required this.heightM, required this.floors, required this.areaPerFloor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padL = 46.0, padR = 18.0, padT = 26.0, padB = 26.0;
+    final availW = size.width - padL - padR;
+    final availH = size.height - padT - padB;
+    final scale = math.min(availW / widthM, availH / heightM);
+    final w = widthM * scale;
+    final h = heightM * scale;
+    final left = padL + (availW - w) / 2;
+    final top = padT + (availH - h) / 2;
+
+    final body = Rect.fromLTWH(left, top, w, h);
+    canvas.drawRect(body, Paint()..color = const Color(0xFFF2F5F9));
+    canvas.drawRect(body, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6..color = kNavy);
+
+    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = kGold.withValues(alpha: 0.8);
+    for (var f = 1; f < floors; f++) {
+      final y = top + h * f / floors;
+      canvas.drawLine(Offset(left, y), Offset(left + w, y), line);
+    }
+
+    void label(String t, Offset at, {double size = 11, Color color = kInk, bool bold = false}) {
+      final tp = TextPainter(
+        text: TextSpan(text: t, style: TextStyle(fontFamily: 'Cairo', fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    label('الواجهة', Offset(size.width / 2, 12), size: 12, bold: true);
+    label('${qty(widthM)} م', Offset(left + w / 2, top + h + 14));
+    label('${qty(heightM)} م', Offset(left - 26, top + h / 2));
+    for (var f = 0; f < floors; f++) {
+      final y = top + h * (f + 0.5) / floors;
+      label('الدور ${qty((floors - f).toDouble())}', Offset(left + w / 2, y), size: 10, color: const Color(0xFF44536B));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant ElevationPainter old) => old.widthM != widthM || old.heightM != heightM || old.floors != floors;
+}
+
+class SectionPainter extends CustomPainter {
+  final double widthM, heightM, areaPerFloor;
+  final int floors;
+  SectionPainter({required this.widthM, required this.heightM, required this.floors, required this.areaPerFloor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padL = 46.0, padR = 18.0, padT = 26.0, padB = 26.0;
+    final availW = size.width - padL - padR;
+    final availH = size.height - padT - padB;
+    final scale = math.min(availW / widthM, availH / heightM);
+    final w = widthM * scale;
+    final h = heightM * scale;
+    final left = padL + (availW - w) / 2;
+    final top = padT + (availH - h) / 2;
+
+    final body = Rect.fromLTWH(left, top, w, h);
+    canvas.drawRect(body, Paint()..color = const Color(0xFFEDF1F7));
+    canvas.drawRect(body, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6..color = kNavy);
+
+    final slab = Paint()..color = kNavy.withValues(alpha: 0.85);
+    final slabH = math.max(2.0, h / heightM * 0.18);
+    for (var f = 0; f <= floors; f++) {
+      final y = top + h * f / floors;
+      canvas.drawRect(Rect.fromLTWH(left, y - slabH / 2, w, slabH), slab);
+    }
+
+    void label(String t, Offset at, {double size = 11, Color color = kInk, bool bold = false}) {
+      final tp = TextPainter(
+        text: TextSpan(text: t, style: TextStyle(fontFamily: 'Cairo', fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    label('قطاع', Offset(size.width / 2, 12), size: 12, bold: true);
+    label('${qty(widthM)} م', Offset(left + w / 2, top + h + 14));
+    label('${qty(heightM / math.max(floors, 1))} م', Offset(left - 26, top + h * 0.5 / floors + h * 0.5 / floors));
+    for (var f = 0; f < floors; f++) {
+      final y = top + h * (f + 0.5) / floors;
+      label('${qty(areaPerFloor)} م²', Offset(left + w / 2, y), size: 10, color: const Color(0xFF44536B));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant SectionPainter old) => old.widthM != widthM || old.heightM != heightM || old.floors != floors;
+}
+
+
 
 // ---------------------------------------------------------------- architectural plan
 class Room {
