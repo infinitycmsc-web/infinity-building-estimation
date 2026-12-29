@@ -1,0 +1,44 @@
+# INFINITY — work state
+
+Updated: 2026-12-30 ~01:10 (Africa/Cairo). Written so a successor agent can continue from this file plus the repo.
+
+## What the product is
+Building estimation for the Egyptian market: web calculator + Android app (Flutter, `main.dart` at repo root, the workflow copies it to `lib/`). Structural engineer owner (Ahmed Abdullah) is the engineer of record; drawings are generated, he reviews and signs.
+
+## Done
+- Cost/quantity calculator live: element-based quantities, Egyptian prices with source + date, PDF and Excel reports.
+- Single bar-schedule engine (`sched.py` logic, ported to Dart as `Bbs`/`buildBbs`): steel, concrete, BBS rows, totals reconcile with quantities.
+- DXF analyser (Python `dxf.py`, Dart `DxfPage`): reads his office layers (0cols/0b25/0b12/0s12/0s14/0s20/0voids/0wall), dedupes duplicate entities, splits a drawing that holds the plan twice, detects units that disagree with the geometry, counts columns, axes, slabs, beams, voids.
+- Footing size limited by clear spacing (two types when the grid is tight): F1 1.80 / F2 1.20 on his 15x10 sample.
+- DXF writer (Python `export.py`) producing a 7-sheet package: footing+column plan, footing details with L-bars, column plan+schedule, slab reinforcement plan, 1:10 sections, bar bending schedule, general notes. Round-trips through the same parser. ASCII text only (R12 DXF has no reliable Arabic codepage).
+- Load/analysis engine started (`struct/analysis.py`): dead load (self weight + finishes 1.5 + partitions 1.0 + ceiling 0.3), live load by use type (residential 2.00 / administrative 2.50 / commercial 3.00, editable), wind parameter, seven ECP/ACI combinations, governing = 1.4D+1.6L, and reinforcement designed from moments (K, z, As, minimum steel, bar spacing).
+- Model extractor for his real file (`dxf/model.py`): 29 columns with drawn sizes, slabs, beams, voids, walls, block splitting.
+
+## Half-built / known broken
+- **Panels from the beam grid is broken**: `grid_from_beams()` returns 0 cells on his file. His beams are not on a clean orthogonal grid and the four-sided coverage test is too strict. This is the first thing to fix; until it works, slab analysis runs on the 0s12/0s14 polygons, which are reinforcement patches (1.0x1.2 m), not structural panels.
+- Beam tributary width is a placeholder (3.0 m) instead of half the adjacent panel spans.
+- The 7 sheets are still generated from the built-in 15x10 sample model, NOT from his plan. He rejected them for exactly that reason. They must be rebuilt on the parsed model.
+- Dart side: DXF analyser, BBS, plan template, 4 tabs, and a DXF export button are written but **never compiled successfully**. CI runs #24, #25 failed on compile errors (fixed each time); #26 was still running at the time of writing. Do not claim the app builds until a run is green.
+- The four PDF sets in the repo/chat were regenerated once with spacing-limited footings (ECP flat 19,569 kg / 197.11 m3), but they are still on the sample model.
+
+## Open parameters still missing from him (do not invent)
+1. Number of floors and storey height.
+2. Beam depths (his layer names give widths only: b12 = 12 cm, b25 = 25 cm).
+3. Concrete and steel grade (currently assumed C25/30 and B400D, stated as assumptions).
+4. Whether the big 0s20 panel is a void or a slab that should be closed (it is drawn open, so its area cannot be measured).
+5. Whether to keep the left block of the duplicated drawing (the file holds the building twice, 14 m apart).
+6. Which axis reading he wants: 6 x 11 from the long wall lines, or 9 x 7 counting beam lines as axes. The file has no axis lines or text at all.
+7. Use type per project is now answered (residential/administrative/commercial selector), live load still editable.
+
+## Next step, in order
+1. Fix `grid_from_beams()`: build panels from the beam lines with a tolerance that tolerates his skewed geometry (his top edge is not orthogonal), keep cells above ~4 m2, then derive each beam's tributary width from the panels either side.
+2. Run slab + beam design on those real panels and write the results into the BBS, replacing the ratio-based steel.
+3. Rebuild the 7 DXF sheets on the parsed model (real 29 columns, real sizes, real beams, real voids, real panels), and state every missing input as a parameter at the top of the sheet.
+4. Port `analysis.py` + the load table + use-type selector into Dart, keep the numbers identical to the Python engine.
+5. Push and get a green CI run, then hand the APK link to him.
+
+## Repo facts
+- Repo: infinitycmsc-web/infinity-building-estimation (public), default branch `main`.
+- `main.dart` lives at repo ROOT; `.github/workflows/build-apk.yml` copies it into `lib/` and builds the APK + web preview.
+- Root `pubspec.yaml` needs `file_picker: ^8.1.2` (added; it was missing and broke the build).
+- Upload path: github.com/<owner>/<repo>/upload/main, choose file, commit summary, commit.
