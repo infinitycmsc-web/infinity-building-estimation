@@ -34,6 +34,7 @@ jobs:
           cp -r /tmp/tpl/android .
           cp -r /tmp/tpl/web .
           curl -sSL -o assets/fonts/Amiri-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
+          curl -sSL -o assets/fonts/Cairo.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
           ls -l assets/fonts/
           sed -i 's/android:label="[^"]*"/android:label="INFINITY"/' android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
