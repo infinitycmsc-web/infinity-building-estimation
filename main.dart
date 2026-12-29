@@ -623,31 +623,26 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
 
-  Widget _row(String label, String value, {bool bold = false, bool big = false}) => Table(
-        columnWidths: const {0: FlexColumnWidth(3), 1: IntrinsicColumnWidth()},
-        children: [
-          TableRow(children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 10, top: 6, bottom: 6),
-              child: Text(label,
-                  softWrap: true,
-                  style: _cairo(
-                      fontSize: big ? 15 : 13,
-                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                      color: kInk)),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(value,
-                  textAlign: TextAlign.left,
-                  softWrap: false,
-                  style: _cairo(
-                      fontSize: big ? 15 : 13,
-                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                      color: bold ? kNavy : kInk)),
-            ),
-          ]),
-        ],
+  Widget _row(String label, String value, {bool bold = false, bool big = false}) => Padding(
+        padding: EdgeInsets.symmetric(vertical: big ? 8 : 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(label,
+                softWrap: true,
+                style: _cairo(
+                    fontSize: 12,
+                    color: const Color(0xFF718096))),
+            const SizedBox(height: 2),
+            Text(value,
+                softWrap: true,
+                maxLines: 2,
+                style: _cairo(
+                    fontSize: big ? 16 : 13.5,
+                    fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+                    color: bold ? kNavy : kInk)),
+          ],
+        ),
       );
 
   String _textReport(Estimate r) {
