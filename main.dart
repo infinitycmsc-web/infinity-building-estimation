@@ -87,8 +87,10 @@ const List<Spec> kSpecs = [
   Spec('steel_col', 'حديد الأعمدة', 'كجم/م³', 120, gSteel, 'معادلتك'),
   Spec('steel_flat', 'حديد الفلات سلاب', 'كجم/م³', 120, gSteel, 'معادلتك'),
   Spec('steel_solid', 'حديد السوليد سلاب', 'كجم/م³', 75, gSteel, 'معادلتك'),
-  Spec('grid_nx', 'أعمدة في اتجاه الطول', 'عمود', 3, gElements, 'شبكة 3 × 4 = 12 عمود'),
-  Spec('grid_ny', 'أعمدة في اتجاه العرض', 'عمود', 4, gElements, 'افتراض — عدّله'),
+  Spec('bed_rooms', 'عدد غرف النوم', 'غرفة', 3, gElements, 'يولّد المسقط الأفقي'),
+  Spec('bath_rooms', 'عدد الحمامات', 'حمام', 2, gElements, 'يولّد المسقط الأفقي'),
+  Spec('grid_nx', 'أعمدة في اتجاه الطول', 'عمود', 3, gElements, 'احتياطي — الأعمدة تُوضع من المسقط'),
+  Spec('grid_ny', 'أعمدة في اتجاه العرض', 'عمود', 4, gElements, 'احتياطي — الأعمدة تُوضع من المسقط'),
   Spec('foot_l', 'طول القاعدة', 'م', 1.8, gElements, 'افتراض — عدّله'),
   Spec('foot_w', 'عرض القاعدة', 'م', 1.8, gElements, 'افتراض — عدّله'),
   Spec('foot_h', 'سمك القاعدة', 'م', 0.45, gElements, 'افتراض — عدّله'),
@@ -245,6 +247,7 @@ class Estimate {
   final String finishing, buildingType, governorate, slabLabel;
   final double concreteM3, steelKg, cementKg, sandM3, aggM3;
   final int cols;
+  final FloorPlan plan;
   final double concPerM2, steelPerM2;
   final List<String> warnings;
   final double durationMonths, workers, techs;
@@ -275,6 +278,7 @@ class Estimate {
     required this.governorate,
     required this.slabLabel,
     required this.cols,
+    required this.plan,
     required this.concPerM2,
     required this.steelPerM2,
     required this.warnings,
@@ -314,7 +318,9 @@ Estimate computeEstimate(AppModel m) {
   final wallArea = perimeter * v['col_h']! * m.floors;
   final facadeArea = wallArea * (1 - v['open_pct']! / 100);
 
-  final cols = (v['grid_nx']! * v['grid_ny']!).round();
+  final plan = buildFloorPlan(m.length, m.width, v['bed_rooms']!.round(),
+      v['bath_rooms']!.round());
+  final cols = plan.cols.length;
   final footEach = v['foot_l']! * v['foot_w']! * v['foot_h']!;
   final colSec = v['col_b']! * v['col_d']!;
   final slabT = v['slab_t']!;
@@ -336,9 +342,9 @@ Estimate computeEstimate(AppModel m) {
 
   final elements = [
     Elem('قواعد', vFoot, sFoot,
-        '${n(cols)} قاعدة × ${dec(v['foot_l']!)}×${dec(v['foot_w']!)}×${dec(v['foot_h']!)} م = ${dec(vFoot)} م³ — حديد ${n(v['steel_foot']!)} كجم/م³'),
+        '${n(cols)} قاعدة تحت ${n(cols)} عمود من المسقط × ${dec(v['foot_l']!)}×${dec(v['foot_w']!)}×${dec(v['foot_h']!)} م = ${dec(vFoot)} م³ — حديد ${n(v['steel_foot']!)} كجم/م³'),
     Elem('أعمدة', vCol, sCol,
-        '${n(cols)} عمود × ${dec(v['col_b']!)}×${dec(v['col_d']!)} م × ${dec(v['col_h']!)} م × ${n(m.floors)} دور = ${dec(vCol)} م³ — حديد ${n(v['steel_col']!)} كجم/م³'),
+        '${n(cols)} عمود من المسقط × ${dec(v['col_b']!)}×${dec(v['col_d']!)} م × ${dec(v['col_h']!)} م × ${n(m.floors)} دور = ${dec(vCol)} م³ — حديد ${n(v['steel_col']!)} كجم/م³'),
     Elem(m.solidSlab ? 'أسقف سوليد سلاب' : 'أسقف فلات سلاب', vSlab, sSlab,
         '${n(totalArea)} م² × ${dec(slabT)} م${m.solidSlab ? ' + كمرات ${dec(v['beam_m3']!)} م³/م²' : ''} = ${dec(vSlab)} م³ — حديد ${n(slabRatio)} كجم/م³'),
   ];
@@ -438,6 +444,7 @@ Estimate computeEstimate(AppModel m) {
     governorate: m.governorate,
     slabLabel: m.solidSlab ? 'سوليد سلاب' : 'فلات سلاب',
     cols: cols,
+    plan: plan,
     concPerM2: concPerM2,
     steelPerM2: steelPerM2,
     warnings: warnings,
@@ -451,7 +458,6 @@ Estimate computeEstimate(AppModel m) {
     techs: totalArea / 1000 * v['techs']!,
   );
 }
-
 
 // ---------------------------------------------------------------- app shell
 void main() {
@@ -992,7 +998,6 @@ class _CalcPageState extends State<CalcPage> {
     setState(() {});
   }
 
-
   Widget _card({required Widget child, EdgeInsets? pad}) => Container(
         padding: pad ?? const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -1489,7 +1494,6 @@ class _CalcPageState extends State<CalcPage> {
     await Share.share(_textReport(r), subject: 'INFINITY — تقدير تكلفة');
   }
 
-
   Future<void> _excel(Estimate r) async {
     try {
       final excel = xl.Excel.createExcel();
@@ -1908,7 +1912,6 @@ class DonutPainter extends CustomPainter {
   bool shouldRepaint(covariant DonutPainter old) => true;
 }
 
-
 // ---------------------------------------------------------------- design page
 class DesignPage extends StatefulWidget {
   const DesignPage({super.key});
@@ -1966,6 +1969,8 @@ class _DesignPageState extends State<DesignPage> {
                         style: _cairo(fontSize: 13, color: kInk)),
                   )
                 else ...[
+                  const PlanCard(),
+                  const SizedBox(height: 16),
                   _massing(r),
                   const SizedBox(height: 16),
                   _drawings(r),
@@ -2336,7 +2341,6 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-
 // ---------------------------------------------------------------- structural design
 class StructuralPage extends StatelessWidget {
   const StructuralPage({super.key});
@@ -2387,31 +2391,27 @@ class StructuralPage extends StatelessWidget {
                   _totals(r),
                   const SizedBox(height: 14),
                   _sheet(r, 0, CustomPaint(
-                    painter: FootingPlanPainter(
-                      lengthM: r.length,
-                      widthM: r.width,
-                      nx: app.v['grid_nx']!.round(),
-                      ny: app.v['grid_ny']!.round(),
+                    painter: StructPlanPainter(
+                      plan: r.plan,
+                      mode: 0,
+                      label: 'قواعد',
                       footingL: app.v['foot_l']!,
                       footingW: app.v['foot_w']!,
                     ),
                   )),
                   const SizedBox(height: 14),
                   _sheet(r, 1, CustomPaint(
-                    painter: ColumnGridPainter(
-                      lengthM: r.length,
-                      widthM: r.width,
-                      nx: app.v['grid_nx']!.round(),
-                      ny: app.v['grid_ny']!.round(),
+                    painter: StructPlanPainter(
+                      plan: r.plan,
+                      mode: 1,
+                      label: 'أعمدة',
                     ),
                   )),
                   const SizedBox(height: 14),
                   _sheet(r, 2, CustomPaint(
-                    painter: SlabPlanPainter(
-                      lengthM: r.length,
-                      widthM: r.width,
-                      nx: math.max(2, (r.length / 5).ceil()),
-                      ny: math.max(2, (r.width / 5).ceil()),
+                    painter: StructPlanPainter(
+                      plan: r.plan,
+                      mode: 2,
                       label: '${r.slabLabel} — ${dec(app.v['slab_t']!)} م',
                     ),
                   )),
@@ -2505,7 +2505,8 @@ class StructuralPage extends StatelessWidget {
     final titles = ['القواعد', 'الأعمدة', 'البلاطات'];
     final subs = [
       'قاعدة تحت كل عمود — ${n(r.cols)} قاعدة',
-      'شبكة ${n(app.v['grid_nx']!)} × ${n(app.v['grid_ny']!)} = ${n(r.cols)} عمود × ${n(r.floors)} أدوار',
+      'الأعمدة موضوعة من المسقط: ${n(r.plan.stations.length)} محور طول × 4 محاور عرض = ${n(r.cols)} عمود × ${n(r.floors)} أدوار',
+      'أطول بحر ${dec(r.plan.maxSpan)} م — كل بحر أطول من 5 م يُضاف له عمود',
       '${r.slabLabel} — سمك ${dec(app.v['slab_t']!)} م',
     ];
     return Container(
@@ -2752,248 +2753,542 @@ class SlabPlanPainter extends CustomPainter {
   bool shouldRepaint(covariant SlabPlanPainter old) => true;
 }
 
-
-class _Pt3 {
-  final double x, y, z;
-  const _Pt3(this.x, this.y, this.z);
+// ---------------------------------------------------------------- architectural plan
+class Room {
+  final String name;
+  final String kind; // reception | bed | bath | kitchen | stairs | hall
+  final double x, y, w, h;
+  const Room(this.name, this.kind, this.x, this.y, this.w, this.h);
+  double get area => w * h;
+  double get x2 => x + w;
+  double get y2 => y + h;
 }
 
-class MassingPainter extends CustomPainter {
-  final double widthM, depthM, heightM;
-  final int floors;
-  final double yaw, pitch, zoom;
+class PlanCol {
+  final double x, y;
+  const PlanCol(this.x, this.y);
+}
 
-  MassingPainter({
-    required this.widthM,
-    required this.depthM,
-    required this.heightM,
-    required this.floors,
-    required this.yaw,
-    required this.pitch,
-    required this.zoom,
+class FloorPlan {
+  final double length, width, corridorW, rowDepth;
+  final List<Room> rooms;
+  final List<double> stations;
+  final List<PlanCol> cols;
+  final List<String> notes;
+  const FloorPlan({
+    required this.length,
+    required this.width,
+    required this.corridorW,
+    required this.rowDepth,
+    required this.rooms,
+    required this.stations,
+    required this.cols,
+    required this.notes,
   });
+  double get corridorY1 => rowDepth;
+  double get corridorY2 => rowDepth + corridorW;
+  double get corridorArea => length * corridorW;
+  double get builtArea => rooms.fold<double>(0, (a, r) => a + r.area);
+  double get maxSpan {
+    var m = 0.0;
+    for (var i = 1; i < stations.length; i++) {
+      final d = stations[i] - stations[i - 1];
+      if (d > m) m = d;
+    }
+    return m;
+  }
+}
 
-  Offset _project(_Pt3 p, Offset center, double scale) {
-    final cy = math.cos(yaw), sy = math.sin(yaw);
-    final cp = math.cos(pitch), sp = math.sin(pitch);
-    final x1 = p.x * cy - p.z * sy;
-    final z1 = p.x * sy + p.z * cy;
-    final y1 = p.y * cp - z1 * sp;
-    final z2 = p.y * sp + z1 * cp;
-    return Offset(center.dx + x1 * scale, center.dy - y1 * scale + z2 * scale * 0.0);
+class _Slot {
+  final String name;
+  final String kind;
+  final double want;
+  final double minW;
+  final bool flex;
+  _Slot(this.name, this.kind, this.want, this.minW, {this.flex = false});
+}
+
+List<double> _fitWidths(List<_Slot> s, double L) {
+  var w = s.map((e) => e.want).toList();
+  final sum = w.fold<double>(0, (a, b) => a + b);
+  if (sum < L) {
+    final extra = L - sum;
+    var idx = [
+      for (var i = 0; i < s.length; i++)
+        if (s[i].flex) i
+    ];
+    if (idx.isEmpty) {
+      idx = [
+        for (var i = 0; i < s.length; i++)
+          if (s[i].kind == 'bed' || s[i].kind == 'reception' || s[i].kind == 'hall') i
+      ];
+    }
+    if (idx.isEmpty) idx = [for (var i = 0; i < s.length; i++) i];
+    final base = idx.fold<double>(0, (a, i) => a + w[i]);
+    for (final i in idx) {
+      w[i] += extra * (w[i] / base);
+    }
+  } else if (sum > L) {
+    var over = sum - L;
+    final order = [
+      for (var i = 0; i < s.length; i++)
+        if (!s[i].flex && s[i].kind != 'stairs') i,
+      for (var i = 0; i < s.length; i++)
+        if (s[i].flex || s[i].kind == 'stairs') i,
+    ];
+    for (final i in order) {
+      if (over <= 0) break;
+      final room = w[i] - s[i].minW;
+      if (room <= 0) continue;
+      final take = math.min(room, over);
+      w[i] -= take;
+      over -= take;
+    }
+    if (over > 0) {
+      final tot = w.fold<double>(0, (a, b) => a + b);
+      w = w.map((e) => e * (L / tot)).toList();
+    }
+  }
+  return w;
+}
+
+FloorPlan buildFloorPlan(double L, double W, int beds, int baths) {
+  final notes = <String>[];
+  final safeL = L <= 0 ? 15.0 : L;
+  final safeW = W <= 0 ? 10.0 : W;
+  final b = beds < 1 ? 1 : beds;
+  final ba = baths < 1 ? 1 : baths;
+  final corridorW = safeW >= 9 ? 1.4 : (safeW >= 7 ? 1.2 : 1.0);
+  var rowDepth = (safeW - corridorW) / 2;
+  if (rowDepth < 2.8) rowDepth = 2.8;
+
+  final bedsA = (b + 1) ~/ 2;
+  final bedsB = b - bedsA;
+  final bathsA = ba >= 2 ? 1 : 0;
+  final bathsB = ba - bathsA;
+
+  final rowA = <_Slot>[
+    _Slot('استقبال', 'reception', 5.5, 3.5, flex: true),
+    for (var i = 0; i < bedsA; i++)
+      _Slot('غرفة نوم ${i + 1}', 'bed', i == 0 ? 4.0 : 3.5, 2.8),
+    if (bathsA > 0) _Slot('حمام 1', 'bath', 2.0, 1.6),
+  ];
+  final rowB = <_Slot>[
+    _Slot('مطبخ', 'kitchen', 3.0, 2.2),
+    for (var i = 0; i < bedsB; i++)
+      _Slot('غرفة نوم ${bedsA + i + 1}', 'bed', 4.0, 2.8),
+    if (bathsB > 0) _Slot('حمام ${bathsA + 1}', 'bath', 2.0, 1.6),
+    _Slot('سلم', 'stairs', 2.6, 2.2),
+    _Slot('صالة', 'hall', 3.4, 2.4, flex: true),
+  ];
+
+  final wA = _fitWidths(rowA, safeL);
+  final wB = _fitWidths(rowB, safeL);
+
+  final rooms = <Room>[];
+  var x = 0.0;
+  for (var i = 0; i < rowA.length; i++) {
+    rooms.add(Room(rowA[i].name, rowA[i].kind, x, 0, wA[i], rowDepth));
+    x += wA[i];
+  }
+  x = 0.0;
+  for (var i = 0; i < rowB.length; i++) {
+    rooms.add(Room(rowB[i].name, rowB[i].kind, x, rowDepth + corridorW, wB[i], rowDepth));
+    x += wB[i];
   }
 
-  double _depth(_Pt3 p) {
-    final cy = math.cos(yaw), sy = math.sin(yaw);
-    final cp = math.cos(pitch), sp = math.sin(pitch);
-    final x1 = p.x * cy - p.z * sy;
-    final z1 = p.x * sy + p.z * cy;
-    final y1 = p.y * cp - z1 * sp;
-    return p.y * sp + z1 * cp;
+  final raw = <double>{0.0, safeL};
+  var acc = 0.0;
+  for (var i = 0; i < wA.length; i++) {
+    acc += wA[i];
+    raw.add(acc);
   }
+  acc = 0.0;
+  for (var i = 0; i < wB.length; i++) {
+    acc += wB[i];
+    raw.add(acc);
+  }
+  final sorted = raw.toList()..sort();
+  final stations = <double>[];
+  for (final s in sorted) {
+    if (stations.isEmpty || (s - stations.last) >= 2.0) {
+      stations.add(s);
+    } else {
+      stations[stations.length - 1] = (stations.last + s) / 2;
+    }
+  }
+  // no bay longer than 5 m without a column line
+  final filled = <double>[stations.first];
+  for (var i = 1; i < stations.length; i++) {
+    final d = stations[i] - stations[i - 1];
+    if (d > 5.0) {
+      final parts = (d / 5.0).ceil();
+      for (var k = 1; k < parts; k++) {
+        filled.add(stations[i - 1] + d * k / parts);
+      }
+    }
+    filled.add(stations[i]);
+  }
+
+  final ys = [0.0, rowDepth, rowDepth + corridorW, rowDepth + corridorW + rowDepth];
+  final cols = <PlanCol>[
+    for (final sx in filled)
+      for (final sy in ys) PlanCol(sx, sy)
+  ];
+
+  if (rowDepth * 2 + corridorW > safeW + 0.01) {
+    notes.add('العرض ${dec(safeW)} م ضيق على صفّين وطرقة — تم تصغير عمق الغرف إلى ${dec(rowDepth)} م.');
+  }
+  if (filled.length > 1) {
+    final mx = (() {
+      var m = 0.0;
+      for (var i = 1; i < filled.length; i++) {
+        final d = filled[i] - filled[i - 1];
+        if (d > m) m = d;
+      }
+      return m;
+    })();
+    notes.add('أطول بحر بين الأعمدة ${dec(mx)} م — لا يزيد عن 5.0 م بدون عمود أو كمرة.');
+  }
+
+  return FloorPlan(
+    length: safeL,
+    width: rowDepth * 2 + corridorW,
+    corridorW: corridorW,
+    rowDepth: rowDepth,
+    rooms: rooms,
+    stations: filled,
+    cols: cols,
+    notes: notes,
+  );
+}
+
+class PlanPainter extends CustomPainter {
+  final FloorPlan plan;
+  final bool showCols;
+  final bool showDims;
+  const PlanPainter({required this.plan, this.showCols = false, this.showDims = true});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.56);
-    final maxDim = math.max(math.max(widthM, depthM), heightM);
-    final scale = (math.min(size.width, size.height) * 0.62 / maxDim) * zoom;
+    final p = plan;
+    const pad = 26.0;
+    final sx = (size.width - pad * 2) / p.length;
+    final sy = (size.height - pad * 2) / p.width;
+    final s = math.min(sx, sy);
+    final ox = (size.width - p.length * s) / 2;
+    final oy = (size.height - p.width * s) / 2;
+    Offset pt(double x, double y) => Offset(ox + x * s, oy + y * s);
+    Rect rect(double x, double y, double w, double h) =>
+        Rect.fromPoints(pt(x, y), pt(x + w, y + h));
 
-    final hw = widthM / 2, hd = depthM / 2;
-    final v = <_Pt3>[
-      _Pt3(-hw, 0, -hd), _Pt3(hw, 0, -hd), _Pt3(hw, 0, hd), _Pt3(-hw, 0, hd),
-      _Pt3(-hw, heightM, -hd), _Pt3(hw, heightM, -hd), _Pt3(hw, heightM, hd), _Pt3(-hw, heightM, hd),
-    ];
-    final faces = <List<int>>[
-      [4, 5, 6, 7], // top
-      [0, 1, 5, 4], // front
-      [1, 2, 6, 5], // right
-      [2, 3, 7, 6], // back
-      [3, 0, 4, 7], // left
-    ];
-    final faceColors = <Color>[
-      kGold.withValues(alpha: 0.92),
-      const Color(0xFF1B2C4B),
-      const Color(0xFF22385E),
-      const Color(0xFF16243D),
-      const Color(0xFF2A4066),
-    ];
-
-    final order = List<int>.generate(faces.length, (i) => i);
-    order.sort((a, b) {
-      double da = 0, db = 0;
-      for (final i in faces[a]) {
-        da += _depth(v[i]);
-      }
-      for (final i in faces[b]) {
-        db += _depth(v[i]);
-      }
-      da /= faces[a].length;
-      db /= faces[b].length;
-      return da.compareTo(db);
-    });
-
-    final edge = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = kGold.withValues(alpha: 0.85);
-
-    for (final fi in order) {
-      final path = Path();
-      final idx = faces[fi];
-      for (var k = 0; k < idx.length; k++) {
-        final o = _project(v[idx[k]], center, scale);
-        if (k == 0) {
-          path.moveTo(o.dx, o.dy);
-        } else {
-          path.lineTo(o.dx, o.dy);
-        }
-      }
-      path.close();
-      canvas.drawPath(path, Paint()..color = faceColors[fi]);
-      canvas.drawPath(path, edge);
-    }
-
-    // floor lines on the two visible side faces
+    final fill = Paint()..style = PaintingStyle.fill;
     final line = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = kGold.withValues(alpha: 0.35);
-    for (var f = 1; f < floors; f++) {
-      final y = heightM * f / floors;
-      for (final pair in [
-        [_Pt3(-hw, y, -hd), _Pt3(hw, y, -hd)],
-        [_Pt3(hw, y, -hd), _Pt3(hw, y, hd)],
-      ]) {
-        final a = _project(pair[0], center, scale);
-        final b = _project(pair[1], center, scale);
-        canvas.drawLine(a, b, line);
+      ..color = kNavy
+      ..strokeWidth = 1.0;
+
+    // corridor
+    canvas.drawRect(
+        rect(0, p.corridorY1, p.length, p.corridorW),
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = const Color(0xFFEFF2F6));
+
+    for (final r in p.rooms) {
+      fill.color = r.kind == 'bath'
+          ? const Color(0xFFE8F1F7)
+          : r.kind == 'kitchen'
+              ? const Color(0xFFF6F1E6)
+              : r.kind == 'stairs'
+                  ? const Color(0xFFEDEDED)
+                  : r.kind == 'reception'
+                      ? const Color(0xFFFBF7EC)
+                      : Colors.white;
+      canvas.drawRect(rect(r.x, r.y, r.w, r.h), fill);
+      canvas.drawRect(rect(r.x, r.y, r.w, r.h), line);
+
+      final c = pt(r.x + r.w / 2, r.y + r.h / 2);
+      final fs = math.max(7.0, math.min(11.0, s * 0.42));
+      _txt(canvas, r.name, c.translate(0, -fs * 0.85), fs,
+          const Color(0xFF0B1B33), FontWeight.w700, r.w * s * 0.94);
+      _txt(canvas, '${dec(r.area)} م²', c.translate(0, fs * 0.9), fs * 0.88,
+          const Color(0xFF5B6B80), FontWeight.w500, r.w * s * 0.94);
+
+      // window on the outer wall
+      final outerY = r.y < 1 ? r.y : r.y2;
+      final wx1 = r.x + r.w * 0.5 - 0.7;
+      final wx2 = r.x + r.w * 0.5 + 0.7;
+      final wCol = Paint()
+        ..color = const Color(0xFF1F7A8C)
+        ..strokeWidth = 2.4;
+      canvas.drawLine(pt(wx1, outerY), pt(wx2, outerY), wCol);
+
+      // door onto the corridor
+      final doorY = r.y < 1 ? r.y2 : r.y;
+      final dx1 = r.x + r.w * 0.5 - 0.45;
+      final dx2 = r.x + r.w * 0.5 + 0.45;
+      canvas.drawLine(
+          pt(dx1, doorY),
+          pt(dx2, doorY),
+          Paint()
+            ..color = Colors.white
+            ..strokeWidth = math.max(2.0, s * 0.12));
+      canvas.drawArc(
+          Rect.fromCircle(center: pt(dx1, doorY), radius: 0.9 * s),
+          r.y < 1 ? -math.pi / 2 : math.pi / 2,
+          math.pi / 2,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.7
+            ..color = const Color(0xFF8A97A8));
+
+      if (r.kind == 'stairs') {
+        final sp = Paint()
+          ..color = const Color(0xFF6B7A8F)
+          ..strokeWidth = 0.8;
+        for (var i = 1; i < 6; i++) {
+          final yy = r.y + r.h * i / 6;
+          canvas.drawLine(pt(r.x + 0.15, yy), pt(r.x2 - 0.15, yy), sp);
+        }
       }
     }
 
-    // labels
-    void label(String text, Offset at, {bool bold = false}) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            fontFamily: 'Cairo',
-            fontSize: 11,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-            color: kInk,
+    // outer wall
+    canvas.drawRect(
+        rect(0, 0, p.length, p.width),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = kNavy
+          ..strokeWidth = math.max(2.6, s * 0.25));
+
+    if (showCols) {
+      final cp = Paint()..color = kNavy;
+      for (final c in p.cols) {
+        canvas.drawRect(
+            Rect.fromCenter(
+                center: pt(c.x, c.y), width: 0.30 * s, height: 0.30 * s),
+            cp);
+      }
+    }
+
+    if (showDims) {
+      final dp = Paint()
+        ..color = const Color(0xFF8A97A8)
+        ..strokeWidth = 0.7;
+      final dy = oy + p.width * s + 14;
+      canvas.drawLine(Offset(ox, dy), Offset(ox + p.length * s, dy), dp);
+      _txt(canvas, '${dec(p.length)} م', Offset(ox + p.length * s / 2, dy + 8), 9,
+          const Color(0xFF5B6B80), FontWeight.w600, 120);
+      final dxp = ox - 14;
+      canvas.drawLine(Offset(dxp, oy), Offset(dxp, oy + p.width * s), dp);
+    }
+  }
+
+  void _txt(Canvas c, String s, Offset center, double size, Color col,
+      FontWeight fw, double maxW) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: s,
+          style: _cairo(fontSize: size, color: col, fontWeight: fw)),
+      textDirection: TextDirection.rtl,
+      textAlign: TextAlign.center,
+      maxLines: 2,
+    )..layout(maxWidth: maxW <= 8 ? 8 : maxW);
+    tp.paint(c, center - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(PlanPainter old) =>
+      old.plan != plan || old.showCols != showCols;
+}
+
+// structural drawings, driven by the plan
+class StructPlanPainter extends CustomPainter {
+  final FloorPlan plan;
+  final int mode; // 0 footings, 1 columns, 2 slab
+  final String label;
+  final double footingL, footingW;
+  const StructPlanPainter({
+    required this.plan,
+    required this.mode,
+    required this.label,
+    this.footingL = 1.8,
+    this.footingW = 1.8,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = plan;
+    const pad = 30.0;
+    final s = math.min((size.width - pad * 2) / p.length,
+        (size.height - pad * 2) / p.width);
+    final ox = (size.width - p.length * s) / 2;
+    final oy = (size.height - p.width * s) / 2;
+    Offset pt(double x, double y) => Offset(ox + x * s, oy + y * s);
+
+    final wall = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xFFB9C2CE)
+      ..strokeWidth = math.max(2.0, s * 0.22);
+
+    // room outlines faintly, so the reader sees the plan the elements come from
+    for (final r in p.rooms) {
+      canvas.drawRect(
+          Rect.fromPoints(pt(r.x, r.y), pt(r.x2, r.y2)),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..color = const Color(0xFFE1E6EC)
+            ..strokeWidth = 0.8);
+    }
+    canvas.drawRect(
+        Rect.fromPoints(pt(0, 0), pt(p.length, p.width)), wall);
+
+    if (mode == 2) {
+      // slab bays between column lines
+      final xs = p.stations;
+      final ys = [0.0, p.corridorY1, p.corridorY2, p.width];
+      final bp = Paint()
+        ..style = PaintingStyle.stroke
+        ..color = kNavy
+        ..strokeWidth = 0.9;
+      for (var i = 1; i < xs.length; i++) {
+        for (var j = 1; j < ys.length; j++) {
+          canvas.drawRect(
+              Rect.fromPoints(pt(xs[i - 1], ys[j - 1]), pt(xs[i], ys[j])), bp);
+        }
+      }
+      final cp = Paint()..color = kNavy;
+      for (final c in p.cols) {
+        canvas.drawRect(
+            Rect.fromCenter(
+                center: pt(c.x, c.y), width: 0.30 * s, height: 0.30 * s),
+            cp);
+      }
+      _txt(canvas, label, Offset(size.width / 2, oy + p.width * s + 12), 9,
+          const Color(0xFF5B6B80), FontWeight.w600, size.width - 20);
+    } else if (mode == 1) {
+      final cp = Paint()..color = kNavy;
+      for (final c in p.cols) {
+        canvas.drawRect(
+            Rect.fromCenter(
+                center: pt(c.x, c.y), width: 0.30 * s, height: 0.60 * s),
+            cp);
+      }
+      // column line labels
+      var i = 0;
+      for (final x in p.stations) {
+        _txt(canvas, String.fromCharCode(65 + (i % 26)),
+            Offset(ox + x * s, oy - 10), 8, const Color(0xFF5B6B80),
+            FontWeight.w700, 30);
+        i++;
+      }
+    } else {
+      final fp = Paint()
+        ..style = PaintingStyle.stroke
+        ..color = const Color(0xFF1F5F8B)
+        ..strokeWidth = 1.0;
+      final ff = Paint()..color = const Color(0x221F5F8B);
+      var i = 1;
+      for (final c in p.cols) {
+        final r = Rect.fromCenter(
+            center: pt(c.x, c.y),
+            width: footingW * s,
+            height: footingL * s);
+        canvas.drawRect(r, ff);
+        canvas.drawRect(r, fp);
+        _txt(canvas, 'F$i', r.center, 7.5, const Color(0xFF1F5F8B),
+            FontWeight.w700, 40);
+        i++;
+      }
+    }
+  }
+
+  void _txt(Canvas c, String s, Offset center, double size, Color col,
+      FontWeight fw, double maxW) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: s,
+          style: _cairo(fontSize: size, color: col, fontWeight: fw)),
+      textDirection: TextDirection.rtl,
+      textAlign: TextAlign.center,
+    )..layout(maxWidth: maxW);
+    tp.paint(c, center - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(StructPlanPainter old) => old.plan != plan || old.mode != mode;
+}
+
+class PlanCard extends StatelessWidget {
+  const PlanCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = app.result;
+    if (r == null) return const SizedBox.shrink();
+    final p = r.plan;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('المسقط الأفقي — توزيع الغرف',
+                  style: _cairo(
+                      fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+              const Spacer(),
+              Text('${n(p.cols.length)} عمود',
+                  style: _cairo(fontSize: 11, color: kMuted)),
+            ],
           ),
-        ),
-        textDirection: TextDirection.rtl,
-      )..layout();
-      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
-    }
-
-    final baseLeft = _project(_Pt3(-hw, 0, hd), center, scale);
-    final baseRight = _project(_Pt3(hw, 0, hd), center, scale);
-    label('${qty(widthM)} م', Offset((baseLeft.dx + baseRight.dx) / 2, baseRight.dy + 14));
-
-    final topCorner = _project(_Pt3(hw, heightM, -hd), center, scale);
-    label('${qty(heightM)} م', Offset(topCorner.dx + 26, (topCorner.dy + baseRight.dy) / 2));
-    label('${qty(floors.toDouble())} أدوار', Offset(size.width / 2, 14), bold: true);
+          const SizedBox(height: 4),
+          Text(
+              'مولّد من ${dec(p.length)} × ${dec(p.width)} م — ${n(p.rooms.length)} غرفة وطرقة ${dec(p.corridorW)} م',
+              style: _cairo(fontSize: 10.5, color: kMuted, height: 1.5)),
+          const SizedBox(height: 10),
+          AspectRatio(
+            aspectRatio: 1.45,
+            child: CustomPaint(
+              painter: PlanPainter(plan: p, showCols: true),
+              size: Size.infinite,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final room in p.rooms)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: kCream,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text('${room.name} · ${dec(room.area)} م²',
+                      style: _cairo(fontSize: 10, color: kNavy)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final note in p.notes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('• $note',
+                  style: _cairo(fontSize: 10, color: kMuted, height: 1.5)),
+            ),
+          Text('توزيع أولي يُراجع قبل التنفيذ — المساحات على المحاور.',
+              style: _cairo(fontSize: 9.5, color: kMuted, height: 1.5)),
+        ],
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant MassingPainter old) =>
-      old.yaw != yaw || old.pitch != pitch || old.zoom != zoom ||
-      old.widthM != widthM || old.heightM != heightM || old.floors != floors;
 }
-
-class ElevationPainter extends CustomPainter {
-  final double widthM, heightM, areaPerFloor;
-  final int floors;
-  ElevationPainter({required this.widthM, required this.heightM, required this.floors, required this.areaPerFloor});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const padL = 46.0, padR = 18.0, padT = 26.0, padB = 26.0;
-    final availW = size.width - padL - padR;
-    final availH = size.height - padT - padB;
-    final scale = math.min(availW / widthM, availH / heightM);
-    final w = widthM * scale;
-    final h = heightM * scale;
-    final left = padL + (availW - w) / 2;
-    final top = padT + (availH - h) / 2;
-
-    final body = Rect.fromLTWH(left, top, w, h);
-    canvas.drawRect(body, Paint()..color = const Color(0xFFF2F5F9));
-    canvas.drawRect(body, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6..color = kNavy);
-
-    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = kGold.withValues(alpha: 0.8);
-    for (var f = 1; f < floors; f++) {
-      final y = top + h * f / floors;
-      canvas.drawLine(Offset(left, y), Offset(left + w, y), line);
-    }
-
-    void label(String t, Offset at, {double size = 11, Color color = kInk, bool bold = false}) {
-      final tp = TextPainter(
-        text: TextSpan(text: t, style: TextStyle(fontFamily: 'Cairo', fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
-        textDirection: TextDirection.rtl,
-      )..layout();
-      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
-    }
-
-    label('الواجهة', Offset(size.width / 2, 12), size: 12, bold: true);
-    label('${qty(widthM)} م', Offset(left + w / 2, top + h + 14));
-    label('${qty(heightM)} م', Offset(left - 26, top + h / 2));
-    for (var f = 0; f < floors; f++) {
-      final y = top + h * (f + 0.5) / floors;
-      label('الدور ${qty((floors - f).toDouble())}', Offset(left + w / 2, y), size: 10, color: const Color(0xFF44536B));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant ElevationPainter old) => old.widthM != widthM || old.heightM != heightM || old.floors != floors;
-}
-
-class SectionPainter extends CustomPainter {
-  final double widthM, heightM, areaPerFloor;
-  final int floors;
-  SectionPainter({required this.widthM, required this.heightM, required this.floors, required this.areaPerFloor});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const padL = 46.0, padR = 18.0, padT = 26.0, padB = 26.0;
-    final availW = size.width - padL - padR;
-    final availH = size.height - padT - padB;
-    final scale = math.min(availW / widthM, availH / heightM);
-    final w = widthM * scale;
-    final h = heightM * scale;
-    final left = padL + (availW - w) / 2;
-    final top = padT + (availH - h) / 2;
-
-    final body = Rect.fromLTWH(left, top, w, h);
-    canvas.drawRect(body, Paint()..color = const Color(0xFFEDF1F7));
-    canvas.drawRect(body, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6..color = kNavy);
-
-    final slab = Paint()..color = kNavy.withValues(alpha: 0.85);
-    final slabH = math.max(2.0, h / heightM * 0.18);
-    for (var f = 0; f <= floors; f++) {
-      final y = top + h * f / floors;
-      canvas.drawRect(Rect.fromLTWH(left, y - slabH / 2, w, slabH), slab);
-    }
-
-    void label(String t, Offset at, {double size = 11, Color color = kInk, bool bold = false}) {
-      final tp = TextPainter(
-        text: TextSpan(text: t, style: TextStyle(fontFamily: 'Cairo', fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
-        textDirection: TextDirection.rtl,
-      )..layout();
-      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
-    }
-
-    label('قطاع', Offset(size.width / 2, 12), size: 12, bold: true);
-    label('${qty(widthM)} م', Offset(left + w / 2, top + h + 14));
-    label('${qty(heightM / math.max(floors, 1))} م', Offset(left - 26, top + h * 0.5 / floors + h * 0.5 / floors));
-    for (var f = 0; f < floors; f++) {
-      final y = top + h * (f + 0.5) / floors;
-      label('${qty(areaPerFloor)} م²', Offset(left + w / 2, y), size: 10, color: const Color(0xFF44536B));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant SectionPainter old) => old.widthM != widthM || old.heightM != heightM || old.floors != floors;
-}
-
