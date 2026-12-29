@@ -348,7 +348,7 @@ Estimate computeEstimate(AppModel m) {
     solidSlab: m.solidSlab,
     length: m.length,
     width: m.width,
-    floors: m.floors,
+    floors: m.floors.toDouble(),
     columns: cols,
     nxStations: plan.stations.length,
     nyStations: 4,
@@ -2460,7 +2460,7 @@ class StructuralPage extends StatelessWidget {
                     ),
                   )),
                   const SizedBox(height: 16),
-                  _dxfButton(r),
+                  _dxfButton(r, context),
                 ],
               ],
             ),
@@ -2470,7 +2470,7 @@ class StructuralPage extends StatelessWidget {
     );
   }
 
-  Widget _dxfButton(Estimate r) => InkWell(
+  Widget _dxfButton(Estimate r, BuildContext context) => InkWell(
         onTap: () => _exportDxf(r, context),
         borderRadius: BorderRadius.circular(16),
         child: Container(
