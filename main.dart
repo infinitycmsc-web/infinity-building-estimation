@@ -180,144 +180,6 @@ void main() {
 class InfinityApp extends StatelessWidget {
   const InfinityApp({super.key});
 
-  Widget _notesField(TextEditingController c, String hint) => Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: TextField(
-          controller: c,
-          minLines: 1,
-          maxLines: null,
-          style: _cairo(fontSize: 12.5, color: kInk),
-          decoration: InputDecoration(
-            isDense: true,
-            filled: true,
-            fillColor: const Color(0xFFFAFBFD),
-            hintText: hint,
-            hintStyle: _cairo(fontSize: 12, color: const Color(0xFF9AA5B4)),
-            prefixIcon: const Icon(Icons.edit_note, size: 18, color: kGold),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
-            enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
-          ),
-        ),
-      );
-
-  Widget _massingCard(Estimate r) {
-    final w = _sqrt(r.area);
-    final h = r.floors * 3.0;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE3E8EF)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Text('تصور كتلي 3D',
-                style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-            const Spacer(),
-            Text('${qty(r.floors)} أدوار',
-                style: _cairo(fontSize: 12, color: const Color(0xFF718096))),
-          ]),
-          const SizedBox(height: 4),
-          Text('تصور كتلي لما أدخلته، وليس تصميمًا معماريًا — اسحب للتدوير، واقرص للتكبير.',
-              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: 1.15,
-            child: GestureDetector(
-              onScaleStart: (d) {
-                _baseZoom = _zoom;
-                _lastFocal = d.focalPoint;
-              },
-              onScaleUpdate: (d) {
-                setState(() {
-                  _yaw += (d.focalPoint.dx - _lastFocal.dx) * 0.012;
-                  _pitch = (_pitch + (d.focalPoint.dy - _lastFocal.dy) * 0.008).clamp(0.05, 1.25);
-                  if (d.pointerCount > 1) {
-                    _zoom = (_baseZoom * d.scale).clamp(0.5, 3.0);
-                  }
-                  _lastFocal = d.focalPoint;
-                });
-              },
-              child: CustomPaint(
-                painter: MassingPainter(
-                  widthM: w,
-                  depthM: w,
-                  heightM: h,
-                  floors: r.floors,
-                  yaw: _yaw,
-                  pitch: _pitch,
-                  zoom: _zoom,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: Text('العرض ${qty(w)} م × العمق ${qty(w)} م × الارتفاع ${qty(h)} م',
-                  style: _cairo(fontSize: 12, color: kInk)),
-            ),
-            TextButton(
-              onPressed: () => setState(() {
-                _yaw = -0.7;
-                _pitch = 0.32;
-                _zoom = 1.0;
-              }),
-              child: Text('إعادة الضبط', style: _cairo(fontSize: 12, color: kNavy)),
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  Widget _drawingsCard(Estimate r) {
-    final w = _sqrt(r.area);
-    final h = r.floors * 3.0;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE3E8EF)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('الواجهة والقطاع',
-              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: 1.6,
-            child: CustomPaint(
-              painter: ElevationPainter(
-                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
-            ),
-          ),
-          const SizedBox(height: 14),
-          AspectRatio(
-            aspectRatio: 1.6,
-            child: CustomPaint(
-              painter: SectionPainter(
-                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text('الرسمان من الأبعاد التي أدخلتها، للتوضيح فقط.',
-              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final base = ThemeData.light(useMaterial3: true);
@@ -469,6 +331,144 @@ class _HomePageState extends State<HomePage> {
         prices: _prices,
       );
     });
+  }
+
+  Widget _notesField(TextEditingController c, String hint) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: TextField(
+          controller: c,
+          minLines: 1,
+          maxLines: null,
+          style: _cairo(fontSize: 12.5, color: kInk),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFFFAFBFD),
+            hintText: hint,
+            hintStyle: _cairo(fontSize: 12, color: const Color(0xFF9AA5B4)),
+            prefixIcon: const Icon(Icons.edit_note, size: 18, color: kGold),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+          ),
+        ),
+      );
+
+  Widget _massingCard(Estimate r) {
+    final w = _sqrt(r.area);
+    final h = r.floors * 3.0;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE3E8EF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Text('تصور كتلي 3D',
+                style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+            const Spacer(),
+            Text('${qty(r.floors)} أدوار',
+                style: _cairo(fontSize: 12, color: const Color(0xFF718096))),
+          ]),
+          const SizedBox(height: 4),
+          Text('تصور كتلي لما أدخلته، وليس تصميمًا معماريًا — اسحب للتدوير، واقرص للتكبير.',
+              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
+          const SizedBox(height: 10),
+          AspectRatio(
+            aspectRatio: 1.15,
+            child: GestureDetector(
+              onScaleStart: (d) {
+                _baseZoom = _zoom;
+                _lastFocal = d.focalPoint;
+              },
+              onScaleUpdate: (d) {
+                setState(() {
+                  _yaw += (d.focalPoint.dx - _lastFocal.dx) * 0.012;
+                  _pitch = (_pitch + (d.focalPoint.dy - _lastFocal.dy) * 0.008).clamp(0.05, 1.25);
+                  if (d.pointerCount > 1) {
+                    _zoom = (_baseZoom * d.scale).clamp(0.5, 3.0);
+                  }
+                  _lastFocal = d.focalPoint;
+                });
+              },
+              child: CustomPaint(
+                painter: MassingPainter(
+                  widthM: w,
+                  depthM: w,
+                  heightM: h,
+                  floors: r.floors,
+                  yaw: _yaw,
+                  pitch: _pitch,
+                  zoom: _zoom,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: Text('العرض ${qty(w)} م × العمق ${qty(w)} م × الارتفاع ${qty(h)} م',
+                  style: _cairo(fontSize: 12, color: kInk)),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _yaw = -0.7;
+                _pitch = 0.32;
+                _zoom = 1.0;
+              }),
+              child: Text('إعادة الضبط', style: _cairo(fontSize: 12, color: kNavy)),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawingsCard(Estimate r) {
+    final w = _sqrt(r.area);
+    final h = r.floors * 3.0;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE3E8EF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('الواجهة والقطاع',
+              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+          const SizedBox(height: 10),
+          AspectRatio(
+            aspectRatio: 1.6,
+            child: CustomPaint(
+              painter: ElevationPainter(
+                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
+            ),
+          ),
+          const SizedBox(height: 14),
+          AspectRatio(
+            aspectRatio: 1.6,
+            child: CustomPaint(
+              painter: SectionPainter(
+                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text('الرسمان من الأبعاد التي أدخلتها، للتوضيح فقط.',
+              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
+        ],
+      ),
+    );
   }
 
   @override
@@ -839,6 +839,11 @@ class _HomePageState extends State<HomePage> {
       ..writeln('الإجمالي التقديري: ${money(r.total)}')
       ..writeln('تكلفة المتر: ${money(r.perM2)}')
       ..writeln('———————————————')
+      ..writeln('ملاحظات المشروع: ${_projectNotes.text.trim().isEmpty ? '—' : _projectNotes.text.trim()}')
+      ..writeln('ملاحظات الكميات: ${_qtyNotes.text.trim().isEmpty ? '—' : _qtyNotes.text.trim()}')
+      ..writeln('ملاحظات التكلفة: ${_costNotes.text.trim().isEmpty ? '—' : _costNotes.text.trim()}')
+      ..writeln('ملاحظات النتيجة: ${_resultNotes.text.trim().isEmpty ? '—' : _resultNotes.text.trim()}')
+      ..writeln('———————————————')
       ..writeln('تقدير مبدئي بمعاملات افتراضية، وليس حصرًا تنفيذيًا أو مقايسة معتمدة.');
     return b.toString();
   }
@@ -864,6 +869,21 @@ class _HomePageState extends State<HomePage> {
               children: [pw.Text(k, style: base), pw.Text(v, style: head)],
             ),
           );
+
+      pw.Widget noteLine(String label, String text) {
+        final t = text.trim();
+        return pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 3),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text('$label:', style: head),
+              pw.SizedBox(height: 2),
+              pw.Text(t.isEmpty ? '—' : t, style: base),
+            ],
+          ),
+        );
+      }
 
       doc.addPage(
         pw.MultiPage(
@@ -907,14 +927,10 @@ class _HomePageState extends State<HomePage> {
             kv('احتياطي (${kNum.format(r.contingencyPercent)}%)', money(r.contingency)),
             kv('الإجمالي التقديري', money(r.total)),
             kv('تكلفة المتر', money(r.perM2)),
-            if (_projectNotes.text.trim().isNotEmpty)
-              kv('ملاحظات المشروع', _projectNotes.text.trim()),
-            if (_qtyNotes.text.trim().isNotEmpty)
-              kv('ملاحظات الكميات', _qtyNotes.text.trim()),
-            if (_costNotes.text.trim().isNotEmpty)
-              kv('ملاحظات التكلفة', _costNotes.text.trim()),
-            if (_resultNotes.text.trim().isNotEmpty)
-              kv('ملاحظات النتيجة', _resultNotes.text.trim()),
+            noteLine('ملاحظات المشروع', _projectNotes.text),
+            noteLine('ملاحظات الكميات', _qtyNotes.text),
+            noteLine('ملاحظات التكلفة', _costNotes.text),
+            noteLine('ملاحظات النتيجة', _resultNotes.text),
             pw.SizedBox(height: 10),
             pw.Text(
               'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
@@ -975,14 +991,21 @@ class _HomePageState extends State<HomePage> {
               pw.Text('القطاع', style: head),
               pw.SizedBox(height: 4),
               pw.Container(
-                height: 240,
+                height: 34.0 * r.floors + 8,
                 decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
                 child: pw.Column(
                   children: [
-                    for (var f = 0; f <= r.floors; f++)
+                    for (var f = 0; f < r.floors; f++)
                       pw.Container(
-                        height: 4,
-                        color: PdfColors.blueGrey800,
+                        height: 34,
+                        decoration: pw.BoxDecoration(
+                          border: pw.Border(
+                            bottom: pw.BorderSide(color: PdfColors.grey500, width: 0.6),
+                          ),
+                        ),
+                        child: pw.Center(
+                          child: pw.Text('الدور ${qty((r.floors - f).toDouble())} — ارتفاع ٣ م', style: base),
+                        ),
                       ),
                   ],
                 ),
