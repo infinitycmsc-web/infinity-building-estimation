@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -72,7 +73,12 @@ TextStyle _cairo({
 final NumberFormat kNum = NumberFormat('#,##0', 'ar_EG');
 final NumberFormat kNum2 = NumberFormat('#,##0.##', 'ar_EG');
 
-String money(num v) => '${kNum.format(v.round())} ج.م';
+double _sqrt(double v) => math.sqrt(v);
+
+String _thinGroup(String s) => s.replaceAll('\u066C', '\u2009');
+String money(num v) => '${_thinGroup(kNum.format(v.round()))} ج.م';
+String qty(num v) => _thinGroup(kNum.format(v.round()));
+String qty2(num v) => _thinGroup(kNum2.format(v));
 
 class Estimate {
   final double area;
@@ -174,6 +180,144 @@ void main() {
 class InfinityApp extends StatelessWidget {
   const InfinityApp({super.key});
 
+  Widget _notesField(TextEditingController c, String hint) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: TextField(
+          controller: c,
+          minLines: 1,
+          maxLines: null,
+          style: _cairo(fontSize: 12.5, color: kInk),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFFFAFBFD),
+            hintText: hint,
+            hintStyle: _cairo(fontSize: 12, color: const Color(0xFF9AA5B4)),
+            prefixIcon: const Icon(Icons.edit_note, size: 18, color: kGold),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+          ),
+        ),
+      );
+
+  Widget _massingCard(Estimate r) {
+    final w = _sqrt(r.area);
+    final h = r.floors * 3.0;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE3E8EF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Text('تصور كتلي 3D',
+                style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+            const Spacer(),
+            Text('${qty(r.floors)} أدوار',
+                style: _cairo(fontSize: 12, color: const Color(0xFF718096))),
+          ]),
+          const SizedBox(height: 4),
+          Text('تصور كتلي لما أدخلته، وليس تصميمًا معماريًا — اسحب للتدوير، واقرص للتكبير.',
+              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
+          const SizedBox(height: 10),
+          AspectRatio(
+            aspectRatio: 1.15,
+            child: GestureDetector(
+              onScaleStart: (d) {
+                _baseZoom = _zoom;
+                _lastFocal = d.focalPoint;
+              },
+              onScaleUpdate: (d) {
+                setState(() {
+                  _yaw += (d.focalPoint.dx - _lastFocal.dx) * 0.012;
+                  _pitch = (_pitch + (d.focalPoint.dy - _lastFocal.dy) * 0.008).clamp(0.05, 1.25);
+                  if (d.pointerCount > 1) {
+                    _zoom = (_baseZoom * d.scale).clamp(0.5, 3.0);
+                  }
+                  _lastFocal = d.focalPoint;
+                });
+              },
+              child: CustomPaint(
+                painter: MassingPainter(
+                  widthM: w,
+                  depthM: w,
+                  heightM: h,
+                  floors: r.floors,
+                  yaw: _yaw,
+                  pitch: _pitch,
+                  zoom: _zoom,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: Text('العرض ${qty(w)} م × العمق ${qty(w)} م × الارتفاع ${qty(h)} م',
+                  style: _cairo(fontSize: 12, color: kInk)),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _yaw = -0.7;
+                _pitch = 0.32;
+                _zoom = 1.0;
+              }),
+              child: Text('إعادة الضبط', style: _cairo(fontSize: 12, color: kNavy)),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawingsCard(Estimate r) {
+    final w = _sqrt(r.area);
+    final h = r.floors * 3.0;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE3E8EF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('الواجهة والقطاع',
+              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+          const SizedBox(height: 10),
+          AspectRatio(
+            aspectRatio: 1.6,
+            child: CustomPaint(
+              painter: ElevationPainter(
+                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
+            ),
+          ),
+          const SizedBox(height: 14),
+          AspectRatio(
+            aspectRatio: 1.6,
+            child: CustomPaint(
+              painter: SectionPainter(
+                  widthM: w, heightM: h, floors: r.floors, areaPerFloor: r.area),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text('الرسمان من الأبعاد التي أدخلتها، للتوضيح فقط.',
+              style: _cairo(fontSize: 11, color: const Color(0xFF718096))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final base = ThemeData.light(useMaterial3: true);
@@ -207,6 +351,17 @@ class _HomePageState extends State<HomePage> {
   final _adminCtrl = TextEditingController(text: '5');
   final _reserveCtrl = TextEditingController(text: '7');
 
+  final _projectNotes = TextEditingController();
+  final _qtyNotes = TextEditingController();
+  final _costNotes = TextEditingController();
+  final _resultNotes = TextEditingController();
+
+  double _yaw = -0.7;
+  double _pitch = 0.32;
+  double _zoom = 1.0;
+  double _baseZoom = 1.0;
+  Offset _lastFocal = Offset.zero;
+
   String _type = 'سكني';
   String _finishing = 'متوسط';
   String _governorate = 'القاهرة';
@@ -231,6 +386,10 @@ class _HomePageState extends State<HomePage> {
     _floorsCtrl.dispose();
     _adminCtrl.dispose();
     _reserveCtrl.dispose();
+    _projectNotes.dispose();
+    _qtyNotes.dispose();
+    _costNotes.dispose();
+    _resultNotes.dispose();
     super.dispose();
   }
 
@@ -327,6 +486,10 @@ class _HomePageState extends State<HomePage> {
               if (_result != null) ...[
                 const SizedBox(height: 18),
                 _resultCard(_result!),
+                const SizedBox(height: 18),
+                _massingCard(_result!),
+                const SizedBox(height: 18),
+                _drawingsCard(_result!),
               ],
             ],
           ),
@@ -439,6 +602,7 @@ class _HomePageState extends State<HomePage> {
               _textField(_reserveCtrl, '7'),
             ])),
           ]),
+          _notesField(_projectNotes, 'ملاحظات على بيانات المشروع'),
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
@@ -525,7 +689,7 @@ class _HomePageState extends State<HomePage> {
               style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
           const SizedBox(height: 14),
           Row(children: [
-            Expanded(child: _stat('إجمالي المسطح', '${kNum.format(r.totalArea)} م²')),
+            Expanded(child: _stat('إجمالي المسطح', '${qty(r.totalArea)} م²')),
             const SizedBox(width: 10),
             Expanded(child: _stat('تكلفة المتر', money(r.perM2))),
           ]),
@@ -535,11 +699,12 @@ class _HomePageState extends State<HomePage> {
           Text('حصر الكميات التقريبي',
               style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
           const SizedBox(height: 8),
-          _row('خرسانة', '${kNum2.format(r.quantities['concrete_m3'])} م³'),
-          _row('حديد تسليح', '${kNum.format(r.quantities['steel_kg'])} كجم'),
-          _row('أسمنت', '${kNum.format(r.quantities['cement_bag'])} شيكارة'),
-          _row('رمل', '${kNum2.format(r.quantities['sand_m3'])} م³'),
-          _row('زلط / سن', '${kNum2.format(r.quantities['aggregate_m3'])} م³'),
+          _row('خرسانة', '${qty2(r.quantities['concrete_m3']!)} م³'),
+          _row('حديد تسليح', '${qty(r.quantities['steel_kg']!)} كجم'),
+          _row('أسمنت', '${qty(r.quantities['cement_bag']!)} شيكارة'),
+          _row('رمل', '${qty2(r.quantities['sand_m3']!)} م³'),
+          _row('زلط / سن', '${qty2(r.quantities['aggregate_m3']!)} م³'),
+          _notesField(_qtyNotes, 'ملاحظات على الكميات'),
           const SizedBox(height: 18),
           Text('تفصيل التكلفة',
               style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
@@ -552,11 +717,13 @@ class _HomePageState extends State<HomePage> {
           _row('مصنعية', money(r.costs['labor']!)),
           _row('تشطيب — ${r.finishing}', money(r.costs['finishing']!)),
           _row('واجهات', money(r.costs['facade']!)),
+          _notesField(_costNotes, 'ملاحظات على بنود التكلفة'),
           const Divider(height: 22),
           _row('التكلفة المباشرة', money(r.direct), bold: true),
           _row('مصروفات إدارية (${kNum.format(r.adminPercent)}%)', money(r.admin)),
           _row('احتياطي (${kNum.format(r.contingencyPercent)}%)', money(r.contingency)),
           _row('الإجمالي التقديري', money(r.total), bold: true, big: true),
+          _notesField(_resultNotes, 'ملاحظات على النتيجة'),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(12),
@@ -624,21 +791,23 @@ class _HomePageState extends State<HomePage> {
       );
 
   Widget _row(String label, String value, {bool bold = false, bool big = false}) => Padding(
-        padding: EdgeInsets.symmetric(vertical: big ? 8 : 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label,
-                softWrap: true,
-                style: _cairo(
-                    fontSize: 12,
-                    color: const Color(0xFF718096))),
-            const SizedBox(height: 2),
+            Expanded(
+              child: Text(label,
+                  softWrap: true,
+                  style: _cairo(
+                      fontSize: big ? 15 : 13,
+                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                      color: kInk)),
+            ),
+            const SizedBox(width: 10),
             Text(value,
-                softWrap: true,
-                maxLines: 2,
+                softWrap: false,
                 style: _cairo(
-                    fontSize: big ? 16 : 13.5,
+                    fontSize: big ? 16 : 14,
                     fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
                     color: bold ? kNavy : kInk)),
           ],
@@ -711,16 +880,16 @@ class _HomePageState extends State<HomePage> {
             kv('المحافظة', r.governorate),
             kv('مسطح الدور', '${kNum.format(r.area)} م²'),
             kv('عدد الأدوار', kNum.format(r.floors)),
-            kv('إجمالي المسطح', '${kNum.format(r.totalArea)} م²'),
+            kv('إجمالي المسطح', '${qty(r.totalArea)} م²'),
             kv('مستوى التشطيب', r.finishing),
             pw.Divider(),
             pw.Text('حصر الكميات التقريبي', style: head),
             pw.SizedBox(height: 4),
-            kv('خرسانة', '${kNum2.format(r.quantities['concrete_m3'])} م³'),
-            kv('حديد تسليح', '${kNum.format(r.quantities['steel_kg'])} كجم'),
-            kv('أسمنت', '${kNum.format(r.quantities['cement_bag'])} شيكارة'),
-            kv('رمل', '${kNum2.format(r.quantities['sand_m3'])} م³'),
-            kv('زلط / سن', '${kNum2.format(r.quantities['aggregate_m3'])} م³'),
+            kv('خرسانة', '${qty2(r.quantities['concrete_m3']!)} م³'),
+            kv('حديد تسليح', '${qty(r.quantities['steel_kg']!)} كجم'),
+            kv('أسمنت', '${qty(r.quantities['cement_bag']!)} شيكارة'),
+            kv('رمل', '${qty2(r.quantities['sand_m3']!)} م³'),
+            kv('زلط / سن', '${qty2(r.quantities['aggregate_m3']!)} م³'),
             pw.Divider(),
             pw.Text('تفصيل التكلفة', style: head),
             pw.SizedBox(height: 4),
@@ -738,6 +907,14 @@ class _HomePageState extends State<HomePage> {
             kv('احتياطي (${kNum.format(r.contingencyPercent)}%)', money(r.contingency)),
             kv('الإجمالي التقديري', money(r.total)),
             kv('تكلفة المتر', money(r.perM2)),
+            if (_projectNotes.text.trim().isNotEmpty)
+              kv('ملاحظات المشروع', _projectNotes.text.trim()),
+            if (_qtyNotes.text.trim().isNotEmpty)
+              kv('ملاحظات الكميات', _qtyNotes.text.trim()),
+            if (_costNotes.text.trim().isNotEmpty)
+              kv('ملاحظات التكلفة', _costNotes.text.trim()),
+            if (_resultNotes.text.trim().isNotEmpty)
+              kv('ملاحظات النتيجة', _resultNotes.text.trim()),
             pw.SizedBox(height: 10),
             pw.Text(
               'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
@@ -745,6 +922,75 @@ class _HomePageState extends State<HomePage> {
               style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey800),
             ),
           ],
+        ),
+      );
+      final sideM = _sqrt(r.area);
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          textDirection: pw.TextDirection.rtl,
+          margin: const pw.EdgeInsets.all(28),
+          build: (ctx) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Text('الواجهة والقطاع', style: head),
+              pw.SizedBox(height: 4),
+              pw.Text('من الأبعاد المدخلة (${qty(sideM)} م × ${qty(sideM)} م، ${qty(r.floors.toDouble())} أدوار) — للتوضيح فقط وليس تصميمًا معماريًا.', style: base),
+              pw.SizedBox(height: 10),
+              pw.Text('الواجهة', style: head),
+              pw.SizedBox(height: 4),
+              pw.Container(
+                height: 300,
+                decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
+                child: pw.Column(
+                  children: [
+                    for (var f = 0; f < r.floors; f++)
+                      pw.Expanded(
+                        child: pw.Container(
+                          decoration: pw.BoxDecoration(
+                            border: pw.Border(
+                              bottom: pw.BorderSide(color: PdfColors.grey500, width: 0.6),
+                            ),
+                          ),
+                          child: pw.Center(
+                            child: pw.Text(
+                              'الدور ${qty((r.floors - f).toDouble())} — ${qty(r.area)} م²',
+                              style: base,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 6),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text('العرض ${qty(sideM)} م', style: base),
+                  pw.Text('الارتفاع ${qty(r.floors * 3.0)} م', style: base),
+                ],
+              ),
+              pw.SizedBox(height: 14),
+              pw.Text('القطاع', style: head),
+              pw.SizedBox(height: 4),
+              pw.Container(
+                height: 240,
+                decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey600, width: 1.2)),
+                child: pw.Column(
+                  children: [
+                    for (var f = 0; f <= r.floors; f++)
+                      pw.Container(
+                        height: 4,
+                        color: PdfColors.blueGrey800,
+                      ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 6),
+              pw.Text('ارتفاع الدور ${qty(3)} م — السماكات توضيحية.', style: base),
+            ],
+          ),
         ),
       );
       final bytes = await doc.save();
@@ -762,3 +1008,248 @@ class _HomePageState extends State<HomePage> {
     }
   }
 }
+
+class _Pt3 {
+  final double x, y, z;
+  const _Pt3(this.x, this.y, this.z);
+}
+
+class MassingPainter extends CustomPainter {
+  final double widthM, depthM, heightM;
+  final int floors;
+  final double yaw, pitch, zoom;
+
+  MassingPainter({
+    required this.widthM,
+    required this.depthM,
+    required this.heightM,
+    required this.floors,
+    required this.yaw,
+    required this.pitch,
+    required this.zoom,
+  });
+
+  Offset _project(_Pt3 p, Offset center, double scale) {
+    final cy = math.cos(yaw), sy = math.sin(yaw);
+    final cp = math.cos(pitch), sp = math.sin(pitch);
+    final x1 = p.x * cy - p.z * sy;
+    final z1 = p.x * sy + p.z * cy;
+    final y1 = p.y * cp - z1 * sp;
+    final z2 = p.y * sp + z1 * cp;
+    return Offset(center.dx + x1 * scale, center.dy - y1 * scale + z2 * scale * 0.0);
+  }
+
+  double _depth(_Pt3 p) {
+    final cy = math.cos(yaw), sy = math.sin(yaw);
+    final cp = math.cos(pitch), sp = math.sin(pitch);
+    final x1 = p.x * cy - p.z * sy;
+    final z1 = p.x * sy + p.z * cy;
+    final y1 = p.y * cp - z1 * sp;
+    return p.y * sp + z1 * cp;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.56);
+    final maxDim = math.max(math.max(widthM, depthM), heightM);
+    final scale = (math.min(size.width, size.height) * 0.62 / maxDim) * zoom;
+
+    final hw = widthM / 2, hd = depthM / 2;
+    final v = <_Pt3>[
+      _Pt3(-hw, 0, -hd), _Pt3(hw, 0, -hd), _Pt3(hw, 0, hd), _Pt3(-hw, 0, hd),
+      _Pt3(-hw, heightM, -hd), _Pt3(hw, heightM, -hd), _Pt3(hw, heightM, hd), _Pt3(-hw, heightM, hd),
+    ];
+    final faces = <List<int>>[
+      [4, 5, 6, 7], // top
+      [0, 1, 5, 4], // front
+      [1, 2, 6, 5], // right
+      [2, 3, 7, 6], // back
+      [3, 0, 4, 7], // left
+    ];
+    final faceColors = <Color>[
+      kGold.withValues(alpha: 0.92),
+      const Color(0xFF1B2C4B),
+      const Color(0xFF22385E),
+      const Color(0xFF16243D),
+      const Color(0xFF2A4066),
+    ];
+
+    final order = List<int>.generate(faces.length, (i) => i);
+    order.sort((a, b) {
+      double da = 0, db = 0;
+      for (final i in faces[a]) {
+        da += _depth(v[i]);
+      }
+      for (final i in faces[b]) {
+        db += _depth(v[i]);
+      }
+      da /= faces[a].length;
+      db /= faces[b].length;
+      return da.compareTo(db);
+    });
+
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = kGold.withValues(alpha: 0.85);
+
+    for (final fi in order) {
+      final path = Path();
+      final idx = faces[fi];
+      for (var k = 0; k < idx.length; k++) {
+        final o = _project(v[idx[k]], center, scale);
+        if (k == 0) {
+          path.moveTo(o.dx, o.dy);
+        } else {
+          path.lineTo(o.dx, o.dy);
+        }
+      }
+      path.close();
+      canvas.drawPath(path, Paint()..color = faceColors[fi]);
+      canvas.drawPath(path, edge);
+    }
+
+    // floor lines on the two visible side faces
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = kGold.withValues(alpha: 0.35);
+    for (var f = 1; f < floors; f++) {
+      final y = heightM * f / floors;
+      for (final pair in [
+        [_Pt3(-hw, y, -hd), _Pt3(hw, y, -hd)],
+        [_Pt3(hw, y, -hd), _Pt3(hw, y, hd)],
+      ]) {
+        final a = _project(pair[0], center, scale);
+        final b = _project(pair[1], center, scale);
+        canvas.drawLine(a, b, line);
+      }
+    }
+
+    // labels
+    void label(String text, Offset at, {bool bold = false}) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: 'Cairo',
+            fontSize: 11,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            color: kInk,
+          ),
+        ),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    final baseLeft = _project(_Pt3(-hw, 0, hd), center, scale);
+    final baseRight = _project(_Pt3(hw, 0, hd), center, scale);
+    label('${qty(widthM)} م', Offset((baseLeft.dx + baseRight.dx) / 2, baseRight.dy + 14));
+
+    final topCorner = _project(_Pt3(hw, heightM, -hd), center, scale);
+    label('${qty(heightM)} م', Offset(topCorner.dx + 26, (topCorner.dy + baseRight.dy) / 2));
+    label('${qty(floors.toDouble())} أدوار', Offset(size.width / 2, 14), bold: true);
+  }
+
+  @override
+  bool shouldRepaint(covariant MassingPainter old) =>
+      old.yaw != yaw || old.pitch != pitch || old.zoom != zoom ||
+      old.widthM != widthM || old.heightM != heightM || old.floors != floors;
+}
+
+class ElevationPainter extends CustomPainter {
+  final double widthM, heightM, areaPerFloor;
+  final int floors;
+  ElevationPainter({required this.widthM, required this.heightM, required this.floors, required this.areaPerFloor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padL = 46.0, padR = 18.0, padT = 26.0, padB = 26.0;
+    final availW = size.width - padL - padR;
+    final availH = size.height - padT - padB;
+    final scale = math.min(availW / widthM, availH / heightM);
+    final w = widthM * scale;
+    final h = heightM * scale;
+    final left = padL + (availW - w) / 2;
+    final top = padT + (availH - h) / 2;
+
+    final body = Rect.fromLTWH(left, top, w, h);
+    canvas.drawRect(body, Paint()..color = const Color(0xFFF2F5F9));
+    canvas.drawRect(body, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6..color = kNavy);
+
+    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = kGold.withValues(alpha: 0.8);
+    for (var f = 1; f < floors; f++) {
+      final y = top + h * f / floors;
+      canvas.drawLine(Offset(left, y), Offset(left + w, y), line);
+    }
+
+    void label(String t, Offset at, {double size = 11, Color color = kInk, bool bold = false}) {
+      final tp = TextPainter(
+        text: TextSpan(text: t, style: TextStyle(fontFamily: 'Cairo', fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    label('الواجهة', Offset(size.width / 2, 12), size: 12, bold: true);
+    label('${qty(widthM)} م', Offset(left + w / 2, top + h + 14));
+    label('${qty(heightM)} م', Offset(left - 26, top + h / 2));
+    for (var f = 0; f < floors; f++) {
+      final y = top + h * (f + 0.5) / floors;
+      label('الدور ${qty((floors - f).toDouble())}', Offset(left + w / 2, y), size: 10, color: const Color(0xFF44536B));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant ElevationPainter old) => old.widthM != widthM || old.heightM != heightM || old.floors != floors;
+}
+
+class SectionPainter extends CustomPainter {
+  final double widthM, heightM, areaPerFloor;
+  final int floors;
+  SectionPainter({required this.widthM, required this.heightM, required this.floors, required this.areaPerFloor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padL = 46.0, padR = 18.0, padT = 26.0, padB = 26.0;
+    final availW = size.width - padL - padR;
+    final availH = size.height - padT - padB;
+    final scale = math.min(availW / widthM, availH / heightM);
+    final w = widthM * scale;
+    final h = heightM * scale;
+    final left = padL + (availW - w) / 2;
+    final top = padT + (availH - h) / 2;
+
+    final body = Rect.fromLTWH(left, top, w, h);
+    canvas.drawRect(body, Paint()..color = const Color(0xFFEDF1F7));
+    canvas.drawRect(body, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6..color = kNavy);
+
+    final slab = Paint()..color = kNavy.withValues(alpha: 0.85);
+    final slabH = math.max(2.0, h / heightM * 0.18);
+    for (var f = 0; f <= floors; f++) {
+      final y = top + h * f / floors;
+      canvas.drawRect(Rect.fromLTWH(left, y - slabH / 2, w, slabH), slab);
+    }
+
+    void label(String t, Offset at, {double size = 11, Color color = kInk, bool bold = false}) {
+      final tp = TextPainter(
+        text: TextSpan(text: t, style: TextStyle(fontFamily: 'Cairo', fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    label('قطاع', Offset(size.width / 2, 12), size: 12, bold: true);
+    label('${qty(widthM)} م', Offset(left + w / 2, top + h + 14));
+    label('${qty(heightM / math.max(floors, 1))} م', Offset(left - 26, top + h * 0.5 / floors + h * 0.5 / floors));
+    for (var f = 0; f < floors; f++) {
+      final y = top + h * (f + 0.5) / floors;
+      label('${qty(areaPerFloor)} م²', Offset(left + w / 2, y), size: 10, color: const Color(0xFF44536B));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant SectionPainter old) => old.widthM != widthM || old.heightM != heightM || old.floors != floors;
+}
+
