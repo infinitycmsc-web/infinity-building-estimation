@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
@@ -52,6 +51,23 @@ const Map<String, String> kPriceLabels = {
   'finishing_per_m2': 'تشطيب (م²)',
   'facade_per_m2': 'واجهات (م²)',
 };
+
+
+TextStyle _cairo({
+  double? fontSize,
+  FontWeight? fontWeight,
+  Color? color,
+  double? height,
+  double? letterSpacing,
+}) =>
+    TextStyle(
+      fontFamily: 'Cairo',
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      letterSpacing: letterSpacing,
+    );
 
 final NumberFormat kNum = NumberFormat('#,##0', 'ar_EG');
 final NumberFormat kNum2 = NumberFormat('#,##0.##', 'ar_EG');
@@ -166,7 +182,7 @@ class InfinityApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: base.copyWith(
         scaffoldBackgroundColor: kBg,
-        textTheme: GoogleFonts.cairoTextTheme(base.textTheme),
+        textTheme: base.textTheme.apply(fontFamily: 'Cairo'),
         colorScheme: base.colorScheme.copyWith(
           primary: kNavy,
           secondary: kGold,
@@ -331,12 +347,22 @@ class _HomePageState extends State<HomePage> {
         children: [
           Row(
             children: [
-              Text('INFINITY',
-                  style: GoogleFonts.cairo(
-                      fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 2)),
-              Text('.',
-                  style: GoogleFonts.cairo(
-                      fontSize: 24, fontWeight: FontWeight.w800, color: kGold)),
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: 'INFINITY',
+                      style: _cairo(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 2)),
+                  TextSpan(
+                      text: '.',
+                      style: _cairo(
+                          fontSize: 24, fontWeight: FontWeight.w800, color: kGold)),
+                ]),
+                textDirection: TextDirection.ltr,
+              ),
               const Spacer(),
               InkWell(
                 onTap: _loadingPrices ? null : () => _refreshPrices(),
@@ -357,7 +383,7 @@ class _HomePageState extends State<HomePage> {
                       const Icon(Icons.refresh, size: 14, color: kGold),
                     const SizedBox(width: 6),
                     Text(_priceDate,
-                        style: GoogleFonts.cairo(fontSize: 11.5, color: Colors.white)),
+                        style: _cairo(fontSize: 11.5, color: Colors.white)),
                   ]),
                 ),
               ),
@@ -365,10 +391,10 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(height: 6),
           Text('حصر كميات وتقدير تكلفة المباني — مصر',
-              style: GoogleFonts.cairo(fontSize: 12.5, color: const Color(0xFFCBD5E1))),
+              style: _cairo(fontSize: 12.5, color: const Color(0xFFCBD5E1))),
           const SizedBox(height: 2),
           Text(_priceOrigin,
-              style: GoogleFonts.cairo(fontSize: 11, color: kGold)),
+              style: _cairo(fontSize: 11, color: kGold)),
         ],
       ),
     );
@@ -386,7 +412,7 @@ class _HomePageState extends State<HomePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('بيانات المشروع',
-              style: GoogleFonts.cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
           const SizedBox(height: 14),
           _label('نوع المبنى'),
           _dropdown(['سكني', 'تجاري', 'إداري', 'صناعي'], _type, (v) => setState(() => _type = v)),
@@ -423,7 +449,7 @@ class _HomePageState extends State<HomePage> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               child: Text('احسب التقدير',
-                  style: GoogleFonts.cairo(fontSize: 16, fontWeight: FontWeight.w700)),
+                  style: _cairo(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
           ),
         ],
@@ -434,7 +460,7 @@ class _HomePageState extends State<HomePage> {
   Widget _label(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 6, top: 10),
         child: Text(t,
-            style: GoogleFonts.cairo(
+            style: _cairo(
                 fontSize: 12.5, fontWeight: FontWeight.w700, color: kInk)),
       );
 
@@ -473,7 +499,7 @@ class _HomePageState extends State<HomePage> {
             items: items
                 .map((e) => DropdownMenuItem(
                     value: e,
-                    child: Text(e, style: GoogleFonts.cairo(fontSize: 14))))
+                    child: Text(e, style: _cairo(fontSize: 14))))
                 .toList(),
             onChanged: (v) {
               if (v != null) onChanged(v);
@@ -494,7 +520,7 @@ class _HomePageState extends State<HomePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('ملخص التقدير',
-              style: GoogleFonts.cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+              style: _cairo(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
           const SizedBox(height: 14),
           Row(children: [
             Expanded(child: _stat('إجمالي المسطح', '${kNum.format(r.totalArea)} م²')),
@@ -505,7 +531,7 @@ class _HomePageState extends State<HomePage> {
           _stat('التكلفة التقديرية', money(r.total), highlight: true),
           const SizedBox(height: 18),
           Text('حصر الكميات التقريبي',
-              style: GoogleFonts.cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
+              style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
           const SizedBox(height: 8),
           _row('خرسانة', '${kNum2.format(r.quantities['concrete_m3'])} م³'),
           _row('حديد تسليح', '${kNum.format(r.quantities['steel_kg'])} كجم'),
@@ -514,7 +540,7 @@ class _HomePageState extends State<HomePage> {
           _row('زلط / سن', '${kNum2.format(r.quantities['aggregate_m3'])} م³'),
           const SizedBox(height: 18),
           Text('تفصيل التكلفة',
-              style: GoogleFonts.cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
+              style: _cairo(fontSize: 14, fontWeight: FontWeight.w700, color: kNavy)),
           const SizedBox(height: 8),
           _row('خرسانة جاهزة', money(r.costs['concrete']!)),
           _row('حديد تسليح', money(r.costs['steel']!)),
@@ -540,7 +566,7 @@ class _HomePageState extends State<HomePage> {
             child: Text(
               'تنبيه: هذا تقدير مبدئي بمعاملات حصر افتراضية، وليس حصرًا تنفيذيًا ولا مقايسة معتمدة. '
               'الأسعار المستخدمة بتاريخ $_priceDate، وأي تغير في السوق بعدها غير مشمول.',
-              style: GoogleFonts.cairo(fontSize: 11.5, color: const Color(0xFF70551E), height: 1.7),
+              style: _cairo(fontSize: 11.5, color: const Color(0xFF70551E), height: 1.7),
             ),
           ),
           const SizedBox(height: 14),
@@ -549,7 +575,7 @@ class _HomePageState extends State<HomePage> {
               child: ElevatedButton.icon(
                 onPressed: () => _sharePdf(r),
                 icon: const Icon(Icons.picture_as_pdf, size: 18),
-                label: Text('مشاركة PDF', style: GoogleFonts.cairo(fontSize: 14)),
+                label: Text('مشاركة PDF', style: _cairo(fontSize: 14)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: kNavy,
                   foregroundColor: Colors.white,
@@ -562,7 +588,7 @@ class _HomePageState extends State<HomePage> {
               child: OutlinedButton.icon(
                 onPressed: () => _shareText(r),
                 icon: const Icon(Icons.share, size: 18),
-                label: Text('مشاركة نص', style: GoogleFonts.cairo(fontSize: 14)),
+                label: Text('مشاركة نص', style: _cairo(fontSize: 14)),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: kNavy,
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -585,10 +611,10 @@ class _HomePageState extends State<HomePage> {
           border: Border.all(color: const Color(0xFFE3E8EF)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: GoogleFonts.cairo(fontSize: 11.5, color: const Color(0xFF718096))),
+          Text(label, style: _cairo(fontSize: 11.5, color: const Color(0xFF718096))),
           const SizedBox(height: 6),
           Text(value,
-              style: GoogleFonts.cairo(
+              style: _cairo(
                   fontSize: highlight ? 20 : 17,
                   fontWeight: FontWeight.w700,
                   color: highlight ? const Color(0xFF1F7A4D) : kNavy)),
@@ -600,13 +626,13 @@ class _HomePageState extends State<HomePage> {
         child: Row(children: [
           Expanded(
             child: Text(label,
-                style: GoogleFonts.cairo(
+                style: _cairo(
                     fontSize: big ? 15 : 13,
                     fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
                     color: kInk)),
           ),
           Text(value,
-              style: GoogleFonts.cairo(
+              style: _cairo(
                   fontSize: big ? 15 : 13,
                   fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
                   color: bold ? kNavy : kInk)),
