@@ -347,21 +347,23 @@ class _HomePageState extends State<HomePage> {
         children: [
           Row(
             children: [
-              Text.rich(
-                TextSpan(children: [
-                  TextSpan(
-                      text: 'INFINITY',
-                      style: _cairo(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: 2)),
-                  TextSpan(
-                      text: '.',
-                      style: _cairo(
-                          fontSize: 24, fontWeight: FontWeight.w800, color: kGold)),
-                ]),
+              Directionality(
                 textDirection: TextDirection.ltr,
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(
+                        text: 'INFINITY',
+                        style: _cairo(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 2)),
+                    TextSpan(
+                        text: '.',
+                        style: _cairo(
+                            fontSize: 24, fontWeight: FontWeight.w800, color: kGold)),
+                  ]),
+                ),
               ),
               const Spacer(),
               InkWell(
@@ -621,22 +623,31 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
 
-  Widget _row(String label, String value, {bool bold = false, bool big = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Expanded(
-            child: Text(label,
-                style: _cairo(
-                    fontSize: big ? 15 : 13,
-                    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                    color: kInk)),
-          ),
-          Text(value,
-              style: _cairo(
-                  fontSize: big ? 15 : 13,
-                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                  color: bold ? kNavy : kInk)),
-        ]),
+  Widget _row(String label, String value, {bool bold = false, bool big = false}) => Table(
+        columnWidths: const {0: FlexColumnWidth(3), 1: IntrinsicColumnWidth()},
+        children: [
+          TableRow(children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 10, top: 6, bottom: 6),
+              child: Text(label,
+                  softWrap: true,
+                  style: _cairo(
+                      fontSize: big ? 15 : 13,
+                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                      color: kInk)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(value,
+                  textAlign: TextAlign.left,
+                  softWrap: false,
+                  style: _cairo(
+                      fontSize: big ? 15 : 13,
+                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                      color: bold ? kNavy : kInk)),
+            ),
+          ]),
+        ],
       );
 
   String _textReport(Estimate r) {
