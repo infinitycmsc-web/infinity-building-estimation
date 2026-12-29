@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
 
 // ---------------------------------------------------------------- palette
 const Color kNavy = Color(0xFF0B1B33);
@@ -114,6 +115,7 @@ class AppModel extends ChangeNotifier {
   Map<String, double> v = defaultSettings();
   double get price => v['p_concrete']!;
   bool readyMix = true;
+  CodeParams code = kEcp;
   bool solidSlab = false;
   String buildingType = 'سكني';
   String finishing = 'متوسط';
@@ -247,6 +249,8 @@ class Estimate {
   final String finishing, buildingType, governorate, slabLabel;
   final double concreteM3, steelKg, cementKg, sandM3, aggM3;
   final int cols;
+  final Bbs bbs;
+  final double ratioKg;
   final FloorPlan plan;
   final double concPerM2, steelPerM2;
   final List<String> warnings;
@@ -278,6 +282,8 @@ class Estimate {
     required this.governorate,
     required this.slabLabel,
     required this.cols,
+    required this.bbs,
+    required this.ratioKg,
     required this.plan,
     required this.concPerM2,
     required this.steelPerM2,
@@ -321,20 +327,46 @@ Estimate computeEstimate(AppModel m) {
   final plan = buildFloorPlan(m.length, m.width, v['bed_rooms']!.round(),
       v['bath_rooms']!.round());
   final cols = plan.cols.length;
+  final ys = [for (var j = 0; j < 4; j++) j * m.width / 3];
+  final feet = footingRects(plan.stations, ys, v['foot_l']!, v['foot_w']!);
   final footEach = v['foot_l']! * v['foot_w']! * v['foot_h']!;
   final colSec = v['col_b']! * v['col_d']!;
   final slabT = v['slab_t']!;
   final beams = m.solidSlab ? totalArea * v['beam_m3']! : 0.0;
   final vSlab = totalArea * slabT + beams;
   final vCol = cols * colSec * v['col_h']! * m.floors;
-  final vFoot = cols * footEach;
+  final vFoot = feet.fold<double>(0, (a, f) => a + f.l * f.w * v['foot_h']!);
   final vTot = vSlab + vCol + vFoot;
 
   final slabRatio = m.solidSlab ? v['steel_solid']! : v['steel_flat']!;
-  final sFoot = vFoot * v['steel_foot']!;
-  final sCol = vCol * v['steel_col']!;
-  final sSlab = vSlab * slabRatio;
-  final steelKg = sFoot + sCol + sSlab;
+  final ratioFoot = vFoot * v['steel_foot']!;
+  final ratioCol = vCol * v['steel_col']!;
+  final ratioSlab = vSlab * slabRatio;
+  final ratioKg = ratioFoot + ratioCol + ratioSlab;
+  final bbs = buildBbs(
+    code: m.code,
+    solidSlab: m.solidSlab,
+    length: m.length,
+    width: m.width,
+    floors: m.floors,
+    columns: cols,
+    nxStations: plan.stations.length,
+    nyStations: 4,
+    footL: v['foot_l']!,
+    footW: v['foot_w']!,
+    footH: v['foot_h']!,
+    colB: v['col_b']!,
+    colD: v['col_d']!,
+    storyH: v['col_h']!,
+    slabT: v['slab_t']!,
+    beamB: 0.25,
+    beamH: 0.60,
+      feet: feet,
+);
+  final sFoot = bbs.footKg;
+  final sCol = bbs.colKg;
+  final sSlab = bbs.slabKg;
+  final steelKg = bbs.totalKg;
 
   final cementKg = vTot * v['cement_kg']!;
   final sandM3 = vTot * v['sand_m3']!;
@@ -413,6 +445,10 @@ Estimate computeEstimate(AppModel m) {
     warnings.add(
         'الخرسانة ${dec(concPerM2)} م³/م² خارج المدى المعتاد 0.25–0.40 — راجع سمك البلاطة أو مقاسات القواعد والأعمدة.');
   }
+  if (ratioKg > 0 && (steelKg - ratioKg).abs() / ratioKg > 0.05) {
+    warnings.add(
+        'الحديد من جدول الأسياخ ${n(steelKg / 1000)} طن مقابل ${n(ratioKg / 1000)} طن بمعاملاتك — الفرق ${dec(100 * (steelKg - ratioKg) / ratioKg)}٪. الرقم المعروض هو رقم الجدول.');
+  }
   if (steelPerM2 < 45 || steelPerM2 > 65) {
     warnings.add(
         'الحديد ${dec(steelPerM2)} كجم/م² خارج المدى المعتاد للمسكن 45–65 — راجع معاملات الحديد لكل م³ أو سمك البلاطة.');
@@ -445,6 +481,8 @@ Estimate computeEstimate(AppModel m) {
     slabLabel: m.solidSlab ? 'سوليد سلاب' : 'فلات سلاب',
     cols: cols,
     plan: plan,
+    bbs: bbs,
+    ratioKg: ratioKg,
     concPerM2: concPerM2,
     steelPerM2: steelPerM2,
     warnings: warnings,
@@ -630,7 +668,7 @@ class _RootPageState extends State<RootPage> {
       child: Scaffold(
         body: IndexedStack(
             index: _i,
-            children: const [CalcPage(), DesignPage(), StructuralPage()]),
+            children: const [CalcPage(), DesignPage(), StructuralPage(), DxfPage()]),
         bottomNavigationBar: Container(
           decoration: const BoxDecoration(
             color: kNavy,
@@ -643,6 +681,7 @@ class _RootPageState extends State<RootPage> {
                 _navItem(0, Icons.calculate_outlined, 'الحساب'),
                 _navItem(1, Icons.architecture, 'المعماري'),
                 _navItem(2, Icons.grid_on, 'الإنشائي'),
+                _navItem(3, Icons.architecture_outlined, 'DXF'),
               ],
             ),
           ),
@@ -2420,6 +2459,8 @@ class StructuralPage extends StatelessWidget {
                       label: '${r.slabLabel} — ${dec(app.v['slab_t']!)} م',
                     ),
                   )),
+                  const SizedBox(height: 16),
+                  _dxfButton(r),
                 ],
               ],
             ),
@@ -2427,6 +2468,40 @@ class StructuralPage extends StatelessWidget {
         );
       },
     );
+  }
+
+  Widget _dxfButton(Estimate r) => InkWell(
+        onTap: () => _exportDxf(r),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18),
+          decoration: BoxDecoration(color: kNavy, borderRadius: BorderRadius.circular(16)),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.file_download_outlined, color: Colors.white, size: 20),
+              const SizedBox(width: 10),
+              Text('تصدير لوحة إنشائية DXF — ٦ شيتات',
+                  style: _cairo(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _exportDxf(Estimate r) async {
+    try {
+      final data = buildStructuralDxf(app, r);
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/INFINITY-structural-${DateTime.now().millisecondsSinceEpoch}.dxf');
+      await f.writeAsString(data, flush: true);
+      await Share.shareXFiles([XFile(f.path)],
+          subject: 'INFINITY — لوحة إنشائية DXF',
+          text: 'ستة شيتات: قواعد وأعمدة، تفاصيل القواعد بالسيخ L، مسقط الأعمدة وجدولها، تسليح البلاطة، جدول التسليح، وملاحظات. تفتح في أوتوكاد وتتحفظ DWG.');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر إنشاء ملف DXF')));
+    }
   }
 
   Widget _totals(Estimate r) => Container(
@@ -3104,112 +3179,69 @@ List<double> _fitWidths(List<_Slot> s, double L) {
   return w;
 }
 
+const List<List<dynamic>> _kPlanTemplate = [
+  ['تراس', 'terrace', 0.0, 0.0, 6.0, 1.8],
+  ['استقبال + سفرة', 'reception', 0.0, 1.8, 6.0, 5.6],
+  ['مطبخ', 'kitchen', 0.0, 5.6, 3.1, 10.0],
+  ['غرفة نوم 3', 'bed', 3.1, 6.9, 6.0, 10.0],
+  ['مدخل', 'hall', 6.0, 0.0, 7.2, 5.6],
+  ['صالة المدخل', 'hall', 7.2, 0.0, 9.6, 1.2],
+  ['سلم', 'stairs', 7.2, 2.6, 9.6, 5.6],
+  ['مصعد', 'lift', 7.2, 1.2, 8.4, 2.6],
+  ['حمام ضيوف', 'wc', 8.4, 1.2, 9.6, 2.6],
+  ['طرقة', 'corridor', 3.1, 5.6, 15.0, 6.9],
+  ['غرفة نوم رئيسية', 'master', 9.6, 0.0, 15.0, 3.8],
+  ['حمام رئيسي', 'bath', 13.2, 0.0, 15.0, 2.4],
+  ['طرقة', 'corridor', 9.6, 3.8, 15.0, 5.6],
+  ['غرفة نوم 2', 'bed', 6.0, 6.9, 9.6, 10.0],
+  ['حمام مشترك', 'bath', 9.6, 6.9, 11.0, 10.0],
+  ['غرفة غسيل', 'store', 11.0, 6.9, 12.4, 10.0],
+  ['مخزن', 'store', 12.4, 6.9, 15.0, 10.0],
+];
+
+const List<double> _kStations = [0.0, 3.0, 6.25, 9.25, 12.3, 15.0];
+const List<double> _kLines = [0.0, 4.3, 5.7, 10.0];
+
 FloorPlan buildFloorPlan(double L, double W, int beds, int baths) {
-  final notes = <String>[];
   final safeL = L <= 0 ? 15.0 : L;
   final safeW = W <= 0 ? 10.0 : W;
-  final b = beds < 1 ? 1 : beds;
-  final ba = baths < 1 ? 1 : baths;
-  final corridorW = safeW >= 9 ? 1.4 : (safeW >= 7 ? 1.2 : 1.0);
-  var rowDepth = (safeW - corridorW) / 2;
-  if (rowDepth < 2.8) rowDepth = 2.8;
-
-  final bedsA = (b + 1) ~/ 2;
-  final bedsB = b - bedsA;
-  final bathsA = ba >= 2 ? 1 : 0;
-  final bathsB = ba - bathsA;
-
-  final rowA = <_Slot>[
-    _Slot('استقبال', 'reception', 5.5, 3.5, flex: true),
-    for (var i = 0; i < bedsA; i++)
-      _Slot('غرفة نوم ${i + 1}', 'bed', i == 0 ? 4.0 : 3.5, 2.8),
-    if (bathsA > 0) _Slot('حمام 1', 'bath', 2.0, 1.6),
+  final sx = safeL / 15.0;
+  final sy = safeW / 10.0;
+  final notes = <String>[];
+  final rooms = <Room>[
+    for (final r in _kPlanTemplate)
+      Room(
+        r[0] as String,
+        r[1] as String,
+        (r[2] as double) * sx,
+        (r[3] as double) * sy,
+        ((r[4] as double) - (r[2] as double)) * sx,
+        ((r[5] as double) - (r[3] as double)) * sy,
+      )
   ];
-  final rowB = <_Slot>[
-    _Slot('مطبخ', 'kitchen', 3.0, 2.2),
-    for (var i = 0; i < bedsB; i++)
-      _Slot('غرفة نوم ${bedsA + i + 1}', 'bed', 4.0, 2.8),
-    if (bathsB > 0) _Slot('حمام ${bathsA + 1}', 'bath', 2.0, 1.6),
-    _Slot('سلم', 'stairs', 2.6, 2.2),
-    _Slot('صالة', 'hall', 3.4, 2.4, flex: true),
+  final stations = [for (final s in _kStations) s * sx];
+  final lines = [for (final l in _kLines) l * sy];
+  final cols = <PlanCol>[
+    for (final x in stations)
+      for (final y in lines) PlanCol(x, y)
   ];
-
-  final wA = _fitWidths(rowA, safeL);
-  final wB = _fitWidths(rowB, safeL);
-
-  final rooms = <Room>[];
-  var x = 0.0;
-  for (var i = 0; i < rowA.length; i++) {
-    rooms.add(Room(rowA[i].name, rowA[i].kind, x, 0, wA[i], rowDepth));
-    x += wA[i];
-  }
-  x = 0.0;
-  for (var i = 0; i < rowB.length; i++) {
-    rooms.add(Room(rowB[i].name, rowB[i].kind, x, rowDepth + corridorW, wB[i], rowDepth));
-    x += wB[i];
-  }
-
-  final raw = <double>{0.0, safeL};
-  var acc = 0.0;
-  for (var i = 0; i < wA.length; i++) {
-    acc += wA[i];
-    raw.add(acc);
-  }
-  acc = 0.0;
-  for (var i = 0; i < wB.length; i++) {
-    acc += wB[i];
-    raw.add(acc);
-  }
-  final sorted = raw.toList()..sort();
-  final stations = <double>[];
-  for (final s in sorted) {
-    if (stations.isEmpty || (s - stations.last) >= 2.0) {
-      stations.add(s);
-    } else {
-      stations[stations.length - 1] = (stations.last + s) / 2;
-    }
-  }
-  // no bay longer than 5 m without a column line
-  final filled = <double>[stations.first];
+  var span = 0.0;
   for (var i = 1; i < stations.length; i++) {
     final d = stations[i] - stations[i - 1];
-    if (d > 5.0) {
-      final parts = (d / 5.0).ceil();
-      for (var k = 1; k < parts; k++) {
-        filled.add(stations[i - 1] + d * k / parts);
-      }
-    }
-    filled.add(stations[i]);
+    if (d > span) span = d;
   }
-
-  final ys = [0.0, rowDepth, rowDepth + corridorW, rowDepth + corridorW + rowDepth];
-  final cols = <PlanCol>[
-    for (final sx in filled)
-      for (final sy in ys) PlanCol(sx, sy)
-  ];
-
-  if (rowDepth * 2 + corridorW > safeW + 0.01) {
-    notes.add('العرض ${dec(safeW)} م ضيق على صفّين وطرقة — تم تصغير عمق الغرف إلى ${dec(rowDepth)} م.');
+  notes.add('أطول بحر بين الأعمدة ${dec(span)} م — لا يزيد عن 5.00 م بدون عمود أو كمرة.');
+  notes.add('الغرف مقاسة على محاور الحوائط؛ الصافي يقل 7–9٪ بعد خصم سمك الحوائط.');
+  if (beds != 3 || baths != 2) {
+    notes.add('التوزيع المرسوم لثلاث غرف وحمامين؛ المطلوب $beds غرف و$baths حمام.');
   }
-  if (filled.length > 1) {
-    final mx = (() {
-      var m = 0.0;
-      for (var i = 1; i < filled.length; i++) {
-        final d = filled[i] - filled[i - 1];
-        if (d > m) m = d;
-      }
-      return m;
-    })();
-    notes.add('أطول بحر بين الأعمدة ${dec(mx)} م — لا يزيد عن 5.0 م بدون عمود أو كمرة.');
-  }
-
   return FloorPlan(
     length: safeL,
-    width: rowDepth * 2 + corridorW,
-    corridorW: corridorW,
-    rowDepth: rowDepth,
+    width: safeW,
+    corridorW: 1.3 * sy,
+    rowDepth: 5.6 * sy,
     rooms: rooms,
-    stations: filled,
+    stations: stations,
     cols: cols,
     notes: notes,
   );
@@ -3543,4 +3575,1113 @@ class PlanCard extends StatelessWidget {
       ),
     );
   }
+}
+
+
+// ---------------------------------------------------------------- DXF import (local, no server)
+class DxfEnt {
+  final String type;
+  final String layer;
+  final List<double> xs;
+  final List<double> ys;
+  final bool closed;
+  final String text;
+  const DxfEnt(this.type, this.layer, this.xs, this.ys, this.closed, this.text);
+  double get minX => xs.reduce((a, b) => math.min(a, b));
+  double get maxX => xs.reduce((a, b) => math.max(a, b));
+  double get minY => ys.reduce((a, b) => math.min(a, b));
+  double get maxY => ys.reduce((a, b) => math.max(a, b));
+  double get cx => (minX + maxX) / 2;
+  double get cy => (minY + maxY) / 2;
+  double get w => maxX - minX;
+  double get h => maxY - minY;
+  double get area {
+    if (xs.length < 3) return 0;
+    var a = 0.0;
+    for (var i = 0; i < xs.length; i++) {
+      final j = (i + 1) % xs.length;
+      a += xs[i] * ys[j] - xs[j] * ys[i];
+    }
+    return a.abs() / 2;
+  }
+}
+
+class DxfSlabInfo {
+  final String layer;
+  final double area;
+  final bool closed;
+  final double thickness; // metres, read from the layer name (0 when unknown)
+  const DxfSlabInfo(this.layer, this.area, this.closed, this.thickness);
+}
+
+class DxfBeamInfo {
+  final String layer;
+  final double width; // metres, from the layer name
+  final double length;
+  const DxfBeamInfo(this.layer, this.width, this.length);
+}
+
+class DxfReport {
+  final int entityCount;
+  final Map<String, int> layers;
+  final int columnsRaw;
+  final int duplicatesDropped;
+  final List<int> blocks;
+  final List<DxfEnt> columns;
+  final List<double> xAxes;
+  final List<double> yAxes;
+  final List<DxfSlabInfo> slabs;
+  final List<DxfBeamInfo> beams;
+  final double voidsArea;
+  final int voidsCount;
+  final double unitsScale;
+  final bool unitsInferred;
+  final int unitsCode;
+  final List<String> unread;
+  const DxfReport({
+    required this.entityCount,
+    required this.layers,
+    required this.columnsRaw,
+    required this.duplicatesDropped,
+    required this.blocks,
+    required this.columns,
+    required this.xAxes,
+    required this.yAxes,
+    required this.slabs,
+    required this.beams,
+    required this.voidsArea,
+    required this.voidsCount,
+    required this.unitsScale,
+    required this.unitsInferred,
+    required this.unitsCode,
+    required this.unread,
+  });
+  double get slabArea => slabs.fold<double>(0, (a, s) => a + s.area);
+  double get beamLength => beams.fold<double>(0, (a, b) => a + b.length);
+  double get spanX => xAxes.length < 2 ? 0 : xAxes.last - xAxes.first;
+  double get spanY => yAxes.length < 2 ? 0 : yAxes.last - yAxes.first;
+}
+
+bool _isColLayer(String l) => RegExp(r'col|عمود|كولوم', caseSensitive: false).hasMatch(l);
+bool _isVoidLayer(String l) => RegExp(r'void|فتح|open|hole', caseSensitive: false).hasMatch(l);
+bool _isWallLayer(String l) => RegExp(r'wall|حائط|طوب', caseSensitive: false).hasMatch(l);
+double _beamWidth(String l) {
+  final m = RegExp(r'(?:^|[^a-z])b\s*(\d{2})(?!\d)', caseSensitive: false).firstMatch(l);
+  return m == null ? 0 : (double.tryParse(m.group(1)!) ?? 0) / 100;
+}
+double _slabThickness(String l) {
+  final m = RegExp(r'(?:^|[^a-z])s\s*(\d{2})(?!\d)', caseSensitive: false).firstMatch(l);
+  return m == null ? 0 : (double.tryParse(m.group(1)!) ?? 0) / 100;
+}
+
+DxfReport analyseDxf(String raw) {
+  final lines = raw.split(RegExp(r'\r\n|\n|\r'));
+  final pairs = <List<String>>[];
+  for (var i = 0; i + 1 < lines.length; i += 2) {
+    final c = int.tryParse(lines[i].trim());
+    if (c == null) continue;
+    pairs.add([c.toString(), lines[i + 1].trim()]);
+  }
+  var insunits = -1;
+  var inEntities = false;
+  final ents = <Map<int, List<String>>>[];
+  final types = <String>[];
+  Map<int, List<String>>? cur;
+  for (var i = 0; i < pairs.length; i++) {
+    final code = int.parse(pairs[i][0]);
+    final val = pairs[i][1];
+    if (code == 9 && val == r'$INSUNITS') {
+      for (var j = i + 1; j < math.min(i + 6, pairs.length); j++) {
+        if (int.parse(pairs[j][0]) == 70) {
+          insunits = int.tryParse(pairs[j][1]) ?? -1;
+          break;
+        }
+      }
+    }
+    if (code == 0 && val == 'SECTION') {
+      inEntities = i + 1 < pairs.length && pairs[i + 1][1] == 'ENTITIES';
+      cur = null;
+      continue;
+    }
+    if (code == 0 && val == 'ENDSEC') {
+      if (cur != null) {
+        ents.add(cur);
+        cur = null;
+      }
+      inEntities = false;
+      continue;
+    }
+    if (!inEntities) continue;
+    if (code == 0) {
+      if (cur != null) ents.add(cur);
+      cur = <int, List<String>>{};
+      types.add(val);
+    } else if (cur != null) {
+      cur.putIfAbsent(code, () => []).add(val);
+    }
+  }
+  if (cur != null) ents.add(cur);
+
+  double numAt(Map<int, List<String>> e, int code, [int idx = 0]) {
+    final v = e[code];
+    if (v == null || v.length <= idx) return 0;
+    return double.tryParse(v[idx]) ?? 0;
+  }
+
+  String txtAt(Map<int, List<String>> e, int code) {
+    final v = e[code];
+    return (v == null || v.isEmpty) ? '' : v.first;
+  }
+
+  // units: trust the header only when it agrees with the geometry
+  var scale = 1.0;
+  var inferred = false;
+  if (insunits == 1) {
+    scale = 0.0254;
+  } else if (insunits == 4) {
+    scale = 0.001;
+  } else if (insunits == 5) {
+    scale = 0.01;
+  } else if (insunits == 6) {
+    scale = 1.0;
+  } else {
+    inferred = true;
+  }
+
+  final layerCount = <String, int>{};
+  final unread = <String>[];
+  final parsed = <DxfEnt>[];
+  for (var k = 0; k < ents.length; k++) {
+    final e = ents[k];
+    final t = types[k];
+    final layer = txtAt(e, 8);
+    layerCount[layer] = (layerCount[layer] ?? 0) + 1;
+    if (t == 'LINE') {
+      parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale, numAt(e, 11) * scale],
+          [numAt(e, 20) * scale, numAt(e, 21) * scale], false, ''));
+    } else if (t == 'LWPOLYLINE') {
+      final xs = (e[10] ?? []).map((v) => (double.tryParse(v) ?? 0) * scale).toList();
+      final ys = (e[20] ?? []).map((v) => (double.tryParse(v) ?? 0) * scale).toList();
+      if (xs.length < 2) continue;
+      final flag = int.tryParse(txtAt(e, 70)) ?? 0;
+      parsed.add(DxfEnt(t, layer, xs, ys, flag & 1 == 1, ''));
+    } else if (t == 'TEXT' || t == 'MTEXT') {
+      parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], false,
+          txtAt(e, 1)));
+    } else if (t == 'INSERT' || t == 'CIRCLE' || t == 'ARC') {
+      unread.add(t);
+    }
+  }
+
+  // units sanity: a building is not 1 m long
+  if (!inferred && parsed.isNotEmpty) {
+    var maxX = 0.0, minX = 0.0, maxY = 0.0, minY = 0.0;
+    var first = true;
+    for (final p in parsed) {
+      if (p.xs.isEmpty) continue;
+      if (first) {
+        minX = p.minX;
+        maxX = p.maxX;
+        minY = p.minY;
+        maxY = p.maxY;
+        first = false;
+      } else {
+        minX = math.min(minX, p.minX);
+        maxX = math.max(maxX, p.maxX);
+        minY = math.min(minY, p.minY);
+        maxY = math.max(maxY, p.maxY);
+      }
+    }
+    final span = math.max(maxX - minX, maxY - minY);
+    if (span < 3) {
+      // header says inches/mm but the drawing would be under 3 m: fall back to metres
+      final k = 1 / scale;
+      for (var i = 0; i < parsed.length; i++) {
+        final p = parsed[i];
+        parsed[i] = DxfEnt(p.type, p.layer, p.xs.map((v) => v * k).toList(),
+            p.ys.map((v) => v * k).toList(), p.closed, p.text);
+      }
+      inferred = true;
+      scale = 1.0;
+    }
+  }
+
+  // columns
+  final colEnts = parsed.where((p) => p.type == 'LWPOLYLINE' && _isColLayer(p.layer)).toList();
+  final kept = <DxfEnt>[];
+  var dropped = 0;
+  for (final c in colEnts) {
+    if (kept.any((k) => (k.cx - c.cx).abs() <= 0.02 && (k.cy - c.cy).abs() <= 0.02)) {
+      dropped++;
+    } else {
+      kept.add(c);
+    }
+  }
+  // split duplicated blocks by the widest x gap
+  var blocks = <int>[];
+  var columns = kept;
+  if (kept.length > 2) {
+    final xs = kept.map((c) => c.cx).toList()..sort();
+    var gap = 0.0;
+    var cut = 0.0;
+    for (var i = 1; i < xs.length; i++) {
+      if (xs[i] - xs[i - 1] > gap) {
+        gap = xs[i] - xs[i - 1];
+        cut = (xs[i] + xs[i - 1]) / 2;
+      }
+    }
+    if (gap >= 5) {
+      final left = kept.where((c) => c.cx < cut).toList();
+      final right = kept.where((c) => c.cx >= cut).toList();
+      blocks = [left.length, right.length];
+      columns = left; // analyse the first block; the copy is reported, not counted
+    }
+  }
+
+  List<double> cluster(Iterable<double> vals, double tol) {
+    final out = <double>[];
+    final sorted = vals.toList()..sort();
+    for (final v in sorted) {
+      if (out.isEmpty || v - out.last > tol) out.add(v);
+    }
+    return out;
+  }
+
+  final xAxes = cluster(columns.map((c) => c.cx), 0.9);
+  final yAxes = cluster(columns.map((c) => c.cy), 0.9);
+
+  final slabs = <DxfSlabInfo>[];
+  final beams = <DxfBeamInfo>[];
+  var voidsArea = 0.0;
+  var voidsCount = 0;
+  final minX = columns.isEmpty ? 0.0 : columns.map((c) => c.minX).reduce((a, b) => math.min(a, b));
+  final maxX = columns.isEmpty ? 1.0 : columns.map((c) => c.maxX).reduce((a, b) => math.max(a, b));
+  bool inBlock(DxfEnt p) => p.cx >= minX - 2 && p.cx <= maxX + 2;
+  for (final p in parsed) {
+    if (_isVoidLayer(p.layer)) {
+      if (!inBlock(p)) continue;
+      voidsCount++;
+      voidsArea += p.area;
+      continue;
+    }
+    if (_slabThickness(p.layer) > 0 && p.type == 'LWPOLYLINE') {
+      if (!inBlock(p)) continue;
+      slabs.add(DxfSlabInfo(p.layer, p.area, p.closed, _slabThickness(p.layer)));
+      continue;
+    }
+    if (_beamWidth(p.layer) > 0) {
+      if (!inBlock(p)) continue;
+      final len = p.type == 'LINE' ? math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2)) : math.max(p.w, p.h);
+      beams.add(DxfBeamInfo(p.layer, _beamWidth(p.layer), len));
+    }
+  }
+
+  return DxfReport(
+    entityCount: parsed.length,
+    layers: layerCount,
+    columnsRaw: colEnts.length,
+    duplicatesDropped: dropped,
+    blocks: blocks,
+    columns: columns,
+    xAxes: xAxes,
+    yAxes: yAxes,
+    slabs: slabs,
+    beams: beams,
+    voidsArea: voidsArea,
+    voidsCount: voidsCount,
+    unitsScale: scale,
+    unitsInferred: inferred,
+    unitsCode: insunits,
+    unread: unread.toSet().toList(),
+  );
+}
+
+class DxfPlanPainter extends CustomPainter {
+  final DxfReport r;
+  const DxfPlanPainter(this.r);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (r.columns.isEmpty) return;
+    const pad = 24.0;
+    final minX = r.columns.map((c) => c.minX).reduce((a, b) => math.min(a, b));
+    final maxX = r.columns.map((c) => c.maxX).reduce((a, b) => math.max(a, b));
+    final minY = r.columns.map((c) => c.minY).reduce((a, b) => math.min(a, b));
+    final maxY = r.columns.map((c) => c.maxY).reduce((a, b) => math.max(a, b));
+    final w = math.max(0.1, maxX - minX);
+    final h = math.max(0.1, maxY - minY);
+    final s = math.min((size.width - pad * 2) / w, (size.height - pad * 2) / h);
+    final ox = (size.width - w * s) / 2;
+    final oy = (size.height - h * s) / 2;
+    Offset pt(double x, double y) => Offset(ox + (x - minX) * s, oy + (maxY - y) * s);
+
+    final fill = Paint()..color = const Color(0x33C0392B);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xFFC0392B)
+      ..strokeWidth = 1.2;
+    var i = 0;
+    for (final c in r.columns) {
+      final rect = Rect.fromPoints(pt(c.minX, c.maxY), pt(c.maxX, c.minY));
+      canvas.drawRect(rect, fill);
+      canvas.drawRect(rect, line);
+      i++;
+      final tp = TextPainter(
+        text: TextSpan(
+            text: '$i',
+            style: _cairo(fontSize: 7, color: const Color(0xFFC0392B), fontWeight: FontWeight.w700)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, rect.center - Offset(tp.width / 2, tp.height / 2));
+    }
+    final ap = Paint()
+      ..color = const Color(0xFF9AA6B4)
+      ..strokeWidth = 0.8;
+    for (final x in r.xAxes) {
+      canvas.drawLine(pt(x, maxY + 0.5), pt(x, minY - 0.5), ap);
+    }
+    for (final y in r.yAxes) {
+      canvas.drawLine(pt(minX - 0.5, y), pt(maxX + 0.5, y), ap);
+    }
+  }
+
+  @override
+  bool shouldRepaint(DxfPlanPainter old) => old.r != r;
+}
+
+class DxfPage extends StatefulWidget {
+  const DxfPage({super.key});
+  @override
+  State<DxfPage> createState() => _DxfPageState();
+}
+
+class _DxfPageState extends State<DxfPage> {
+  DxfReport? _rep;
+  String _name = '';
+  String _error = '';
+
+  Future<void> _pick() async {
+    setState(() => _error = '');
+    try {
+      final res = await FilePicker.platform.pickFiles(
+          type: FileType.custom, allowedExtensions: ['dxf'], withData: true);
+      if (res == null || res.files.isEmpty) return;
+      final f = res.files.first;
+      final bytes = f.bytes;
+      if (bytes == null) {
+        setState(() => _error = 'تعذّر قراءة الملف.');
+        return;
+      }
+      final text = String.fromCharCodes(bytes);
+      final rep = analyseDxf(text);
+      setState(() {
+        _rep = rep;
+        _name = f.name;
+      });
+    } catch (e) {
+      setState(() => _error = 'تعذّر قراءة الملف: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _rep;
+    return Scaffold(
+      backgroundColor: kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.architecture_outlined, size: 22, color: kGold),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('تحليل ملف DXF',
+                        style: _cairo(
+                            fontSize: 20, fontWeight: FontWeight.w800, color: kNavy)),
+                    Text('يُقرأ على الجهاز — لا يُرفع لأي سيرفر',
+                        style: _cairo(fontSize: 11, color: kMuted)),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _pick,
+                icon: const Icon(Icons.upload_file),
+                label: const Text('اختر ملف DXF'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: kNavy,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+            if (_error.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(_error, style: _cairo(fontSize: 12, color: const Color(0xFFC0392B))),
+            ],
+            if (r != null) ...[
+              const SizedBox(height: 14),
+              _card('ما قرأه من الملف', [
+                'الملف: $_name',
+                'عدد الكيانات المقروءة: ${n(r.entityCount)}',
+                'الطبقات: ${r.layers.entries.map((e) => '${e.key} (${e.value})').join(' — ')}',
+                'الوحدات: ${r.unitsInferred ? 'استُنتجت من المدى' : 'من الهيدر (${r.unitsCode})'} — معامل ${r.unitsScale}',
+              ]),
+              const SizedBox(height: 12),
+              _card('الأعمدة والتنقية', [
+                'كيانات الأعمدة في الملف: ${n(r.columnsRaw)}',
+                'حُذف كمكرر: ${n(r.duplicatesDropped)}',
+                if (r.blocks.length > 1)
+                  'الملف فيه ${r.blocks.length} بلوكات (${r.blocks.join(' + ')}) — حللت الأول فقط'
+                else
+                  'بلوك واحد: ${n(r.columns.length)} عمودًا',
+                'المحاور: ${n(r.xAxes.length)} × ${n(r.yAxes.length)} — المدى ${dec(r.spanX)} × ${dec(r.spanY)} م',
+              ]),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: kLine),
+                ),
+                child: AspectRatio(
+                  aspectRatio: 1.0,
+                  child: CustomPaint(painter: DxfPlanPainter(r), size: Size.infinite),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _card('البلاطات', [
+                'عدد اللوحات: ${n(r.slabs.length)} — المساحة ${dec(r.slabArea)} م²',
+                for (final s in r.slabs.take(8))
+                  '${s.layer}: ${dec(s.area)} م² — سماكة ${s.thickness > 0 ? '${dec(s.thickness * 100, 0)} سم' : 'غير معروفة'}${s.closed ? '' : ' — غير مغلقة'}',
+                if (r.slabs.length > 8) '… و${n(r.slabs.length - 8)} لوحة أخرى',
+              ]),
+              const SizedBox(height: 12),
+              _card('الكمرات والفتحات', [
+                'الكمرات: ${n(r.beams.length)} خطًا بطول ${dec(r.beamLength)} م',
+                for (final b in r.beams.take(6))
+                  '${b.layer}: عرض ${dec(b.width * 100, 0)} سم — طول ${dec(b.length)} م',
+                'الفتحات: ${n(r.voidsCount)} بمساحة ${dec(r.voidsArea)} م²',
+                if (r.unread.isNotEmpty) 'كيانات لم تُقرأ: ${r.unread.join(', ')}',
+              ]),
+              const SizedBox(height: 10),
+              Text('كل رقم هنا مقروء من الملف؛ ما لم يُقرأ مذكور صريحًا ولم يُخمَّن.',
+                  style: _cairo(fontSize: 10.5, color: kMuted, height: 1.6)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _card(String title, List<String> lines) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: kLine),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title,
+                style: _cairo(fontSize: 14, fontWeight: FontWeight.w800, color: kNavy)),
+            const SizedBox(height: 6),
+            for (final l in lines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text('• $l',
+                    style: _cairo(fontSize: 11, color: kInk, height: 1.6)),
+              ),
+          ],
+        ),
+      );
+}
+
+// ---------------------------------------------------------------- bar schedule (one engine)
+class BbsRow {
+  final String mark;
+  final String elem;
+  final int dia;
+  final String shape;
+  final int count;
+  final double length;
+  final int units;
+  const BbsRow(this.mark, this.elem, this.dia, this.shape, this.count, this.length, this.units);
+  double get totalLength => count * length * units;
+  double get kg => totalLength * barWeight(dia);
+}
+
+double barWeight(int dia) {
+  switch (dia) {
+    case 10:
+      return 0.617;
+    case 12:
+      return 0.888;
+    case 14:
+      return 1.208;
+    case 16:
+      return 1.578;
+    case 18:
+      return 1.998;
+    case 20:
+      return 2.466;
+  }
+  return 0.0;
+}
+
+class CodeParams {
+  final String key;
+  final String title;
+  final String conc;
+  final String steel;
+  final double cSlab, cCol, cFoot;
+  final int lap, dev, colDia, tieMax;
+  final double colMinPct;
+  final String factors;
+  const CodeParams(this.key, this.title, this.conc, this.steel, this.cSlab, this.cCol,
+      this.cFoot, this.lap, this.dev, this.colDia, this.tieMax, this.colMinPct, this.factors);
+}
+
+const CodeParams kEcp = CodeParams('ECP', 'ECP 203 — الكود المصري', 'C25/30', 'B400D (400/600)',
+    0.025, 0.050, 0.050, 45, 40, 16, 250, 0.8, '1.4D + 1.6L');
+const CodeParams kAci = CodeParams('ACI', 'ACI 318 — الكود الأمريكي', "f'c = 25 MPa",
+    'Grade 60 (420 MPa)', 0.020, 0.040, 0.075, 40, 30, 18, 300, 1.0, '1.2D + 1.6L');
+
+class Bbs {
+  final List<BbsRow> rows;
+  final double footKg, colKg, slabKg, beamKg;
+  const Bbs(this.rows, this.footKg, this.colKg, this.slabKg, this.beamKg);
+  double get totalKg => footKg + colKg + slabKg + beamKg;
+}
+
+Bbs buildBbs({
+  required CodeParams code,
+  required bool solidSlab,
+  required double length,
+  required double width,
+  required double floors,
+  required int columns,
+  required int nxStations,
+  required int nyStations,
+  required double footL,
+  required double footW,
+  required double footH,
+  required double colB,
+  required double colD,
+  required double storyH,
+  required double slabT,
+  required double beamB,
+  required double beamH,
+  List<Footing>? feet,
+}) {
+  final rows = <BbsRow>[];
+  final cf = code.cFoot, cc = code.cCol, cs = code.cSlab;
+  final clDia = code.colDia;
+
+  // footings — bottom L-bars, one row set per distinct footing size
+  final fbD = 16;
+  final starterLen = code.dev * clDia / 1000 + (footH - cf) + code.lap * clDia / 1000 + 10 * clDia / 1000;
+  final types = footingTypes(feet ?? [Footing(0, 0, footL, footW)]);
+  for (var k = 0; k < types.length; k++) {
+    final t = types[k];
+    final mk = 'F${k + 1}';
+    final nL = ((t.l - 2 * cf) / 0.20).floor() + 1;
+    final nW = ((t.w - 2 * cf) / 0.20).floor() + 1;
+    final horizL = t.l - 2 * cf - 2 * (0.5 * fbD / 1000);
+    final horizW = t.w - 2 * cf - 2 * (0.5 * fbD / 1000);
+    final vert = footH - 2 * cf;
+    final lenL = horizL + 2 * vert - 2 * (0.5 * fbD / 1000);
+    final lenW = horizW + 2 * vert - 2 * (0.5 * fbD / 1000);
+    rows.add(BbsRow('$mk-01', 'قاعدة ${dec(t.l)}×${dec(t.w)} — شبكة سفلية // الطول', fbD, 'L', nL, lenL, t.count));
+    rows.add(BbsRow('$mk-02', 'قاعدة ${dec(t.l)}×${dec(t.w)} — شبكة سفلية // العرض', fbD, 'L', nW, lenW, t.count));
+    rows.add(BbsRow('$mk-03', 'قاعدة ${dec(t.l)}×${dec(t.w)} — أشاير العمود', clDia, 'L 90', 8, starterLen, t.count));
+  }
+
+  // columns
+  final clLen = storyH + code.lap * clDia / 1000;
+  final tieN = (storyH / 0.15).floor() + 1;
+  final tieLen = 2 * ((colB - 2 * cc) + (colD - 2 * cc)) + 0.20;
+  final colUnits = columns * floors.round();
+  rows.add(BbsRow('C1-01', 'عمود — حديد رئيسي', clDia, 'مستقيم', 8, clLen, colUnits));
+  rows.add(BbsRow('C1-02', 'عمود — كانات', 10, 'مغلق', tieN, tieLen, colUnits));
+
+  // slab
+  if (!solidSlab) {
+    const slD = 12;
+    final nx = ((width - 2 * cs) / 0.15).floor() + 1;
+    final ny = ((length - 2 * cs) / 0.15).floor() + 1;
+    final run1 = 12.0;
+    final run2 = length > 12
+        ? length - run1 + code.lap * slD / 1000 + 2 * 10 * slD / 1000
+        : length + 2 * 10 * slD / 1000;
+    final runY = width + 2 * 10 * slD / 1000;
+    final fl = floors.round();
+    rows.add(BbsRow('S1-01', 'بلاطة — سفلي // العرض (1)', slD, 'مستقيم', nx, run1, fl));
+    rows.add(BbsRow('S1-02', 'بلاطة — سفلي // العرض (2+تراكب)', slD, 'مستقيم', nx, run2, fl));
+    rows.add(BbsRow('S1-03', 'بلاطة — سفلي // الطول', slD, 'مستقيم', ny, runY, fl));
+    final firstSpan = nxStations > 1 ? length / (nxStations - 1) : 3.25;
+    final strip = 0.25 * firstSpan;
+    final topN = ((2 * strip - 2 * cs) / 0.15).floor() + 1;
+    rows.add(BbsRow('S1-04', 'بلاطة — شريط علوي // العرض', slD, 'مستقيم', topN, runY, fl * nxStations));
+    rows.add(BbsRow('S1-05', 'بلاطة — شريط علوي // الطول', slD, 'مستقيم', topN, run1, fl * nyStations));
+  } else {
+    const slD = 12;
+    final nx = ((length - 2 * cs) / 0.125).floor() + 1;
+    final ny = ((width - 2 * cs) / 0.20).floor() + 1;
+    final fl = floors.round();
+    rows.add(BbsRow('S2-01', 'بلاطة سوليد — رئيسي // العرض', slD, 'مستقيم', nx, width + 0.24, fl));
+    rows.add(BbsRow('S2-02', 'بلاطة سوليد — توزيع // الطول', 10, 'مستقيم', ny, length + 0.20, fl));
+    rows.add(BbsRow('S2-03', 'بلاطة سوليد — علوي عند الكمرات', slD, 'L 90', nx, 1.20, fl * nyStations));
+    final lapB = code.lap * 0.016;
+    final beamTieLen = 2 * ((beamB - 2 * cc) + (beamH - 2 * cc)) + 0.20;
+    rows.add(BbsRow('B1-01', 'كمرة // الطول — سفلي', 16, 'مستقيم', 3, length + 2 * lapB, nyStations * fl));
+    rows.add(BbsRow('B1-02', 'كمرة // الطول — علوي', 16, 'مستقيم', 2, length + 2 * lapB, nyStations * fl));
+    rows.add(BbsRow('B1-03', 'كمرة // الطول — كانات', 10, 'مغلق', (length / 0.20).floor() + 1, beamTieLen, nyStations * fl));
+    rows.add(BbsRow('B2-01', 'كمرة // العرض — سفلي', 16, 'مستقيم', 3, width + 2 * lapB, nxStations * fl));
+    rows.add(BbsRow('B2-02', 'كمرة // العرض — علوي', 16, 'مستقيم', 2, width + 2 * lapB, nxStations * fl));
+    rows.add(BbsRow('B2-03', 'كمرة // العرض — كانات', 10, 'مغلق', (width / 0.20).floor() + 1, beamTieLen, nxStations * fl));
+  }
+
+  double sum(String prefix) =>
+      rows.where((r) => r.mark.startsWith(prefix)).fold<double>(0, (a, r) => a + r.kg);
+  return Bbs(rows, sum('F'), sum('C'), sum('S'), sum('B'));
+}
+
+// ======================= footing layout =======================
+class Footing {
+  final double x, y, l, w;
+  const Footing(this.x, this.y, this.l, this.w);
+}
+
+/// Footing size per column, limited by the clear distance to the neighbouring
+/// footings so two footings never run into each other on a tight grid.
+List<Footing> footingRects(List<double> xs, List<double> ys, double footL, double footW,
+    {double clearance = 0.20, double step = 0.10, double minS = 0.90}) {
+  double lim(List<double> gaps, double want) {
+    if (gaps.isEmpty) return want;
+    final m = gaps.reduce((a, b) => a < b ? a : b) - clearance;
+    var s = m < want ? m : want;
+    if (s < minS) s = minS;
+    return (s / step).floor() * step;
+  }
+
+  final out = <Footing>[];
+  for (var i = 0; i < xs.length; i++) {
+    for (var j = 0; j < ys.length; j++) {
+      final gx = <double>[];
+      if (i > 0) gx.add(xs[i] - xs[i - 1]);
+      if (i < xs.length - 1) gx.add(xs[i + 1] - xs[i]);
+      final gy = <double>[];
+      if (j > 0) gy.add(ys[j] - ys[j - 1]);
+      if (j < ys.length - 1) gy.add(ys[j + 1] - ys[j]);
+      out.add(Footing(xs[i], ys[j], lim(gx, footL), lim(gy, footW)));
+    }
+  }
+  return out;
+}
+
+class FootingType {
+  final double l, w;
+  int count = 0;
+  FootingType(this.l, this.w);
+}
+
+List<FootingType> footingTypes(List<Footing> feet) {
+  final out = <FootingType>[];
+  for (final f in feet) {
+    final k = out.indexWhere((t) => (t.l - f.l).abs() < 0.005 && (t.w - f.w).abs() < 0.005);
+    if (k >= 0) {
+      out[k].count++;
+    } else {
+      out.add(FootingType(f.l, f.w)..count = 1);
+    }
+  }
+  out.sort((a, b) => (b.l * b.w).compareTo(a.l * a.w));
+  return out;
+}
+
+// ======================= DXF writer =======================
+class DxfOut {
+  final StringBuffer b = StringBuffer();
+  double ox = 0, oy = 0;
+  int sheets = 0;
+  static String f(double v) => v.toStringAsFixed(4);
+  void _p(Object c, Object v) {
+    b.write('$c\n$v\n');
+  }
+
+  void line(String layer, double x1, double y1, double x2, double y2) {
+    _p(0, 'LINE');
+    _p(8, layer);
+    _p(10, f(x1 + ox));
+    _p(20, f(y1 + oy));
+    _p(11, f(x2 + ox));
+    _p(21, f(y2 + oy));
+  }
+
+  void poly(String layer, List<List<double>> pts, {bool closed = true}) {
+    _p(0, 'LWPOLYLINE');
+    _p(8, layer);
+    _p(90, pts.length);
+    _p(70, closed ? 1 : 0);
+    for (final p in pts) {
+      _p(10, f(p[0] + ox));
+      _p(20, f(p[1] + oy));
+    }
+  }
+
+  void rect(String layer, double x1, double y1, double x2, double y2) =>
+      poly(layer, [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]);
+
+  void circle(String layer, double x, double y, double r) {
+    _p(0, 'CIRCLE');
+    _p(8, layer);
+    _p(10, f(x + ox));
+    _p(20, f(y + oy));
+    _p(40, f(r));
+  }
+
+  void text(String layer, double x, double y, double h, String t) {
+    _p(0, 'TEXT');
+    _p(8, layer);
+    _p(10, f(x + ox));
+    _p(20, f(y + oy));
+    _p(40, f(h));
+    _p(1, t);
+  }
+
+  void ctext(String layer, double x, double y, double h, String t) =>
+      text(layer, x - 0.5 * h * 0.55 * t.length, y - h * 0.35, h, t);
+
+  /// starts a new sheet frame; sheets are stacked upwards in model space
+  void sheet(String num, String total, String title, String sub,
+      {double w = 30.0, double h = 20.0, double gap = 4.0}) {
+    ox = 0;
+    oy = sheets * (h + gap);
+    sheets++;
+    rect('SHEET', 0, 0, w, h);
+    rect('SHEET', 0.6, 0.6, w - 0.6, h - 0.6);
+    final tw = 8.2, th = 3.2;
+    final x0 = w - 0.6 - tw, y0 = 0.6;
+    rect('TITLE', x0, y0, w - 0.6, y0 + th);
+    line('TITLE', x0, y0 + th - 1.0, w - 0.6, y0 + th - 1.0);
+    line('TITLE', x0, y0 + th - 2.0, w - 0.6, y0 + th - 2.0);
+    line('TITLE', x0, y0 + th - 2.7, w - 0.6, y0 + th - 2.7);
+    text('TITLE', x0 + 0.15, y0 + th - 0.75, 0.30, 'INFINITY  -  STRUCTURAL');
+    text('TITLE', x0 + 0.15, y0 + th - 1.75, 0.26, title);
+    text('TITLE', x0 + 0.15, y0 + th - 2.45, 0.18, sub);
+    text('TITLE', x0 + 0.15, y0 + 0.20, 0.16, 'SCALE 1:50   UNITS: METRES   SHEET $num OF $total');
+  }
+
+  String finish() {
+    final sb = StringBuffer();
+    sb.write('0\nSECTION\n2\nHEADER\n');
+    sb.write('9\n\$ACADVER\n1\nAC1009\n');
+    sb.write('9\n\$INSUNITS\n70\n6\n');
+    sb.write('9\n\$MEASUREMENT\n70\n1\n');
+    sb.write('0\nENDSEC\n');
+    sb.write('0\nSECTION\n2\nTABLES\n');
+    const layers = [
+      ['0cols', 7], ['0foot', 8], ['0b25', 5], ['0b12', 4], ['0s20', 3], ['0s12', 6],
+      ['0voids', 9], ['0wall', 1], ['REBAR', 1], ['MARK', 30], ['DIM', 8],
+      ['TEXT', 7], ['TITLE', 7], ['SHEET', 7], ['AXIS', 8]
+    ];
+    sb.write('0\nTABLE\n2\nLAYER\n70\n${layers.length}\n');
+    for (final l in layers) {
+      sb.write('0\nLAYER\n2\n${l[0]}\n70\n0\n62\n${l[1]}\n6\nCONTINUOUS\n');
+    }
+    sb.write('0\nENDTAB\n0\nENDSEC\n');
+    sb.write('0\nSECTION\n2\nENTITIES\n');
+    sb.write(b.toString());
+    sb.write('0\nENDSEC\n0\nEOF\n');
+    return sb.toString();
+  }
+}
+
+String enName(String s) {
+  var t = s.replaceAll(RegExp(r'قاعدة [^—]*—'), 'قاعدة —');
+  const map = {
+    'قاعدة — شبكة سفلية // الطول': 'Footing bottom mesh - long',
+    'قاعدة — شبكة سفلية // العرض': 'Footing bottom mesh - short',
+    'قاعدة — أشاير العمود': 'Footing - column dowels',
+    'عمود — حديد رئيسي': 'Column - main bars',
+    'عمود — كانات': 'Column - ties',
+    'بلاطة — سفلي // العرض (1)': 'Slab bottom - short, piece 1',
+    'بلاطة — سفلي // العرض (2+تراكب)': 'Slab bottom - short, piece 2 + lap',
+    'بلاطة — سفلي // الطول': 'Slab bottom - long',
+    'بلاطة — شريط علوي // العرض': 'Slab top strip - short',
+    'بلاطة — شريط علوي // الطول': 'Slab top strip - long',
+    'بلاطة سوليد — رئيسي // العرض': 'Solid slab main - short',
+    'بلاطة سوليد — توزيع // الطول': 'Solid slab distribution - long',
+    'بلاطة سوليد — علوي عند الكمرات': 'Solid slab top at beams',
+    'كمرة // الطول — سفلي': 'Beam long - bottom',
+    'كمرة // الطول — علوي': 'Beam long - top',
+    'كمرة // الطول — كانات': 'Beam long - stirrups',
+    'كمرة // العرض — سفلي': 'Beam short - bottom',
+    'كمرة // العرض — علوي': 'Beam short - top',
+    'كمرة // العرض — كانات': 'Beam short - stirrups',
+  };
+  return map[t] ?? 'Bar group';
+}
+
+String enShape(String s) {
+  switch (s) {
+    case 'مستقيم':
+      return 'straight';
+    case 'مغلق':
+      return 'closed 135';
+    case 'L':
+      return 'L';
+    case 'L 90':
+      return 'L 90';
+  }
+  return s;
+}
+
+// ======================= structural DXF package =======================
+String buildStructuralDxf(AppModel m, Estimate r) {
+  final v = m.v;
+  final xs = r.plan.stations;
+  final ys = [for (var j = 0; j < 4; j++) j * m.width / 3];
+  final feet = footingRects(xs, ys, v['foot_l']!, v['foot_w']!);
+  final types = footingTypes(feet);
+  final code = m.code;
+  final w = DxfOut();
+  const total = 6;
+  final footH = v['foot_h']!;
+  final colB = v['col_b']!, colD = v['col_d']!;
+  final slabT = v['slab_t']!;
+
+  void axisBubbles(double ox, double oy) {
+    for (var i = 0; i < xs.length; i++) {
+      w.circle('AXIS', ox + xs[i], oy - 1.5, 0.45);
+      w.ctext('AXIS', ox + xs[i], oy - 1.5, 0.30, '${i + 1}');
+      w.line('AXIS', ox + xs[i], oy - 0.05, ox + xs[i], oy - 1.05);
+    }
+    for (var j = 0; j < ys.length; j++) {
+      w.circle('AXIS', ox - 1.5, oy + ys[j], 0.45);
+      w.ctext('AXIS', ox - 1.5, oy + ys[j], 0.30, String.fromCharCode(65 + j));
+      w.line('AXIS', ox - 0.05, oy + ys[j], ox - 1.05, oy + ys[j]);
+    }
+  }
+
+  void dimChain(List<double> pos, double at, {bool vertical = false}) {
+    for (var i = 0; i < pos.length - 1; i++) {
+      final a = pos[i], b = pos[i + 1];
+      if (vertical) {
+        w.line('DIM', at, a, at, b);
+        w.line('DIM', at - 0.15, a, at + 0.15, a);
+        w.line('DIM', at - 0.15, b, at + 0.15, b);
+        w.ctext('DIM', at + 0.35, (a + b) / 2, 0.16, (b - a).toStringAsFixed(2));
+      } else {
+        w.line('DIM', a, at, b, at);
+        w.line('DIM', a, at - 0.15, a, at + 0.15);
+        w.line('DIM', b, at - 0.15, b, at + 0.15);
+        w.ctext('DIM', (a + b) / 2, at + 0.30, 0.16, (b - a).toStringAsFixed(2));
+      }
+    }
+  }
+
+  void table(double x, double y, List<String> cols, List<double> widths, List<List<String>> rows) {
+    const rh = 0.55;
+    final tw = widths.reduce((a, b) => a + b);
+    final n = rows.length + 1;
+    w.rect('DIM', x, y - n * rh, x + tw, y);
+    w.line('DIM', x, y - rh, x + tw, y - rh);
+    var cx = x;
+    for (var i = 0; i < cols.length; i++) {
+      w.text('TEXT', cx + 0.10, y - rh + 0.15, 0.20, cols[i]);
+      cx += widths[i];
+    }
+    for (var i = 0; i < rows.length; i++) {
+      final yy = y - rh * (i + 2);
+      cx = x;
+      for (var k = 0; k < rows[i].length; k++) {
+        w.text('TEXT', cx + 0.10, yy + 0.16, 0.18, rows[i][k]);
+        cx += widths[k];
+      }
+    }
+    cx = x;
+    for (var i = 0; i < widths.length - 1; i++) {
+      cx += widths[i];
+      w.line('DIM', cx, y - n * rh, cx, y);
+    }
+  }
+
+  // ---------- sheet 1: footing + column plan ----------
+  w.sheet('1', '$total', 'FOOTING + COLUMN PLAN', '${code.key}  -  ${code.conc}  -  ${code.steel}');
+  const ox1 = 4.0, oy1 = 6.5;
+  for (final x in xs) w.line('AXIS', ox1 + x, oy1 + ys.first - 1.2, ox1 + x, oy1 + ys.last + 1.2);
+  for (final y in ys) w.line('AXIS', ox1 + xs.first - 1.2, oy1 + y, ox1 + xs.last + 1.2, oy1 + y);
+  axisBubbles(ox1, oy1);
+  for (final f in feet) {
+    w.rect('0foot', ox1 + f.x - f.l / 2, oy1 + f.y - f.w / 2, ox1 + f.x + f.l / 2, oy1 + f.y + f.w / 2);
+    w.rect('0cols', ox1 + f.x - colB / 2, oy1 + f.y - colD / 2, ox1 + f.x + colB / 2, oy1 + f.y + colD / 2);
+  }
+  for (var k = 0; k < types.length; k++) {
+    final t = types[k];
+    final f = feet.firstWhere((f) => (f.l - t.l).abs() < 0.005 && (f.w - t.w).abs() < 0.005);
+    w.text('MARK', ox1 + f.x - t.l / 2, oy1 + f.y - t.w / 2 - 0.42, 0.17, 'F${k + 1} ${t.l.toStringAsFixed(2)}');
+  }
+  w.text('MARK', ox1 - 2.4, oy1 + ys.last - 0.9, 0.18, 'C1 ${(colB * 100).round()}x${(colD * 100).round()}');
+  dimChain([for (final x in xs) ox1 + x], oy1 + ys.first - 2.4);
+  dimChain([for (final y in ys) oy1 + y], ox1 + xs.first - 2.4, vertical: true);
+  table(18.2, 18.4, ['MARK', 'SIZE m', 'DEPTH', 'No.', 'BOTTOM MESH'], [1.2, 1.5, 1.1, 0.9, 5.4], [
+    for (var k = 0; k < types.length; k++)
+      ['F${k + 1}', '${types[k].l.toStringAsFixed(2)}x${types[k].w.toStringAsFixed(2)}',
+        footH.toStringAsFixed(2), '${types[k].count}', '16 @200 both ways']
+  ]);
+  w.text('TEXT', 18.2, 19.0, 0.22, 'FOOTING SCHEDULE');
+  w.text('TEXT', ox1, oy1 + ys.last + 1.5, 0.24,
+      '${feet.length} footings, ${types.length} types  -  ${xs.length}x${ys.length} = ${xs.length * ys.length} columns C1  -  sizes limited by clear spacing');
+  w.text('TEXT', ox1, 3.2, 0.17,
+      'Footing size is limited by the clear distance to its neighbours, so a tight grid gets a smaller footing.');
+
+  // ---------- sheet 2: footing details ----------
+  w.sheet('2', '$total', 'FOOTING DETAILS + L-BARS', '${code.key}  -  cover ${(code.cFoot * 1000).round()}mm  -  bar 16mm');
+  for (var k = 0; k < types.length; k++) {
+    final t = types[k];
+    final bx = 2.6 + k * 9.4, by = 14.0;
+    w.rect('0foot', bx, by, bx + t.l, by + t.w);
+    final nL = ((t.l - 2 * code.cFoot) / 0.20).floor() + 1;
+    final nW = ((t.w - 2 * code.cFoot) / 0.20).floor() + 1;
+    for (var i = 0; i < nW; i++) {
+      final tt = 0.05 + i * (t.w - 0.10) / (nW - 1);
+      w.line('REBAR', bx + tt, by + 0.05, bx + tt, by + t.w - 0.05);
+    }
+    for (var i = 0; i < nL; i++) {
+      final tt = 0.05 + i * (t.l - 0.10) / (nL - 1);
+      w.line('REBAR', bx + 0.05, by + tt, bx + t.l - 0.05, by + tt);
+    }
+    w.rect('0cols', bx + t.l / 2 - colB / 2, by + t.w / 2 - colD / 2, bx + t.l / 2 + colB / 2, by + t.w / 2 + colD / 2);
+    w.text('MARK', bx, by + t.w + 0.30, 0.20,
+        'F${k + 1}  ${t.l.toStringAsFixed(2)} x ${t.w.toStringAsFixed(2)} x ${(footH * 100).round()}  -  ${nL} / ${nW} T16 @200');
+    dimChain([bx, bx + t.l], by - 0.35);
+    // section
+    final sy = by - 4.6;
+    w.rect('0foot', bx, sy, bx + t.l, sy + footH);
+    w.rect('0cols', bx + t.l / 2 - colB / 2, sy + footH, bx + t.l / 2 + colB / 2, sy + footH + 0.75);
+    for (var kk = 0; kk < 3; kk++) {
+      final yy = sy + code.cFoot + 0.008 + kk * 0.09;
+      final leg = footH - 2 * code.cFoot;
+      w.line('REBAR', bx + code.cFoot + 0.05, yy, bx + t.l - code.cFoot - 0.05, yy);
+      w.line('REBAR', bx + code.cFoot + 0.05, yy, bx + code.cFoot + 0.05, yy + leg);
+      w.line('REBAR', bx + t.l - code.cFoot - 0.05, yy, bx + t.l - code.cFoot - 0.05, yy + leg);
+    }
+    w.text('MARK', bx, sy + footH + 0.95, 0.18, 'SECTION  F${k + 1}  L-bars 16 @200');
+    // bar shape
+    final horiz = t.l - 2 * code.cFoot - 0.016;
+    final leg = footH - 2 * code.cFoot;
+    final barLen = horiz + 2 * leg - 0.016;
+    final py = sy - 1.9;
+    w.line('REBAR', bx, py, bx + horiz, py);
+    w.line('REBAR', bx, py, bx, py + leg);
+    w.line('REBAR', bx + horiz, py, bx + horiz, py + leg);
+    w.text('TEXT', bx, py - 0.45, 0.15,
+        'horiz ${horiz.toStringAsFixed(2)} + 2 x ${leg.toStringAsFixed(2)}  -  2 x half dia  =  ${barLen.toStringAsFixed(2)} m per bar');
+  }
+  w.text('TEXT', 2.6, 2.6, 0.17,
+      'development from face of column = ${code.dev} db;  cover ${(code.cFoot * 1000).round()} mm;  bars bent up at both ends into the footing depth');
+
+  // ---------- sheet 3: column plan + schedule ----------
+  w.sheet('3', '$total', 'COLUMN PLAN + SCHEDULE', '${code.key}  -  ${code.conc}  -  ${code.steel}');
+  const ox3 = 4.0, oy3 = 5.0;
+  for (final x in xs) w.line('AXIS', ox3 + x, oy3 + ys.first - 0.8, ox3 + x, oy3 + ys.last + 0.8);
+  for (final y in ys) w.line('AXIS', ox3 + xs.first - 0.8, oy3 + y, ox3 + xs.last + 0.8, oy3 + y);
+  for (final x in xs) {
+    for (final y in ys) {
+      w.rect('0cols', ox3 + x - colB / 2, oy3 + y - colD / 2, ox3 + x + colB / 2, oy3 + y + colD / 2);
+    }
+  }
+  w.text('MARK', ox3 - 2.6, oy3 + ys.last - 1.0, 0.20, 'C1  ${(colB * 100).round()} x ${(colD * 100).round()}');
+  table(1.2, 18.8, ['MARK', 'SIZE cm', 'MAIN', 'TIES', 'STOREYS', 'No.'], [1.6, 1.8, 2.0, 2.2, 2.0, 1.4], [
+    ['C1', '${(colB * 100).round()}x${(colD * 100).round()}', '8 T${code.colDia}', 'T10 @150',
+      '${m.floors.round()}', '${xs.length * ys.length}']
+  ]);
+  w.text('TEXT', 1.2, 19.4, 0.22, 'COLUMN SCHEDULE');
+  w.text('TEXT', 1.2, 3.2, 0.17,
+      'main bars 8 T${code.colDia}, lap ${code.lap}db, story ${v['col_h']!.toStringAsFixed(2)} m, cover ${(code.cCol * 1000).round()} mm');
+
+  // ---------- sheet 4: slab plan ----------
+  w.sheet('4', '$total', m.solidSlab ? 'SOLID SLAB + BEAM PLAN' : 'FLAT SLAB REINFORCEMENT PLAN',
+      '${code.key}  -  slab ${(slabT * 100).round()} cm');
+  const ox4 = 4.0, oy4 = 6.5;
+  final slayer = '0s${(slabT * 100).round().toString().padLeft(2, '0')}';
+  w.rect(slayer, ox4 + xs.first, oy4 + ys.first, ox4 + xs.last, oy4 + ys.last);
+  if (m.solidSlab) {
+    for (final y in ys) w.line('0b25', ox4 + xs.first, oy4 + y, ox4 + xs.last, oy4 + y);
+    for (final x in xs) w.line('0b25', ox4 + x, oy4 + ys.first, ox4 + x, oy4 + ys.last);
+    w.text('MARK', ox4 + xs.first + 0.3, oy4 + ys.last - 0.7, 0.18,
+        'beams 25x60  (${ys.length} long + ${xs.length} short)');
+    w.text('MARK', ox4 + xs.first + 0.3, oy4 + ys.last - 1.2, 0.18, 'S2-01 T12 @125 main / S2-02 T10 @200 distribution');
+    w.text('MARK', ox4 + xs.first + 0.3, oy4 + ys.last - 1.7, 0.18, 'S2-03 T12 top L=1.20 at beams');
+  } else {
+    for (final x in xs) {
+      for (final y in ys) {
+        w.rect('0cols', ox4 + x - 0.15, oy4 + y - 0.30, ox4 + x + 0.15, oy4 + y + 0.30);
+        w.rect('0s12', ox4 + x - 0.85, oy4 + y - 0.85, ox4 + x + 0.85, oy4 + y + 0.85);
+      }
+    }
+    w.text('MARK', ox4 + xs.first + 0.3, oy4 + ys.last + 0.55, 0.18, 'S1-01/02 T12 @150 bottom short');
+    w.text('MARK', ox4 + xs.first + 0.3, oy4 + ys.last + 1.05, 0.18, 'S1-03 T12 @150 bottom long');
+    w.text('MARK', ox4 + xs.first + 0.3, oy4 + ys.last + 1.55, 0.18, 'S1-04/05 T12 @150 top mats 1.70 x 1.70 over every column');
+  }
+  axisBubbles(ox4, oy4);
+  dimChain([for (final x in xs) ox4 + x], oy4 + ys.first - 2.4);
+  dimChain([for (final y in ys) oy4 + y], ox4 + xs.first - 2.4, vertical: true);
+  w.text('TEXT', ox4 + xs.first, oy4 + ys.last + 2.2, 0.20,
+      'slab area ${r.area.toStringAsFixed(2)} m2   thickness ${(slabT * 100).round()} cm   ${code.key}');
+
+  // ---------- sheet 5: bar bending schedule ----------
+  w.sheet('5', '$total', 'BAR BENDING SCHEDULE', '${code.key}  -  slab type: ${m.solidSlab ? 'solid' : 'flat'}');
+  final rows = <List<String>>[];
+  for (final b in r.bbs.rows) {
+    rows.add([b.mark, enName(b.elem), '${b.dia}', enShape(b.shape), '${b.count}',
+      b.length.toStringAsFixed(2), '${b.units}', b.totalLength.toStringAsFixed(1), b.kg.toStringAsFixed(1)]);
+  }
+  final totM = r.bbs.rows.fold<double>(0, (a, b) => a + b.totalLength);
+  rows.add(['', 'TOTAL STEEL', '', '', '', '', '', totM.toStringAsFixed(1), r.bbs.totalKg.toStringAsFixed(1)]);
+  table(1.0, 19.0, ['MARK', 'ELEMENT', 'DIA', 'SHAPE', 'No.', 'LENGTH', 'UNITS', 'TOTAL m', 'WEIGHT kg'],
+      [1.5, 7.4, 1.1, 3.6, 1.4, 1.8, 1.3, 2.6, 2.4], rows);
+  final yEnd = 19.0 - (rows.length + 1) * 0.55;
+  w.text('TEXT', 1.0, yEnd - 0.7, 0.20,
+      'steel total ${r.bbs.totalKg.toStringAsFixed(0)} kg   concrete ${r.concreteM3.toStringAsFixed(2)} m3   '
+      'ratio ${(r.bbs.totalKg / r.totalArea).toStringAsFixed(1)} kg/m2 over ${r.totalArea.toStringAsFixed(0)} m2');
+  w.text('TEXT', 1.0, yEnd - 1.3, 0.17,
+      'weights per metre: T10 0.617  T12 0.888  T14 1.208  T16 1.578  T18 1.998  T20 2.466 kg/m');
+
+  // ---------- sheet 6: general notes ----------
+  w.sheet('6', '$total', 'GENERAL NOTES', '${code.key}  -  ${code.conc}  -  ${code.steel}');
+  final notes = [
+    '1.  All dimensions in metres unless noted.',
+    '2.  Design code: ${code.title}.  Concrete ${code.conc}.  Reinforcement ${code.steel}.',
+    '3.  Slab type: ${m.solidSlab ? 'solid slab with beams' : 'flat slab'}, thickness ${(slabT * 100).round()} cm.',
+    '4.  Footings: ${[for (var k = 0; k < types.length; k++) 'F${k + 1} ${types[k].l.toStringAsFixed(2)} x ${types[k].w.toStringAsFixed(2)} x ${(footH * 100).round()} cm (${types[k].count} off)'].join(';  ')}.',
+    '5.  Bottom reinforcement 16 mm @200 both ways, L-bars bent up at both ends.',
+    '6.  Column C1 ${(colB * 100).round()} x ${(colD * 100).round()} cm, 8 T${code.colDia}, ties 10 mm @150 with 135 deg hooks.',
+    '7.  Concrete cover: slab ${(code.cSlab * 1000).round()} mm, column ${(code.cCol * 1000).round()} mm, footing ${(code.cFoot * 1000).round()} mm.',
+    '8.  Lap length ${code.lap} db.  Development length ${code.dev} db.  Laps staggered 50%.',
+    '9.  The bar bending schedule reconciles to the quantities on the same sheet.',
+    '10. Drawings are generated by INFINITY from the structural model. The engineer of record reviews and signs.',
+  ];
+  var ny = 18.6;
+  for (final t in notes) {
+    w.text('TEXT', 1.2, ny, 0.26, t);
+    ny -= 1.15;
+  }
+  w.text('TEXT', 1.2, 2.4, 0.20,
+      'LAYERS: 0cols columns  0foot footings  0b25 / 0b12 beams by width  0s20 / 0s12 slabs by thickness');
+  w.text('TEXT', 1.2, 1.8, 0.20,
+      '        0voids openings  0wall walls  REBAR bars  MARK bar marks  DIM dimensions  TEXT notes  TITLE title block');
+
+  return w.finish();
 }
