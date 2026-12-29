@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p lib assets/fonts
           cp main.dart lib/main.dart
-          flutter create --org com.infinitycmsc --project-name infinity_estimation --platforms android /tmp/tpl
+          flutter create --org com.infinitycmsc --project-name infinity_estimation --platforms android,web /tmp/tpl
           cp -r /tmp/tpl/android .
           curl -sSL -o assets/fonts/Amiri-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
           ls -l assets/fonts/
