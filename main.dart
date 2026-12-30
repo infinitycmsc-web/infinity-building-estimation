@@ -4199,56 +4199,6 @@ class _DxfPageState extends State<DxfPage> {
   String _error = '';
   bool _busy = false;
 
-  // one button, one job: the DXF button never builds a PDF
-  Future<void> _exportDxf(DxfReport r) async {
-    setState(() => _busy = true);
-    try {
-      final plan = analysePlan(r);
-      final out = buildSheetsFromPlan(r, plan);
-      final dir = await getTemporaryDirectory();
-      final f = File(
-          '${dir.path}/INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}.dxf');
-      await f.writeAsString(out.finish(), flush: true);
-      await Share.shareXFiles([XFile(f.path)],
-          subject: 'INFINITY - الشيتات السبعة (DXF)',
-          text: 'سبعة شيتات DXF من الملف الذي حملته. تُفتح في أوتوكاد. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذر إنشاء DXF: $e'),
-          duration: const Duration(seconds: 10),
-        ));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _exportPdf(DxfReport r) async {
-    setState(() => _busy = true);
-    try {
-      final plan = analysePlan(r);
-      final out = buildSheetsFromPlan(r, plan);
-      final bytes = await buildSheetsPdf(out);
-      final dir = await getTemporaryDirectory();
-      final f = File(
-          '${dir.path}/INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}.pdf');
-      await f.writeAsBytes(bytes, flush: true);
-      await Share.shareXFiles([XFile(f.path)],
-          subject: 'INFINITY - الشيتات السبعة (PDF)',
-          text: 'سبعة شيتات PDF من الملف الذي حملته. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذر إنشاء PDF: $e'),
-          duration: const Duration(seconds: 10),
-        ));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   void _fail(String m) => setState(() {
         _error = m;
         _rep = null;
@@ -4344,24 +4294,12 @@ class _DxfPageState extends State<DxfPage> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _busy ? null : () => _exportDxf(r),
-                  icon: const Icon(Icons.file_download_outlined),
-                  label: Text(_busy ? 'جاري إنشاء الشيتات…' : 'الشيتات السبعة — DXF'),
+                  onPressed: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => SheetsPreviewPage(rep: r))),
+                  icon: const Icon(Icons.preview_outlined),
+                  label: const Text('معاينة الشيتات السبعة'),
                   style: FilledButton.styleFrom(
                     backgroundColor: kGold,
-                    foregroundColor: kNavy,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _exportPdf(r),
-                  icon: const Icon(Icons.picture_as_pdf_outlined),
-                  label: const Text('الشيتات السبعة — PDF'),
-                  style: OutlinedButton.styleFrom(
                     foregroundColor: kNavy,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
@@ -4472,6 +4410,266 @@ class _DxfPageState extends State<DxfPage> {
           ],
         ),
       );
+}
+
+// ---------------------------------------------------------------- sheet preview
+const List<String> kSheetTitles = [
+  'FOUNDATION AND COLUMN PLAN',
+  'FOOTING SCHEDULE AND DETAIL',
+  'COLUMN SCHEDULE AND COLUMN PLAN',
+  'SLAB PANELS AND THICKNESS',
+  'BEAM SCHEDULE',
+  'BAR BENDING SCHEDULE',
+  'GENERAL NOTES AND ASSUMPTIONS',
+];
+
+/// Draws one sheet from the entities the exporters record, so what he sees here
+/// and what lands in the DXF and the PDF come from the same numbers.
+class SheetPreviewPainter extends CustomPainter {
+  final DxfOut out;
+  final int sheet;
+  const SheetPreviewPainter(this.out, this.sheet);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const sheetW = 30.0, sheetH = 20.0;
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height),
+        Paint()..color = Colors.white);
+    final s = math.min(size.width / sheetW, size.height / sheetH);
+    final ox = (size.width - sheetW * s) / 2;
+    final oy = (size.height - sheetH * s) / 2;
+    double tx(double x) => ox + x * s;
+    double ty(double y) => oy + (sheetH - y) * s;
+    final stroke = Paint()
+      ..color = kNavy
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.5, s * 0.025);
+    for (final e in out.ents.where((e) => e['s'] == sheet)) {
+      final t = e['t'];
+      if (t == 'L') {
+        canvas.drawLine(tx(e['x1'] as double), ty(e['y1'] as double),
+            tx(e['x2'] as double), ty(e['y2'] as double), stroke);
+      } else if (t == 'P') {
+        final pts = (e['pts'] as List).cast<List>();
+        final path = Path();
+        path.moveTo(tx(pts[0][0] as double), ty(pts[0][1] as double));
+        for (var i = 1; i < pts.length; i++) {
+          path.lineTo(tx(pts[i][0] as double), ty(pts[i][1] as double));
+        }
+        if (e['c'] == true) path.close();
+        canvas.drawPath(path, stroke);
+      } else if (t == 'C') {
+        final cx = e['x'] as double, cy = e['y'] as double, r = e['r'] as double;
+        var prevX = cx + r, prevY = cy;
+        for (var k = 1; k <= 16; k++) {
+          final ang = k * math.pi / 8;
+          final nx = cx + r * math.cos(ang), ny = cy + r * math.sin(ang);
+          canvas.drawLine(tx(prevX), ty(prevY), tx(nx), ty(ny), stroke);
+          prevX = nx;
+          prevY = ny;
+        }
+      } else if (t == 'T') {
+        final fs = math.max(3.0, (e['h'] as double) * s * 1.35);
+        final tp = TextPainter(
+          text: TextSpan(
+              text: e['txt'] as String,
+              style: TextStyle(color: kNavy, fontSize: fs, height: 1.0)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(tx(e['x'] as double), ty(e['y'] as double) - tp.height));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(SheetPreviewPainter old) => old.sheet != sheet || old.out != out;
+}
+
+class SheetsPreviewPage extends StatefulWidget {
+  final DxfReport rep;
+  const SheetsPreviewPage({super.key, required this.rep});
+  @override
+  State<SheetsPreviewPage> createState() => _SheetsPreviewPageState();
+}
+
+class _SheetsPreviewPageState extends State<SheetsPreviewPage> {
+  final PageController _pc = PageController();
+  late DxfOut _out;
+  int _page = 0;
+  bool _busy = false;
+  String _source = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final plan = analysePlan(widget.rep);
+    _out = buildSheetsFromPlan(widget.rep, plan);
+    _source =
+        'من ملفك: ${n(widget.rep.columns.length)} عمودًا، ${n(widget.rep.shearWalls.length)} حائط قصي، '
+        '${n(widget.rep.beams.length)} كمرة، ${n(widget.rep.stairs.length)} سلم';
+  }
+
+  // one button, one job: the DXF button never builds a PDF
+  Future<void> _exportDxf() async {
+    setState(() => _busy = true);
+    try {
+      final dir = await getTemporaryDirectory();
+      final f = File(
+          '${dir.path}/INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}.dxf');
+      await f.writeAsString(_out.finish(), flush: true);
+      await Share.shareXFiles([XFile(f.path)],
+          subject: 'INFINITY - الشيتات السبعة (DXF)',
+          text: 'سبعة شيتات DXF من الملف الذي حملته. تُفتح في أوتوكاد. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذر حفظ DXF: $e'),
+          duration: const Duration(seconds: 10),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    setState(() => _busy = true);
+    try {
+      final bytes = await buildSheetsPdf(_out);
+      final dir = await getTemporaryDirectory();
+      final f = File(
+          '${dir.path}/INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}.pdf');
+      await f.writeAsBytes(bytes, flush: true);
+      await Share.shareXFiles([XFile(f.path)],
+          subject: 'INFINITY - الشيتات السبعة (PDF)',
+          text: 'سبعة شيتات PDF من الملف الذي حملته. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذر إنشاء PDF: $e'),
+          duration: const Duration(seconds: 10),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: AppBar(
+        backgroundColor: kNavy,
+        foregroundColor: Colors.white,
+        title: Text('معاينة الشيتات — ${_page + 1} من ${_out.sheets}',
+            style: _cairo(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
+      ),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            color: kGoldSoft,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(_source,
+                textAlign: TextAlign.center,
+                style: _cairo(fontSize: 11, color: kNavy, height: 1.5)),
+          ),
+          Expanded(
+            child: PageView.builder(
+              controller: _pc,
+              itemCount: _out.sheets,
+              onPageChanged: (i) => setState(() => _page = i),
+              itemBuilder: (_, i) => Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  children: [
+                    Text('شيت ${i + 1} — ${i < kSheetTitles.length ? kSheetTitles[i] : ''}',
+                        style: _cairo(
+                            fontSize: 13, fontWeight: FontWeight.w700, color: kNavy)),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: kNavy, width: 1),
+                        ),
+                        child: AspectRatio(
+                          aspectRatio: 30 / 20,
+                          child: CustomPaint(
+                              painter: SheetPreviewPainter(_out, i), size: Size.infinite),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        onPressed: _page == 0
+                            ? null
+                            : () => _pc.previousPage(
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeOut),
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                      Expanded(
+                        child: Text('اسحب أو استخدم الأسهم لتصفح الشيتات السبعة',
+                            textAlign: TextAlign.center,
+                            style: _cairo(fontSize: 10.5, color: kMuted)),
+                      ),
+                      IconButton(
+                        onPressed: _page >= _out.sheets - 1
+                            ? null
+                            : () => _pc.nextPage(
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeOut),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _busy ? null : _exportDxf,
+                          icon: const Icon(Icons.file_download_outlined, size: 18),
+                          label: Text(_busy ? 'جاري الحفظ…' : 'حفظ DXF',
+                              style: _cairo(fontSize: 12, fontWeight: FontWeight.w700)),
+                          style: FilledButton.styleFrom(
+                              backgroundColor: kGold, foregroundColor: kNavy),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _exportPdf,
+                          icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                          label: Text('حفظ PDF',
+                              style: _cairo(fontSize: 12, fontWeight: FontWeight.w700)),
+                          style: OutlinedButton.styleFrom(foregroundColor: kNavy),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- bar schedule (one engine)
