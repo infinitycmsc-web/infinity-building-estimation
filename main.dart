@@ -134,6 +134,42 @@ class AppModel extends ChangeNotifier {
   String costNotes = '';
   String resultNotes = '';
 
+  // the one model every tab reads: the DXF he loaded, and what it produces
+  DxfReport? dxf;
+  PlanAnalysis? dxfPlan;
+  DxfOut? sheetsOut;
+  String dxfName = '';
+
+  void setDxf(DxfReport rep, String name) {
+    dxf = rep;
+    dxfPlan = analysePlan(rep);
+    sheetsOut = buildSheetsFromPlan(rep, dxfPlan!);
+    dxfName = name;
+    // the area the calculator works on comes from the file, not from the two boxes
+    if (rep.spanX > 1 && rep.spanY > 1) {
+      length = double.parse(rep.spanX.toStringAsFixed(2));
+      width = double.parse(rep.spanY.toStringAsFixed(2));
+      calculate();
+    }
+    notifyListeners();
+  }
+
+  void clearDxf() {
+    dxf = null;
+    dxfPlan = null;
+    sheetsOut = null;
+    dxfName = '';
+    notifyListeners();
+  }
+
+  String get dxfSourceLine {
+    final r = dxf;
+    if (r == null) return 'لا يوجد ملف DXF — الأرقام من إدخال يدوي';
+    return 'المصدر: ملفك ${dxfName.isEmpty ? '' : '($dxfName) '}— '
+        '${n(r.columns.length)} عمودًا، ${n(r.shearWalls.length)} حائط قصي، '
+        '${n(r.beams.length)} كمرة، ${dec(r.spanX)} × ${dec(r.spanY)} م بين المحاور';
+  }
+
   Future<File> _file() async {
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/infinity_settings.json');
@@ -1982,6 +2018,8 @@ class _DesignPageState extends State<DesignPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
               children: [
+                const SourceBanner(),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     const Icon(Icons.architecture, size: 22, color: kGold),
@@ -2009,7 +2047,7 @@ class _DesignPageState extends State<DesignPage> {
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: kLine),
                     ),
-                    child: Text('أدخل بيانات المشروع في «الحساب» أولًا.',
+                    child: Text('حمّل ملف DXF أولًا: كل الأرقام في هذا التبويب تُقرأ من ملفك.',
                         style: _cairo(fontSize: 13, color: kInk)),
                   )
                 else ...[
@@ -2387,6 +2425,35 @@ class _SettingsPageState extends State<SettingsPage> {
 
 
 // ---------------------------------------------------------------- structural design
+/// Every tab carries this: which file the numbers come from, or that there is none.
+class SourceBanner extends StatelessWidget {
+  const SourceBanner({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final fromFile = app.dxf != null;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: fromFile ? kGoldSoft : const Color(0xFFFFF4E5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: fromFile ? kGold : const Color(0xFFF0D3A6)),
+      ),
+      child: Row(
+        children: [
+          Icon(fromFile ? Icons.description_outlined : Icons.info_outline,
+              size: 16, color: kNavy),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(app.dxfSourceLine,
+                style: _cairo(fontSize: 11, color: kNavy, height: 1.5)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class StructuralPage extends StatelessWidget {
   const StructuralPage({super.key});
 
@@ -2402,6 +2469,8 @@ class StructuralPage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
               children: [
+                const SourceBanner(),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     const Icon(Icons.grid_on, size: 22, color: kGold),
@@ -2420,8 +2489,12 @@ class StructuralPage extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                if (r == null)
+                const SizedBox(height: 10),
+                const SourceBanner(),
+                const SizedBox(height: 12),
+                if (app.dxf != null)
+                  _fromFile(context)
+                else if (r == null)
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -2468,6 +2541,123 @@ class StructuralPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _fromFile(BuildContext context) {
+    final rep = app.dxf!;
+    final plan = app.dxfPlan!;
+    final out = app.sheetsOut!;
+    final foot = <String, int>{};
+    for (final c in rep.columns) {
+      final dim = math.max(c.maxX - c.minX, c.maxY - c.minY);
+      var s = math.max(1.2, (2.0 * dim / 0.1).ceil() * 0.1);
+      s = (s / 0.1).ceil() * 0.1;
+      foot[s.toStringAsFixed(1)] = (foot[s.toStringAsFixed(1)] ?? 0) + 1;
+    }
+    final footRows = foot.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kLine),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('النموذج المقروء من ملفك',
+                  style: _cairo(fontSize: 15, fontWeight: FontWeight.w800, color: kNavy)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: _mini('أعمدة', '${n(rep.columns.length)}', 'من الملف')),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: _mini('حوائط قصية', '${n(rep.shearWalls.length)}',
+                        rep.shearWalls.isEmpty ? 'لا توجد في الملف' : '${dec(rep.wallThickness * 100)} سم')),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                    child: _mini('كمرات',
+                        '${n(rep.beams.length)}', '${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} م')),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: _mini('بلاطات',
+                        rep.slabs.isEmpty ? 'لا توجد في الملف' : '${n(rep.slabs.length)}',
+                        rep.slabs.isEmpty ? '${n(plan.bays.length)} بحر من الكمرات' : '${dec(rep.slabArea)} م²')),
+              ]),
+              const SizedBox(height: 12),
+              Text('قواعد من أعمدة الملف (المقاس = أكبر بعد للعمود × 2)',
+                  style: _cairo(fontSize: 12, fontWeight: FontWeight.w700, color: kNavy)),
+              const SizedBox(height: 6),
+              for (final e in footRows)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text('قاعدة ${e.key} × ${e.key} م — ${n(e.value)} قاعدة',
+                      style: _cairo(fontSize: 11, color: kInk)),
+                ),
+              const SizedBox(height: 8),
+              Text('المساحة بين المحاور ${dec(rep.spanX)} × ${dec(rep.spanY)} م — '
+                  'الأدوار ${n(app.floors)}، ارتفاع الدور ${dec(app.v['story'] ?? 3.0)} م',
+                  style: _cairo(fontSize: 10.5, color: kMuted, height: 1.6)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final i in [0, 2])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: kLine),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('شيت ${i + 1} — ${kSheetTitles[i]}',
+                      style: _cairo(
+                          fontSize: 13, fontWeight: FontWeight.w700, color: kNavy)),
+                  const SizedBox(height: 8),
+                  AspectRatio(
+                    aspectRatio: 30 / 20,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: kLine),
+                      ),
+                      child: CustomPaint(
+                          painter: SheetPreviewPainter(out, i), size: Size.infinite),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => SheetsPreviewPage(rep: rep))),
+            icon: const Icon(Icons.preview_outlined),
+            label: const Text('معاينة الشيتات السبعة'),
+            style: FilledButton.styleFrom(
+              backgroundColor: kGold,
+              foregroundColor: kNavy,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text('الأرقام أعلاه مقروءة من الملف الذي حملته؛ ما لم يكن في الملف مذكور صريحًا ولم يُخمَّن.',
+            style: _cairo(fontSize: 10.5, color: kMuted, height: 1.6)),
+      ],
     );
   }
 
@@ -4397,6 +4587,7 @@ class _DxfPageState extends State<DxfPage> {
         return;
       }
       final rep = analyseDxf(text);
+      app.setDxf(rep, name);
       setState(() {
         _rep = rep;
         _name = name;
