@@ -5416,7 +5416,32 @@ List<FootingType> footingTypes(List<Footing> feet) {
 bool hasArabic(String s) =>
     s.runes.any((r) => (r >= 0x0600 && r <= 0x06FF) || (r >= 0xFB50 && r <= 0xFEFF));
 
+/// Where everything sits on one sheet, in sheet units (1 unit = 14 mm of A3).
+/// The frame, the plan area and the title block all read from here, so a
+/// different sheet arrangement is a parameter rather than a rewrite.
+class SheetLayout {
+  final double width, height, margin, gap;
+  final double titleW, titleH;
+  final double planX0, planY0, planX1, planY1;
+  const SheetLayout({
+    this.width = 30.0,
+    this.height = 20.0,
+    this.margin = 0.6,
+    this.gap = 4.0,
+    this.titleW = 8.2,
+    this.titleH = 3.2,
+    this.planX0 = 2.2,
+    this.planY0 = 6.0,
+    this.planX1 = 27.8,
+    this.planY1 = 18.2,
+  });
+  static const a3 = SheetLayout();
+  Rect get planArea => Rect.fromLTRB(planX0, planY0, planX1, planY1);
+}
+
 class DxfOut {
+  final SheetLayout layout;
+  DxfOut({this.layout = SheetLayout.a3});
   final StringBuffer b = StringBuffer();
   final List<Map<String, dynamic>> ents = [];
   final List<Map<String, dynamic>> arabic = [];
@@ -5481,19 +5506,23 @@ class DxfOut {
 
   /// starts a new sheet frame; sheets are stacked upwards in model space
   void sheet(String num, String total, String title, String sub,
-      {double w = 30.0, double h = 20.0, double gap = 4.0, String scale = '1:50'}) {
+      {double? w, double? h, double? gap, String scale = '1:50'}) {
+    final sw = w ?? layout.width;
+    final sh = h ?? layout.height;
+    final sg = gap ?? layout.gap;
+    final m = layout.margin;
     ox = 0;
-    oy = sheets * (h + gap);
+    oy = sheets * (sh + sg);
     sheetOy.add(oy);
     sheets++;
-    rect('SHEET', 0, 0, w, h);
-    rect('SHEET', 0.6, 0.6, w - 0.6, h - 0.6);
-    final tw = 8.2, th = 3.2;
-    final x0 = w - 0.6 - tw, y0 = 0.6;
-    rect('TITLE', x0, y0, w - 0.6, y0 + th);
-    line('TITLE', x0, y0 + th - 1.0, w - 0.6, y0 + th - 1.0);
-    line('TITLE', x0, y0 + th - 2.0, w - 0.6, y0 + th - 2.0);
-    line('TITLE', x0, y0 + th - 2.7, w - 0.6, y0 + th - 2.7);
+    rect('SHEET', 0, 0, sw, sh);
+    rect('SHEET', m, m, sw - m, sh - m);
+    final tw = layout.titleW, th = layout.titleH;
+    final x0 = sw - m - tw, y0 = m;
+    rect('TITLE', x0, y0, sw - m, y0 + th);
+    line('TITLE', x0, y0 + th - 1.0, sw - m, y0 + th - 1.0);
+    line('TITLE', x0, y0 + th - 2.0, sw - m, y0 + th - 2.0);
+    line('TITLE', x0, y0 + th - 2.7, sw - m, y0 + th - 2.7);
     text('TITLE', x0 + 0.15, y0 + th - 0.75, 0.30, 'INFINITY  -  STRUCTURAL');
     text('TITLE', x0 + 0.15, y0 + th - 1.75, 0.26, title);
     text('TITLE', x0 + 0.15, y0 + th - 2.45, 0.18, sub);
@@ -6596,8 +6625,9 @@ class _LateralPageState extends State<LateralPage> {
 /// his axes, his columns, his beams, his slab panels, his stairs. Nothing here comes
 /// from a template grid. Sizes that the file does not carry are labelled on the sheet.
 DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
-    {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B400'}) {
-  final w = DxfOut();
+    {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B400',
+    SheetLayout layout = SheetLayout.a3}) {
+  final w = DxfOut(layout: layout);
   const total = 7;
   const prelim = 'PRELIMINARY RESULTS FOR REVIEW - FINAL DESIGN IS THE STRUCTURAL ENGINEER RESPONSIBILITY';
   if (rep.columns.isEmpty) return w;
@@ -6667,7 +6697,8 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
     rotated = ph0 > pw0 * 1.15;
     final fw = rotated ? ph0 : pw0;
     final fh = rotated ? pw0 : ph0;
-    const ax0 = 2.2, ax1 = 27.8, ay0 = 6.0, ay1 = 18.2;
+    final ax0 = w.layout.planX0, ax1 = w.layout.planX1;
+    final ay0 = w.layout.planY0, ay1 = w.layout.planY1;
     final fit = math.min((ax1 - ax0) / fw, (ay1 - ay0) / fh);
     const standards = [50, 75, 100, 125, 150, 200, 250, 300];
     var sc = fit;
