@@ -3610,14 +3610,17 @@ class DxfSlabInfo {
   final double area;
   final bool closed;
   final double thickness; // metres, read from the layer name (0 when unknown)
-  const DxfSlabInfo(this.layer, this.area, this.closed, this.thickness);
+  final List<List<double>> pts;
+  const DxfSlabInfo(this.layer, this.area, this.closed, this.thickness, [this.pts = const []]);
 }
 
 class DxfBeamInfo {
   final String layer;
   final double width; // metres, from the layer name
   final double length;
-  const DxfBeamInfo(this.layer, this.width, this.length);
+  final double x1, y1, x2, y2;
+  const DxfBeamInfo(this.layer, this.width, this.length,
+      [this.x1 = 0, this.y1 = 0, this.x2 = 0, this.y2 = 0]);
 }
 
 class DxfReport {
@@ -3865,13 +3868,19 @@ DxfReport analyseDxf(String raw) {
     }
     if (_slabThickness(p.layer) > 0 && p.type == 'LWPOLYLINE') {
       if (!inBlock(p)) continue;
-      slabs.add(DxfSlabInfo(p.layer, p.area, p.closed, _slabThickness(p.layer)));
+      final pts = <List<double>>[];
+      for (var i = 0; i < p.xs.length; i++) pts.add([p.xs[i], p.ys[i]]);
+      slabs.add(DxfSlabInfo(p.layer, p.area, p.closed, _slabThickness(p.layer), pts));
       continue;
     }
     if (_beamWidth(p.layer) > 0) {
       if (!inBlock(p)) continue;
       final len = p.type == 'LINE' ? math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2)) : math.max(p.w, p.h);
-      beams.add(DxfBeamInfo(p.layer, _beamWidth(p.layer), len));
+      if (p.type == 'LINE' && p.xs.length > 1) {
+        beams.add(DxfBeamInfo(p.layer, _beamWidth(p.layer), len, p.xs[0], p.ys[0], p.xs[1], p.ys[1]));
+      } else {
+        beams.add(DxfBeamInfo(p.layer, _beamWidth(p.layer), len, p.minX, p.minY, p.maxX, p.maxY));
+      }
     }
   }
 
@@ -4683,4 +4692,319 @@ String buildStructuralDxf(AppModel m, Estimate r) {
       '        0voids openings  0wall walls  REBAR bars  MARK bar marks  DIM dimensions  TEXT notes  TITLE title block');
 
   return w.finish();
+}
+
+// ======================= structural analysis (port of analysis.py) =======================
+const Map<String, double> kUseLive = {'residential': 2.00, 'administrative': 2.50, 'commercial': 3.00};
+const Map<String, double> kGrades = {'C20': 20.0, 'C25': 25.0, 'C30': 30.0, 'C35': 35.0};
+const Map<String, double> kSteelGrades = {'B400': 400.0, 'B500': 500.0};
+
+class SlabDesign {
+  final bool inadequate;
+  final double? as;      // mm2/m, null when the section is inadequate
+  final double? asCalc;
+  final double? asMin;
+  final double k;
+  final double? z;
+  final double d;
+  final double? dRequired;
+  final String governedBy;
+  const SlabDesign({required this.inadequate, this.as, this.asCalc, this.asMin,
+      required this.k, this.z, required this.d, this.dRequired, required this.governedBy});
+}
+
+/// ECP 203 singly reinforced section. Above K_lim the section is inadequate and no
+/// steel is returned: the caller must raise the depth or add compression steel.
+SlabDesign designSteel(double mKNm, double b, double d,
+    {double fcu = 25.0, double fy = 400.0, double minPct = 0.0013, double kLim = 0.156}) {
+  final m = mKNm.abs() * 1e6;
+  final k = m / (fcu * b * d * d);
+  if (k > kLim) {
+    final dReq = math.sqrt(m / (kLim * fcu * b));
+    return SlabDesign(inadequate: true, k: k, d: d, dRequired: dReq,
+        governedBy: 'section inadequate - increase depth or add compression steel');
+  }
+  var z = d * (0.5 + math.sqrt(math.max(0.25 - k / 0.9, 0.0)));
+  z = math.min(z, 0.95 * d);
+  final asReq = m / (0.87 * fy * z);
+  final asMin = minPct * b * d;
+  return SlabDesign(inadequate: false, as: math.max(asReq, asMin), asCalc: asReq, asMin: asMin,
+      k: k, z: z, d: d, governedBy: asReq < asMin ? 'min' : 'moment');
+}
+
+class Combo {
+  final String name;
+  final double value;
+  const Combo(this.name, this.value);
+}
+
+List<Combo> loadCombos(double D, double L, double W) => [
+      Combo('1.4D + 1.6L', 1.4 * D + 1.6 * L),
+      Combo('1.2D + 1.6L', 1.2 * D + 1.6 * L),
+      Combo('1.2D + 1.0L', 1.2 * D + 1.0 * L),
+      Combo('1.2D + 1.0L + 1.6W', 1.2 * D + 1.0 * L + 1.6 * W),
+      Combo('1.2D + 1.0L - 1.6W', 1.2 * D + 1.0 * L - 1.6 * W),
+      Combo('0.9D + 1.6W', 0.9 * D + 1.6 * W),
+      Combo('0.9D - 1.6W', 0.9 * D - 1.6 * W),
+    ];
+
+Combo governingCombo(double D, double L, double W) {
+  final cs = loadCombos(D, L, W);
+  return cs.reduce((a, b) => a.value.abs() >= b.value.abs() ? a : b);
+}
+
+class LoadSet {
+  final double dead, live, wind, governing, governingValue;
+  final String governingName;
+  final List<Combo> combos;
+  const LoadSet(this.dead, this.live, this.wind, this.governingName, this.governingValue, this.combos);
+}
+
+LoadSet computeLoads(double slabT, {String use = 'residential', double? live, double wind = 0.0,
+    double finishes = 1.5, double partitions = 1.0, double ceiling = 0.3, double unitConc = 25.0}) {
+  final l = live ?? kUseLive[use] ?? 2.0;
+  final d = slabT * unitConc + finishes + partitions + ceiling;
+  final g = governingCombo(d, l, wind);
+  return LoadSet(d, l, wind, g.name, g.value, loadCombos(d, l, wind));
+}
+
+class Bay {
+  final double x0, x1, y0, y1, lx, ly, area;
+  const Bay(this.x0, this.x1, this.y0, this.y1, this.lx, this.ly, this.area);
+}
+
+/// Slab bays: rasterise the beam lines, flood-fill the free space, each region is a bay.
+/// The perimeter comes from the caller; when it is the column outline the result says so.
+List<Bay> baysFromBeams(List<DxfBeamInfo> beams,
+    {List<List<double>>? perimeter, double res = 0.10, double wallHalf = 0.12, double minArea = 2.0}) {
+  if (beams.isEmpty) return const [];
+  var x0 = beams.map((b) => math.min(b.x1, b.x2)).reduce(math.min) - 1.0;
+  var x1 = beams.map((b) => math.max(b.x1, b.x2)).reduce(math.max) + 1.0;
+  var y0 = beams.map((b) => math.min(b.y1, b.y2)).reduce(math.min) - 1.0;
+  var y1 = beams.map((b) => math.max(b.y1, b.y2)).reduce(math.max) + 1.0;
+  final nx = ((x1 - x0) / res).round() + 1;
+  final ny = ((y1 - y0) / res).round() + 1;
+  final wall = List.generate(nx, (_) => List<bool>.filled(ny, false));
+  final r = (wallHalf / res).round();
+  void mark(double px, double py) {
+    final i = ((px - x0) / res).floor();
+    final j = ((py - y0) / res).floor();
+    for (var di = -r; di <= r; di++) {
+      for (var dj = -r; dj <= r; dj++) {
+        final ii = i + di, jj = j + dj;
+        if (ii >= 0 && ii < nx && jj >= 0 && jj < ny) wall[ii][jj] = true;
+      }
+    }
+  }
+
+  for (final b in beams) {
+    final n = math.max(2, (b.length / res).round());
+    for (var k = 0; k <= n; k++) {
+      final t = k / n;
+      mark(b.x1 + t * (b.x2 - b.x1), b.y1 + t * (b.y2 - b.y1));
+    }
+  }
+  if (perimeter != null && perimeter.length > 1) {
+    final pts = [...perimeter];
+    if (pts.first[0] != pts.last[0] || pts.first[1] != pts.last[1]) pts.add(pts.first);
+    for (var k = 0; k + 1 < pts.length; k++) {
+      final ax = pts[k][0], ay = pts[k][1], bx = pts[k + 1][0], by = pts[k + 1][1];
+      final n = math.max(2, (math.max((bx - ax).abs(), (by - ay).abs()) / res).round());
+      for (var t = 0; t <= n; t++) {
+        final f = t / n;
+        mark(ax + f * (bx - ax), ay + f * (by - ay));
+      }
+    }
+  }
+  final seen = List.generate(nx, (_) => List<bool>.filled(ny, false));
+  final bays = <Bay>[];
+  for (var i = 0; i < nx; i++) {
+    for (var j = 0; j < ny; j++) {
+      if (wall[i][j] || seen[i][j]) continue;
+      final stack = <List<int>>[
+        [i, j]
+      ];
+      seen[i][j] = true;
+      final cells = <List<int>>[];
+      while (stack.isNotEmpty) {
+        final c = stack.removeLast();
+        cells.add(c);
+        for (final d2 in const [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          final ii = c[0] + d2[0], jj = c[1] + d2[1];
+          if (ii >= 0 && ii < nx && jj >= 0 && jj < ny && !wall[ii][jj] && !seen[ii][jj]) {
+            seen[ii][jj] = true;
+            stack.add([ii, jj]);
+          }
+        }
+      }
+      final area = cells.length * res * res;
+      if (area < minArea) continue;
+      final ax0 = cells.map((c) => c[0]).reduce(math.min) * res + x0;
+      final ax1 = (cells.map((c) => c[0]).reduce(math.max) + 1) * res + x0;
+      final ay0 = cells.map((c) => c[1]).reduce(math.min) * res + y0;
+      final ay1 = (cells.map((c) => c[1]).reduce(math.max) + 1) * res + y0;
+      if (ax0 <= x0 + 0.25 || ax1 >= x1 - 0.25 || ay0 <= y0 + 0.25 || ay1 >= y1 - 0.25) continue;
+      bays.add(Bay(ax0, ax1, ay0, ay1, ax1 - ax0, ay1 - ay0, area));
+    }
+  }
+  bays.sort((a, b) => b.area.compareTo(a.area));
+  return bays;
+}
+
+/// Half the span of the bays on each side of the beam. A beam with no bay on either
+/// side gets 0 and its index is returned in the second list - never a default width.
+Map<int, double> tributaryWidths(List<DxfBeamInfo> beams, List<Bay> bays,
+    {double tol = 0.35, List<int>? missing}) {
+  final out = <int, double>{};
+  for (var i = 0; i < beams.length; i++) {
+    final b = beams[i];
+    final vertical = (b.x1 - b.x2).abs() < (b.y1 - b.y2).abs();
+    final lo = vertical ? math.min(b.y1, b.y2) : math.min(b.x1, b.x2);
+    final hi = vertical ? math.max(b.y1, b.y2) : math.max(b.x1, b.x2);
+    var total = 0.0;
+    for (final bay in bays) {
+      if (vertical) {
+        final overlap = math.min(hi, bay.y1) - math.max(lo, bay.y0);
+        if (overlap <= 0.1) continue;
+        if ((bay.x1 - b.x1).abs() < tol || (bay.x0 - b.x1).abs() < tol) total += 0.5 * (bay.x1 - bay.x0);
+      } else {
+        final overlap = math.min(hi, bay.x1) - math.max(lo, bay.x0);
+        if (overlap <= 0.1) continue;
+        if ((bay.y1 - b.y1).abs() < tol || (bay.y0 - b.y1).abs() < tol) total += 0.5 * (bay.y1 - bay.y0);
+      }
+    }
+    if (total <= 0) {
+      missing?.add(i + 1);
+      out[i] = 0;
+    } else {
+      out[i] = total;
+    }
+  }
+  return out;
+}
+
+class BeamDesign {
+  final int index;
+  final double span, h, momentPos, momentNeg, shear, tributary;
+  final String condition, depthRule;
+  final SlabDesign bottom, top;
+  final bool depthRaised;
+  const BeamDesign(this.index, this.span, this.h, this.momentPos, this.momentNeg, this.shear,
+      this.tributary, this.condition, this.depthRule, this.bottom, this.top, this.depthRaised);
+}
+
+const Map<String, List<double>> kBeamCoef = {
+  // [midspan, left support, right support] as fractions of wL2
+  'interior': [1 / 16, 1 / 12, 1 / 12],
+  'end_span': [1 / 14, 1 / 10, 0.0],
+  'simply': [1 / 8, 0.0, 0.0],
+  'cantilever': [0.0, 1 / 2, 0.0],
+};
+
+class PlanAnalysis {
+  final LoadSet loads;
+  final List<Bay> bays;
+  final double bayArea;
+  final List<int> tributaryMissing;
+  final List<BeamDesign> beams;
+  final List<Map<String, dynamic>> slabWarnings;
+  final List<Map<String, dynamic>> beamWarnings;
+  final List<Map<String, dynamic>> depthRaises;
+  final String perimeterSource;
+  final String assumptions;
+  final int floors;
+  final double storeyHeight;
+  const PlanAnalysis(this.loads, this.bays, this.bayArea, this.tributaryMissing, this.beams,
+      this.slabWarnings, this.beamWarnings, this.depthRaises, this.perimeterSource,
+      this.assumptions, this.floors, this.storeyHeight);
+}
+
+/// Whole chain on a parsed DXF: bays -> tributary -> slab and beam design.
+PlanAnalysis analysePlan(DxfReport rep,
+    {double slabT = 0.14,
+    String use = 'residential',
+    double? live,
+    double wind = 0.0,
+    String concrete = 'C25',
+    String steel = 'B400',
+    List<List<double>>? perimeter,
+    double coverSlab = 25,
+    double coverBeam = 40,
+    int floors = 4,
+    double storeyHeight = 3.0}) {
+  final fcu = kGrades[concrete] ?? 25.0;
+  final fy = kSteelGrades[steel] ?? 400.0;
+  List<List<double>>? perim = perimeter;
+  String source;
+  if (perim == null) {
+    if (rep.columns.isEmpty) {
+      source = 'no columns in the file - no boundary';
+    } else {
+      final minX = rep.columns.map((c) => c.minX).reduce(math.min) - 0.3;
+      final maxX = rep.columns.map((c) => c.maxX).reduce(math.max) + 0.3;
+      final minY = rep.columns.map((c) => c.minY).reduce(math.min) - 0.3;
+      final maxY = rep.columns.map((c) => c.maxY).reduce(math.max) + 0.3;
+      perim = [
+        [minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]
+      ];
+      source = 'closed from the column outline by the app - check it, redraw it if it is wrong';
+    }
+  } else {
+    source = 'boundary supplied by you';
+  }
+  final loads = computeLoads(slabT, use: use, live: live, wind: wind);
+  final bays = baysFromBeams(rep.beams, perimeter: perim);
+  final missing = <int>[];
+  final trib = tributaryWidths(rep.beams, bays, missing: missing);
+
+  final dSlab = slabT * 1000 - coverSlab - 6;
+  final slabWarnings = <Map<String, dynamic>>[];
+  for (var i = 0; i < bays.length; i++) {
+    final bay = bays[i];
+    final a = math.min(bay.lx, bay.ly), b = math.max(bay.lx, bay.ly);
+    final wx = loads.governing * math.pow(b, 4) / (math.pow(a, 4) + math.pow(b, 4));
+    final wy = loads.governing - wx;
+    final mx = wx * a * a / 8.0 * 0.8; // interior 0.75-1.0 band: use 0.8 midspan
+    final my = wy * b * b / 8.0 * 0.8;
+    final sx = designSteel(mx, 1000, dSlab, fcu: fcu, fy: fy);
+    final sy = designSteel(my, 1000, dSlab, fcu: fcu, fy: fy);
+    if (sx.inadequate || sy.inadequate) {
+      slabWarnings.add({'bay': i + 1, 'lx': bay.lx, 'ly': bay.ly,
+        'd_required': math.max(sx.dRequired ?? 0, sy.dRequired ?? 0)});
+    }
+  }
+
+  final beams = <BeamDesign>[];
+  final beamWarnings = <Map<String, dynamic>>[];
+  final raises = <Map<String, dynamic>>[];
+  for (var i = 0; i < rep.beams.length; i++) {
+    final b = rep.beams[i];
+    if (b.length <= 0.3) continue;
+    final span = b.length;
+    final rule = 'L/10 to L/12';
+    var h = (span / 12.0 / 0.05).ceil() * 0.05;
+    h = h.clamp(0.40, 1.20);
+    final hStart = h;
+    final wLine = (loads.governing + b.width * h * 25.0) * (trib[i] ?? 0);
+    final coef = kBeamCoef['end_span']!;
+    var bottom = designSteel(coef[0] * wLine * span * span, b.width * 1000, h * 1000 - coverBeam - 18, fcu: fcu, fy: fy);
+    var top = designSteel(coef[1] * wLine * span * span, b.width * 1000, h * 1000 - coverBeam - 18, fcu: fcu, fy: fy);
+    while ((bottom.inadequate || top.inadequate) && h < 1.20) {
+      h = h + 0.05;
+      final d = h * 1000 - coverBeam - 18;
+      final wl = (loads.governing + b.width * h * 25.0) * (trib[i] ?? 0);
+      bottom = designSteel(coef[0] * wl * span * span, b.width * 1000, d, fcu: fcu, fy: fy);
+      top = designSteel(coef[1] * wl * span * span, b.width * 1000, d, fcu: fcu, fy: fy);
+    }
+    if (h > hStart) raises.add({'beam': i + 1, 'span': span, 'from': hStart, 'to': h});
+    if (bottom.inadequate || top.inadequate) beamWarnings.add({'beam': i + 1, 'h': h});
+    beams.add(BeamDesign(i + 1, span, h, coef[0] * wLine * span * span, coef[1] * wLine * span * span,
+        wLine * span / 2, trib[i] ?? 0, 'end_span', rule, bottom, top, h > hStart));
+  }
+  return PlanAnalysis(loads, bays, bays.fold<double>(0, (a, b) => a + b.area), missing, beams,
+      slabWarnings, beamWarnings, raises, source,
+      'concrete $concrete (fcu ${fcu.toStringAsFixed(0)} MPa), steel $steel (fy ${fy.toStringAsFixed(0)} MPa), '
+          'slab ${(slabT * 100).round()} cm, use $use, live ${loads.live.toStringAsFixed(2)} kN/m2, '
+          'beam depth from span $rule, beam end condition: end span (continuity not read from the file)',
+      floors, storeyHeight);
 }
