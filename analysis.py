@@ -181,30 +181,44 @@ def bar_spacing(As_req, bar_dia, width_mm=1000):
     s = min(300.0, math.floor(s/25.0)*25.0)
     return max(75.0, s)
 
-def analyse_panels(panels, slab_t, params=None, cover=25.0):
+def analyse_panels(panels, slab_t=None, params=None, cover=25.0):
+    """Slab design per region. Each panel may carry its own thickness `t` (from its
+    layer); slab_t is used only when a panel has none. A panel with no thickness is
+    reported as unknown, never given the default silently."""
     p = {**DEFAULTS, **(params or {})}
-    D = total_dead(slab_t, p)
     L = p['live']; W = p['wind']
-    g = governing(D, L, W)
-    w = g['value']
-    d = slab_t*1000 - cover - 6
-    out, inadequate = [], []
+    out, inadequate, unknown = [], [], []
     for i, pn in enumerate(panels):
         lx = pn['x1'] - pn['x0']; ly = pn['y1'] - pn['y0']
         if lx <= 0.3 or ly <= 0.3: continue
+        t = pn.get('t') or slab_t
+        if t is None:
+            unknown.append(i + 1)
+            continue
+        D = total_dead(t, p)
+        g = governing(D, L, W)
+        w = g['value']
+        d = t*1000 - cover - 6
         pos = panel_position(panels, i)
         m = panel_moments(lx, ly, w, pos)
         m['asx'] = design_steel(m['mx_pos'], 1000, d)
         m['asy'] = design_steel(m['my_pos'], 1000, d)
         m['panel'] = i + 1
         m['layer'] = pn.get('layer', '')
+        m['t'] = t
         m['area'] = round(pn['area'], 2)
+        m['D'] = D
+        m['w'] = w
+        m['governing'] = g['name']
         if m['asx']['inadequate'] or m['asy']['inadequate']:
-            inadequate.append(dict(panel=i+1, d=round(d,1),
+            inadequate.append(dict(panel=i+1, t=t, d=round(d,1),
                                    d_required=max(m['asx']['d_required'] or 0, m['asy']['d_required'] or 0)))
         out.append(m)
-    return dict(D=D, L=L, W=W, governing=g, w=w, panels=out, inadequate=inadequate,
-                method=f'slab {slab_t*100:.0f} cm, d={d:.0f} mm, cover {cover:.0f} mm')
+    D0 = total_dead(slab_t, p) if slab_t else None
+    return dict(panels=out, inadequate=inadequate, unknown_thickness=unknown,
+                D=D0, L=L, W=W,
+                method='per-region thickness from the layer name; ' +
+                       (f'default {slab_t*100:.0f} cm where a region has none' if slab_t else 'no default thickness'))
 
 def analyse_beams(beams, slab_t, tributary_of=None, beam_h=None, params=None,
                   conditions=None, cover=40.0, concrete='C25', steel='B400'):
@@ -499,3 +513,37 @@ def analyse_plan(model, slab_t=0.14, use='residential', live=None, wind=0.0,
                 assumptions=dict(use=use, live=params['live'], wind=wind, concrete=concrete,
                                  steel=steel, slab_t=slab_t, slab_method=slab['method'],
                                  beam_method=beam['method'], perimeter=perimeter_source))
+
+# ---------------- thickness per bay, from the layer each region came from ----------------
+def _point_in_poly(px, py, pts):
+    if len(pts) < 3: return False
+    c = False
+    for k in range(len(pts)):
+        x1, y1 = pts[k]; x2, y2 = pts[(k+1) % len(pts)]
+        if ((y1 > py) != (y2 > py)) and (px < (x2-x1)*(py-y1)/((y2-y1) or 1e-12) + x1):
+            c = not c
+    return c
+
+def bay_thickness(bay, slab_polys, samples=5):
+    """The layer thickness that covers most of the bay. His rule: every region between
+    the beams is a slab and carries the thickness of the layer it came from.
+    coverage is the fraction of the bay that any slab layer covers, so a bay the
+    drawing barely covers is reported as uncertain instead of being given a number."""
+    votes = {}
+    covered = 0
+    total = samples*samples
+    for i in range(samples):
+        for j in range(samples):
+            px = bay['x0'] + (i + 0.5)/samples*(bay['x1']-bay['x0'])
+            py = bay['y0'] + (j + 0.5)/samples*(bay['y1']-bay['y0'])
+            hit = None
+            for p in slab_polys:
+                pts = p.get('pts') or []
+                if p.get('t') and _point_in_poly(px, py, pts):
+                    if hit is None or p['t'] > hit:
+                        hit = p['t']
+            if hit:
+                covered += 1
+                votes[hit] = votes.get(hit, 0) + 1
+    t = max(votes, key=votes.get) if votes else None
+    return dict(t=t, layer=None, coverage=round(covered/total, 2), votes=votes)
