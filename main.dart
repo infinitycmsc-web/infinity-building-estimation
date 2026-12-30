@@ -4022,6 +4022,23 @@ DxfReport analyseDxf(String raw) {
       yBubbles.add(DxfText(bx, by, t.txt, cr));
     }
   }
+  // a label only counts when it sits inside the span of the plan; anything further
+  // out is a stray pair in the drawing, not an axis
+  xBubbles.removeWhere((t) => t.x < cbMinX - 1.5 || t.x > cbMaxX + 1.5);
+  yBubbles.removeWhere((t) => t.y < cbMinY - 1.5 || t.y > cbMaxY + 1.5);
+
+  final onlyLetters = xBubbles.where((t) => letterNames.hasMatch(t.txt)).toList();
+  final onlyNumbers = yBubbles.where((t) => numberNames.hasMatch(t.txt)).toList();
+  if (onlyLetters.length >= 3) {
+    xBubbles
+      ..clear()
+      ..addAll(onlyLetters);
+  }
+  if (onlyNumbers.length >= 3) {
+    yBubbles
+      ..clear()
+      ..addAll(onlyNumbers);
+  }
   xBubbles.sort((a, b) => a.x.compareTo(b.x));
   yBubbles.sort((a, b) => a.y.compareTo(b.y));
 
@@ -6273,16 +6290,17 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
       for (var i = 1; i < distinct.length; i++) {
         gap = math.min(gap, distinct[i] - distinct[i - 1]);
       }
-      // the bubble keeps the size it has in the drawing, unless the labels are so
-      // close that they would overlap; then it shrinks rather than stacking
-      final maxR = gap == double.infinity ? bubble : math.max(0.12, gap * sc * 0.45);
+      // the name is sized from the sheet, not from the drawing, so it reads on A3:
+      // 0.30 sheet units is about 3 mm of cap height. A crowded bubble shrinks; the
+      // text never does.
+      const th = 0.30;
+      final room = gap == double.infinity ? 0.42 : gap * sc * 0.45;
+      final rr = math.max(th * 1.05, math.min(0.42, room));
       for (final t in list) {
-        final own = t.r > 0 ? t.r * sc : maxR;
-        final rr = math.min(own, maxR);
         final bx = px(t.x, t.y);
         final by = py(t.x, t.y);
         w.circle('AXIS', bx, by, rr);
-        w.ctext('AXIS', bx, by, math.max(0.17, math.min(0.30, rr * 1.6)), t.txt);
+        w.ctext('AXIS', bx, by, th, t.txt);
       }
     }
 
@@ -6374,7 +6392,7 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
       'read from ${rep.columns.length} columns in the file', scale: s1);
   planGeom();
   w.text('TEXT', 1.4, 3.05, 0.22,
-      'COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   AXIS LABELS READ: ${rep.xAxisBubbles.length} x ${rep.yAxisBubbles.length}');
+      'COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   AXES FROM THE FILE: ${rep.xAxisBubbles.map((t) => (t.x * 4).round()).toSet().length} x ${rep.yAxisBubbles.map((t) => (t.y * 4).round()).toSet().length}');
   w.text('TEXT', 1.4, 2.72, 0.20,
       rep.slabs.isEmpty
           ? 'SLAB PANELS: NONE IN THE FILE - ${plan.bays.length} BAYS FROM THE BEAMS, ${dec(plan.bayArea)} m2'
