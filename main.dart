@@ -3968,6 +3968,18 @@ class DxfReport {
   final bool unitsInferred;
   final int unitsCode;
   final List<String> unread;
+  /// A drawing names its axes in bubbles: a single capital letter or a number.
+  /// A lone lowercase letter is a stray text, not an axis name.
+  static bool isAxisName(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return false;
+    if (RegExp(r'^\d{1,3}$').hasMatch(s)) return true;
+    return s.length == 1 && s == s.toUpperCase() && RegExp(r'^[A-Z]$').hasMatch(s);
+  }
+
+  /// How many axes the file actually names, counted from the names it writes.
+  int get axisCountX => xAxisBubbles.where((t) => isAxisName(t.txt)).map((t) => t.txt.trim()).toSet().length;
+  int get axisCountY => yAxisBubbles.where((t) => isAxisName(t.txt)).map((t) => t.txt.trim()).toSet().length;
   const DxfReport({
     required this.entityCount,
     required this.layers,
@@ -6715,8 +6727,10 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
     // name; crowded labels get a smaller bubble instead of stacking on each other
     void drawAxisBubbles(List<DxfText> list, {required bool vertical}) {
       if (list.isEmpty) return;
+      final named = list.where((t) => DxfReport.isAxisName(t.txt)).toList();
+      if (named.isEmpty) return;
       final distinct = <double>[];
-      for (final t in list) {
+      for (final t in named) {
         final pos = vertical ? t.x : t.y;
         if (distinct.any((v) => (v - pos).abs() < 0.25)) continue;
         distinct.add(pos);
@@ -6836,8 +6850,11 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   w.sheet('1', '$total', 'FOUNDATION AND COLUMN PLAN',
       'read from ${rep.columns.length} columns in the file', scale: s1);
   planGeom();
+  final axisLine = rep.axisCountX == 0 && rep.axisCountY == 0
+      ? 'AXES: NONE NAMED IN THE FILE - GRID FROM THE COLUMNS'
+      : 'AXES FROM THE FILE: ${rep.axisCountX} x ${rep.axisCountY}';
   w.text('TEXT', 1.4, 3.05, 0.22,
-      'COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   AXES FROM THE FILE: ${rep.xAxisBubbles.map((t) => (t.x * 4).round()).toSet().length} x ${rep.yAxisBubbles.map((t) => (t.y * 4).round()).toSet().length}');
+      'COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   $axisLine');
   w.text('TEXT', 1.4, 2.72, 0.20,
       rep.slabs.isEmpty
           ? 'SLAB PANELS: NONE IN THE FILE - ${plan.bays.length} BAYS FROM THE BEAMS, ${dec(plan.bayArea)} m2'
