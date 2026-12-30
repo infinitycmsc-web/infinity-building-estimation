@@ -4727,7 +4727,10 @@ class _DxfPageState extends State<DxfPage> {
       final lower = name.toLowerCase();
       // a DWG renamed to .dxf still carries the AutoCAD version stamp at byte 0
       if (head.startsWith('AC10') || lower.endsWith('.dwg')) {
-        _fail('هذا ملف DWG وليس DXF. افتحه في أوتوكاد ثم Save As واختر DXF، وبعدها اختر الملف الجديد.');
+        _fail('هذا ملف DWG وليس DXF، والتطبيق يقرأ DXF فقط.\n'
+            'صدّره من أوتوكاد: File ▸ Save As ▸ AutoCAD DXF (*.dxf)\n'
+            'وفي النسخة العربية: ملف ▸ حفظ باسم ▸ AutoCAD DXF (*.dxf)\n'
+            'ثم اختر ملف الـ DXF الجديد من هنا.');
         return;
       }
       if (head.startsWith('AutoCAD Binary')) {
@@ -4789,6 +4792,11 @@ class _DxfPageState extends State<DxfPage> {
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            Text(
+                'التطبيق يقرأ DXF فقط. ملف DWG يُصدَّر من أوتوكاد أولًا: '
+                'File ▸ Save As ▸ AutoCAD DXF (*.dxf) — أو ملف ▸ حفظ باسم ▸ AutoCAD DXF.',
+                style: _cairo(fontSize: 11, color: kMuted, height: 1.5)),
             if (_error.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(_error, style: _cairo(fontSize: 12, color: const Color(0xFFC0392B))),
