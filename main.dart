@@ -4199,45 +4199,53 @@ class _DxfPageState extends State<DxfPage> {
   String _error = '';
   bool _busy = false;
 
-  Future<void> _exportSheets(DxfReport r, BuildContext context) async {
+  // one button, one job: the DXF button never builds a PDF
+  Future<void> _exportDxf(DxfReport r) async {
     setState(() => _busy = true);
-    String? pdfProblem;
     try {
       final plan = analysePlan(r);
       final out = buildSheetsFromPlan(r, plan);
       final dir = await getTemporaryDirectory();
-      final base = 'INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}';
-      // the DXF is written first: if the PDF cannot be built he still gets the sheets
-      final f1 = File('${dir.path}/$base.dxf');
-      await f1.writeAsString(out.finish(), flush: true);
-      try {
-        final pdfBytes = await buildSheetsPdf(out);
-        final f2 = File('${dir.path}/$base.pdf');
-        await f2.writeAsBytes(pdfBytes, flush: true);
-        await Share.shareXFiles([XFile(f1.path), XFile(f2.path)],
-            subject: 'INFINITY - الشيتات السبعة',
-            text: 'سبعة شيتات من الملف الذي حملته: DXF و PDF. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
-      } catch (e) {
-        pdfProblem = e.toString();
-        await Share.shareXFiles([XFile(f1.path)],
-            subject: 'INFINITY - الشيتات السبعة (DXF)',
-            text: 'الشيتات بصيغة DXF من الملف الذي حملته. تعذّر إنشاء نسخة PDF على هذا الجهاز، وملف DXF يعمل على أي برنامج أوتوكاد.');
-      }
+      final f = File(
+          '${dir.path}/INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}.dxf');
+      await f.writeAsString(out.finish(), flush: true);
+      await Share.shareXFiles([XFile(f.path)],
+          subject: 'INFINITY - الشيتات السبعة (DXF)',
+          text: 'سبعة شيتات DXF من الملف الذي حملته. تُفتح في أوتوكاد. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذر إنشاء الشيتات: $e'),
+          content: Text('تعذر إنشاء DXF: $e'),
           duration: const Duration(seconds: 10),
         ));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    if (pdfProblem != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('تم حفظ DXF. تعذّر PDF: $pdfProblem'),
-        duration: const Duration(seconds: 12),
-      ));
+  }
+
+  Future<void> _exportPdf(DxfReport r) async {
+    setState(() => _busy = true);
+    try {
+      final plan = analysePlan(r);
+      final out = buildSheetsFromPlan(r, plan);
+      final bytes = await buildSheetsPdf(out);
+      final dir = await getTemporaryDirectory();
+      final f = File(
+          '${dir.path}/INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}.pdf');
+      await f.writeAsBytes(bytes, flush: true);
+      await Share.shareXFiles([XFile(f.path)],
+          subject: 'INFINITY - الشيتات السبعة (PDF)',
+          text: 'سبعة شيتات PDF من الملف الذي حملته. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذر إنشاء PDF: $e'),
+          duration: const Duration(seconds: 10),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -4336,11 +4344,24 @@ class _DxfPageState extends State<DxfPage> {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _busy ? null : () => _exportSheets(r, context),
-                  icon: const Icon(Icons.picture_as_pdf),
-                  label: Text(_busy ? 'جاري إنشاء الشيتات…' : 'الشيتات السبعة (DXF + PDF)'),
+                  onPressed: _busy ? null : () => _exportDxf(r),
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: Text(_busy ? 'جاري إنشاء الشيتات…' : 'الشيتات السبعة — DXF'),
                   style: FilledButton.styleFrom(
                     backgroundColor: kGold,
+                    foregroundColor: kNavy,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _exportPdf(r),
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: const Text('الشيتات السبعة — PDF'),
+                  style: OutlinedButton.styleFrom(
                     foregroundColor: kNavy,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
