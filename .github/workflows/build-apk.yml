@@ -39,6 +39,18 @@ jobs:
           sed -i 's/android:label="[^"]*"/android:label="INFINITY"/' android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
 
+      - name: Raise compileSdk for file_picker
+        run: |
+          # file_picker pulls flutter_plugin_android_lifecycle, which requires compileSdk 36+
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+            grep -n 'compileSdk' android/app/build.gradle.kts
+          fi
+          if [ -f android/app/build.gradle ]; then
+            sed -i -E 's/compileSdkVersion[[:space:]]+.*/compileSdkVersion 36/' android/app/build.gradle
+            grep -n 'compileSdkVersion' android/app/build.gradle
+          fi
+
       - name: Use the fixed signing key
         run: |
           mkdir -p "$HOME/.android"
