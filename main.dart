@@ -4754,10 +4754,11 @@ Combo governingCombo(double D, double L, double W) {
 }
 
 class LoadSet {
-  final double dead, live, wind, governing, governingValue;
+  final double dead, live, wind, governingValue;
   final String governingName;
   final List<Combo> combos;
   const LoadSet(this.dead, this.live, this.wind, this.governingName, this.governingValue, this.combos);
+  double get governing => governingValue;
 }
 
 LoadSet computeLoads(double slabT, {String use = 'residential', double? live, double wind = 0.0,
@@ -5005,6 +5006,6 @@ PlanAnalysis analysePlan(DxfReport rep,
       slabWarnings, beamWarnings, raises, source,
       'concrete $concrete (fcu ${fcu.toStringAsFixed(0)} MPa), steel $steel (fy ${fy.toStringAsFixed(0)} MPa), '
           'slab ${(slabT * 100).round()} cm, use $use, live ${loads.live.toStringAsFixed(2)} kN/m2, '
-          'beam depth from span $rule, beam end condition: end span (continuity not read from the file)',
+          'beam depth from span L/10 to L/12, beam end condition: end span (continuity not read from the file)',
       floors, storeyHeight);
 }
