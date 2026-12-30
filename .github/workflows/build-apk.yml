@@ -99,6 +99,12 @@ jobs:
           PYEOF
           grep -n "signingConfig" android/app/build.gradle.kts
 
+      - name: Build
+        run: |
+          flutter --version
+          flutter pub get
+          flutter build apk --release
+
       - name: Verify the release APK is signed with the upload key
         run: |
           set -euo pipefail
@@ -107,12 +113,6 @@ jobs:
           "$SIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
           grep -qi "A5:D8:B0:65:FC:C2:BD:82:B1:63:49:B7:F7:68:91:17:13:77:39:AB:58:7A:8A:2F:80:89:C9:32:7B:15:DC:BF" /tmp/certs.txt \
             || { echo "APK is not signed with the INFINITY upload key"; exit 1; }
-
-      - name: Build
-        run: |
-          flutter --version
-          flutter pub get
-          flutter build apk --release
 
       - name: Reader and seven-sheet tests
         run: |
