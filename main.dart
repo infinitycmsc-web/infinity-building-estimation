@@ -5632,13 +5632,25 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
   ));
 
   // the plan keeps his orientation: the long side runs up the sheet
-  final planW = fp.length, planH = fp.width;
-  const bx0 = 60.0, bx1 = 950.0, by0 = 66.0, by1 = 772.0;
+  // the outline is the true extent of what the file draws - the axes and every
+  // column - so no column can hang outside the footprint
+  final xs0 = [for (final x in rep.xAxes) x - rep.xAxes.first];
+  final ys0 = [for (final y in rep.yAxes) y - rep.yAxes.first];
+  var minXm = xs0.reduce(math.min), maxXm = xs0.reduce(math.max);
+  var minYm = ys0.reduce(math.min), maxYm = ys0.reduce(math.max);
+  for (final col in rep.columns) {
+    minXm = math.min(minXm, col.minX - rep.xAxes.first);
+    maxXm = math.max(maxXm, col.maxX - rep.xAxes.first);
+    minYm = math.min(minYm, col.minY - rep.yAxes.first);
+    maxYm = math.max(maxYm, col.maxY - rep.yAxes.first);
+  }
+  final planW = maxXm - minXm, planH = maxYm - minYm;
+  const bx0 = 74.0, bx1 = 946.0, by0 = 66.0, by1 = 752.0;
   final sc = math.min((bx1 - bx0) / planW, (by1 - by0) / planH);
   final ox = bx0 + ((bx1 - bx0) - planW * sc) / 2;
   final oy = by0 + ((by1 - by0) - planH * sc) / 2;
-  double gx(double x) => ox + x * sc;
-  double gy(double y) => oy + (planH - y) * sc;
+  double gx(double x) => ox + (x - minXm) * sc;
+  double gy(double y) => oy + (y - minYm) * sc;
 
   final indoor = fp.builtArea;
   const panelX = 972.0;
@@ -5657,61 +5669,49 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
         pw.CustomPaint(
           size: const PdfPoint(W, H),
           painter: (c, _) {
-            const t = 0.12; // wall thickness read off his drawing
+            const t = 0.14; // wall thickness on the axis lines
 
-            // walls: a filled band between the two faces, so the wall reads solid
-            for (final r in fp.rooms) {
-              c.setColor(PdfColors.grey300);
-              c.drawRect(gx(r.x), gy(r.y2), r.w * sc, r.h * sc);
-              c.fillPath();
-              c.setColor(PdfColors.white);
-              c.drawRect(gx(r.x + t), gy(r.y2 - t), (r.w - 2 * t) * sc, (r.h - 2 * t) * sc);
+            // the perimeter wall: as thick as the columns it carries, drawn as a
+            // band by filling the outline and clearing its inside
+            final oX0 = gx(minXm), oY0 = gy(minYm);
+            final oW = planW * sc, oH = planH * sc;
+            c.setColor(PdfColors.grey400);
+            c.drawRect(oX0, oY0, oW, oH);
+            c.fillPath();
+            c.setColor(PdfColors.white);
+            c.drawRect(oX0 + 0.28 * sc, oY0 + 0.28 * sc, oW - 0.56 * sc, oH - 0.56 * sc);
+            c.fillPath();
+
+            // the walls stand on the axis lines the drawing has: every axis is a
+            // wall band, and the perimeter carries the heavier face
+            c.setColor(PdfColors.grey300);
+            for (final x in xs) {
+              c.drawRect(gx(x) - t * sc / 2, gy(ys.first), t * sc, (ys.last - ys.first) * sc);
               c.fillPath();
             }
-            // wall faces: interior partitions thin, the outer wall heavy
+            for (final y in ys) {
+              c.drawRect(gx(xs.first), gy(y) - t * sc / 2, (xs.last - xs.first) * sc, t * sc);
+              c.fillPath();
+            }
+            // interior wall faces, light
             c.setColor(ink);
-            c.setLineWidth(0.9);
-            for (final r in fp.rooms) {
-              c.drawRect(gx(r.x), gy(r.y2), r.w * sc, r.h * sc);
+            c.setLineWidth(0.55);
+            for (final x in xs) {
+              c.drawRect(gx(x) - t * sc / 2, gy(ys.first), t * sc, (ys.last - ys.first) * sc);
             }
+            for (final y in ys) {
+              c.drawRect(gx(xs.first), gy(y) - t * sc / 2, (xs.last - xs.first) * sc, t * sc);
+            }
+            c.strokePath();
+
+            // the perimeter wall: heavier, so the building edge reads first
+            c.setColor(PdfColors.black);
+            c.setLineWidth(2.1);
+            c.drawRect(oX0, oY0, oW, oH);
             c.strokePath();
             c.setColor(PdfColors.black);
-            c.setLineWidth(1.9);
-            c.drawRect(gx(0), gy(planH), planW * sc, planH * sc);
-            c.strokePath();
-
-            // doors: an opening cut in the wall with the leaf swung open
-            c.setColor(PdfColors.white);
-            c.setLineWidth(2.2);
-            for (final r in fp.rooms) {
-              final wDoor = math.min(0.9, r.w * 0.5);
-              final dx1 = r.x + math.min(0.35, r.w * 0.2);
-              final dx2 = dx1 + wDoor;
-              final wy = r.y;
-              c.drawLine(gx(dx1), gy(wy), gx(dx2), gy(wy));
-            }
-            c.strokePath();
-            c.setColor(PdfColors.grey700);
-            c.setLineWidth(0.6);
-            for (final r in fp.rooms) {
-              final wDoor = math.min(0.9, r.w * 0.5);
-              final dx1 = r.x + math.min(0.35, r.w * 0.2);
-              final cx = gx(dx1), cy = gy(r.y);
-              // the leaf, standing open square to the wall it hangs in
-              c.drawLine(cx, cy, cx, gy(r.y + wDoor));
-              c.strokePath();
-              c.setColor(PdfColors.grey700);
-              c.setLineWidth(0.6);
-              var prevX = cx + wDoor * sc, prevY = cy;
-              for (var k = 1; k <= 12; k++) {
-                final ang = k * math.pi / 24;
-                final nx = cx + wDoor * sc * math.cos(ang);
-                final ny = cy - wDoor * sc * math.sin(ang);
-                c.drawLine(prevX, prevY, nx, ny);
-                prevX = nx;
-                prevY = ny;
-              }
-            }
+            c.setLineWidth(1.2);
+            c.drawRect(oX0 + 0.28 * sc, oY0 + 0.28 * sc, oW - 0.56 * sc, oH - 0.56 * sc);
             c.strokePath();
 
             // his stair flights, treads and the way up
@@ -5731,20 +5731,19 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
             }
             c.strokePath();
 
-            // his columns: part of the poche, outlined and lightly hatched,
-            // never a black block
+            // his columns: outlined and filled a lighter tone than the walls, so
+            // the two read apart; they sit on the wall bands, never in a room
             for (final col in rep.columns) {
               final ax = col.minX - rep.xAxes.first, ay = col.minY - rep.yAxes.first;
               final bx = col.maxX - rep.xAxes.first, by = col.maxY - rep.yAxes.first;
               final x0 = math.min(gx(ax), gx(bx)), y0 = math.min(gy(ay), gy(by));
               final cw = (gx(ax) - gx(bx)).abs(), ch = (gy(ay) - gy(by)).abs();
-              c.setColor(PdfColors.grey200);
+              c.setColor(PdfColors.grey100);
               c.drawRect(x0, y0, cw, ch);
               c.fillPath();
-              // the hatch runs across the column at the same tone as the walls
               c.setColor(PdfColors.grey500);
-              c.setLineWidth(0.4);
-              for (var d = 2.0; d < cw + ch; d += 2.6) {
+              c.setLineWidth(0.45);
+              for (var d = 1.6; d < cw + ch; d += 2.0) {
                 final hx0 = x0 + math.max(0.0, d - ch);
                 final hy0 = y0 + math.min(d, ch);
                 final hx1 = x0 + math.min(d, cw);
@@ -5752,33 +5751,14 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
                 c.drawLine(hx0, hy0, hx1, hy1);
               }
               c.strokePath();
-              c.setColor(ink);
-              c.setLineWidth(0.8);
+              c.setColor(PdfColors.black);
+              c.setLineWidth(0.7);
               c.drawRect(x0, y0, cw, ch);
               c.strokePath();
             }
 
-            // room names, small caps centred in the room
-            c.setColor(ink);
-            bool underStairs(Room r) {
-              for (final f in rep.stairs) {
-                final sx0 = f.x0 - rep.xAxes.first, sy0 = f.y0 - rep.yAxes.first;
-                final sx1 = f.x1 - rep.xAxes.first, sy1 = f.y1 - rep.yAxes.first;
-                final mx = (sx0 + sx1) / 2, my = (sy0 + sy1) / 2;
-                if (mx > r.x && mx < r.x2 && my > r.y && my < r.y2) return true;
-              }
-              return false;
-            }
-            for (final r in fp.rooms) {
-              if (r.kind == 'store') continue; // a leftover bay is not a room
-              if (underStairs(r)) continue; // his stair owns that space
-              final label = enRoom(r.kind);
-              final cx = gx(r.x + r.w / 2);
-              final cy = gy(r.y + r.h / 2);
-              const size = 6.2;
-              final tw = label.length * size * 0.52;
-              c.drawString(pf, size, label, cx - tw / 2, cy - size * 0.35);
-            }
+            // no room names: the file carries none, and a name made up by size
+            // would be an invented room
 
             // dimension chains: a tick at every axis he drew, then the overall
             c.setColor(PdfColors.grey600);
@@ -5799,8 +5779,8 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
             c.drawLine(gx(xs.last), overallY - 3, gx(xs.last), overallY + 3);
             c.drawString(pf, 6.4, totalW, (gx(xs.first) + gx(xs.last)) / 2 - totalW.length * 1.7, overallY + 6);
 
-            final chainX = gx(0) - 14;
-            final overallX = chainX - 20;
+            final chainX = gx(minXm) - 26;
+            final overallX = chainX - 24;
             c.drawLine(chainX, gy(ys.first), chainX, gy(ys.last));
             for (final y in ys) {
               c.drawLine(chainX - 3, gy(y), chainX + 3, gy(y));
