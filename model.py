@@ -79,6 +79,9 @@ def build(path):
         if cut is None: return True
         x0 = d.get('x0', d.get('x1', 0)); x1 = d.get('x1', x0)
         return (x0+x1)/2 < cut
+    all_slab_polys = [p for p in polys
+                      if re.search(r'(?:^|[^a-z])s\d{2}', p['layer'], re.I)
+                      and (cut is None or sum(q[0] for q in p['pts'])/len(p['pts']) < cut)]
     slabs = [s2 for s2 in panels(lambda L: re.search(r'(?:^|[^a-z])s\d{2}', L, re.I) is not None) if in_block(s2)]
     voids = [v for v in panels(lambda L: 'void' in L.lower() or 'فتح' in L) if in_block(v)]
     # ---- beams ----
@@ -93,7 +96,17 @@ def build(path):
     if cut is not None:
         beams = [b for b in beams if (b['x1']+b['x2'])/2 < cut]
         walls = [w for w in walls if (w['x1']+w['x2'])/2 < cut]
-    return dict(units=units, blocks=locals().get('blocks'), columns=cols, axes_x=ax_x, axes_y=ax_y,
+    # perimeter: the 0s20 outline is drawn open in his file, so close it
+    perimeter = None
+    for p in all_slab_polys:
+        if 's20' in p['layer'].lower():
+            pts = list(p['pts'])
+            if pts and (abs(pts[0][0]-pts[-1][0]) > 1e-6 or abs(pts[0][1]-pts[-1][1]) > 1e-6):
+                pts = pts + [pts[0]]
+            perimeter = dict(layer=p['layer'], pts=pts, closed_by_engine=not p['closed'],
+                             n=len(pts))
+            break
+    return dict(units=units, blocks=locals().get('blocks'), perimeter=perimeter, columns=cols, axes_x=ax_x, axes_y=ax_y,
                 slabs=slabs, voids=voids, beams=beams, walls=walls, entities=len(ents))
 
 if __name__ == '__main__':

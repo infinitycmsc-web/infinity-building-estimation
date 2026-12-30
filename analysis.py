@@ -339,7 +339,7 @@ def pair_edges(beams, min_w=0.08, max_w=0.40):
     return out
 
 # ---------------- bays by flood fill between the beams ----------------
-def bays_from_beams(beams, voids=(), outline=None, res=0.10, wall_half=0.12, min_area=2.0):
+def bays_from_beams(beams, voids=(), outline=None, slab_polys=None, res=0.10, wall_half=0.12, min_area=2.0):
     """Rasterise the beam lines, flood-fill the free space and call each region a bay.
     Robust to plans that are not on a clean orthogonal grid, which is what his are.
     Voids are marked as non-slab. Returns bays with area from the fill and the
@@ -363,7 +363,29 @@ def bays_from_beams(beams, voids=(), outline=None, res=0.10, wall_half=0.12, min
         for k in range(n+1):
             t = k/n
             mark(b['x1'] + t*(b['x2']-b['x1']), b['y1'] + t*(b['y2']-b['y1']))
-    if outline:
+    # cells where a slab exists: union of the slab polygons (his 0s20 outline covers only
+    # part of the floor, so a single perimeter polygon is not enough)
+    inside = None
+    if slab_polys:
+        inside = [[False]*ny for _ in range(nx)]
+        for poly in slab_polys:
+            pts = poly.get('pts') or []
+            if len(pts) < 3: continue
+            pxs = [p[0] for p in pts]; pys = [p[1] for p in pts]
+            i0 = max(0, int((min(pxs)-x0)/res)); i1 = min(nx-1, int((max(pxs)-x0)/res))
+            j0 = max(0, int((min(pys)-y0)/res)); j1 = min(ny-1, int((max(pys)-y0)/res))
+            def inside_poly(px, py):
+                c = False
+                for k in range(len(pts)):
+                    x1, y1 = pts[k]; x2, y2 = pts[(k+1) % len(pts)]
+                    if ((y1 > py) != (y2 > py)) and (px < (x2-x1)*(py-y1)/((y2-y1) or 1e-12) + x1):
+                        c = not c
+                return c
+            for ii in range(i0, i1+1):
+                for jj in range(j0, j1+1):
+                    if inside[ii][jj]: continue
+                    if inside_poly(x0 + ii*res, y0 + jj*res): inside[ii][jj] = True
+    if outline and not isinstance(outline, (list, tuple)) is False and len(outline) == 4 and all(isinstance(v, (int, float)) for v in outline):
         ox0, oy0, ox1, oy1 = outline
         n = max(2, int((ox1-ox0)/res))
         for k in range(n+1):
@@ -373,6 +395,16 @@ def bays_from_beams(beams, voids=(), outline=None, res=0.10, wall_half=0.12, min
         for k in range(n+1):
             t = k/n
             mark(ox0, oy0 + t*(oy1-oy0)); mark(ox1, oy0 + t*(oy1-oy0))
+    if outline and isinstance(outline, (list, tuple)) and outline and not all(isinstance(v, (int, float)) for v in outline):
+        # a real perimeter polygon: rasterise its edges
+        pts = list(outline)
+        if pts[0] != pts[-1]: pts = pts + [pts[0]]
+        for k in range(len(pts)-1):
+            (ax, ay), (bx, by) = pts[k], pts[k+1]
+            n = max(2, int(max(abs(bx-ax), abs(by-ay))/res))
+            for t in range(n+1):
+                f2 = t/n
+                mark(ax + f2*(bx-ax), ay + f2*(by-ay))
     for v in voids:
         for (px, py) in v.get('pts', []):
             mark(px, py)
@@ -386,12 +418,14 @@ def bays_from_beams(beams, voids=(), outline=None, res=0.10, wall_half=0.12, min
     for i in range(nx):
         for j in range(ny):
             if wall[i][j] or seen[i][j]: continue
+            if inside is not None and not inside[i][j]: continue
             stack = [(i, j)]; seen[i][j] = True; cells = []
             while stack:
                 a, b2 = stack.pop(); cells.append((a, b2))
                 for da, db in ((1,0),(-1,0),(0,1),(0,-1)):
                     ii, jj = a+da, b2+db
-                    if 0 <= ii < nx and 0 <= jj < ny and not wall[ii][jj] and not seen[ii][jj]:
+                    if (0 <= ii < nx and 0 <= jj < ny and not wall[ii][jj] and not seen[ii][jj]
+                            and (inside is None or inside[ii][jj])):
                         seen[ii][jj] = True; stack.append((ii, jj))
             area = len(cells)*res*res
             if area < min_area: continue
@@ -404,3 +438,30 @@ def bays_from_beams(beams, voids=(), outline=None, res=0.10, wall_half=0.12, min
     bays = [b for b in bays if b['x0'] > x0+0.25 and b['x1'] < x1-0.25 and b['y0'] > y0+0.25 and b['y1'] < y1-0.25]
     bays.sort(key=lambda b: -b['area'])
     return bays
+
+# ---------------- tributary width from the bays either side ----------------
+def tributary_widths(beams, bays, tol=0.35, cap=None):
+    """Half the span of the bays on each side of the beam, which is what a beam
+    actually carries. Returns {beam index: tributary width}. A beam with no bay on
+    either side gets 0 and is listed separately, never given a default."""
+    out, missing = {}, []
+    for i, b in enumerate(beams):
+        vertical = abs(b['x1']-b['x2']) < abs(b['y1']-b['y2'])
+        lo, hi = (sorted((b['y1'], b['y2'])) if vertical else sorted((b['x1'], b['x2'])))
+        total = 0.0
+        for bay in bays:
+            if vertical:
+                bx0, bx1 = bay['x0'], bay['x1']
+                overlap = min(hi, bay['y1']) - max(lo, bay['y0'])
+                if overlap <= 0.1: continue
+                if abs(bx1 - b['x1']) < tol: total += 0.5*(bx1-bx0)
+                elif abs(bx0 - b['x1']) < tol: total += 0.5*(bx1-bx0)
+            else:
+                overlap = min(hi, bay['x1']) - max(lo, bay['x0'])
+                if overlap <= 0.1: continue
+                if abs(bay['y1'] - b['y1']) < tol: total += 0.5*(bay['y1']-bay['y0'])
+                elif abs(bay['y0'] - b['y1']) < tol: total += 0.5*(bay['y1']-bay['y0'])
+        if total <= 0:
+            missing.append(i + 1)
+        out[i] = round(total, 2) if (cap is None or total <= cap) else cap
+    return out, missing
