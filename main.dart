@@ -4789,8 +4789,9 @@ class SheetPreviewPainter extends CustomPainter {
     final s = math.min(size.width / sheetW, size.height / sheetH);
     final ox = (size.width - sheetW * s) / 2;
     final oy = (size.height - sheetH * s) / 2;
+    final oyS = sheet < out.sheetOy.length ? out.sheetOy[sheet] : 0.0;
     double tx(double x) => ox + x * s;
-    double ty(double y) => oy + (sheetH - y) * s;
+    double ty(double y) => oy + (sheetH - (y - oyS)) * s;
     final stroke = Paint()
       ..color = kNavy
       ..style = PaintingStyle.stroke
@@ -4948,10 +4949,38 @@ class _SheetsPreviewPageState extends State<SheetsPreviewPage> {
                           border: Border.all(color: kNavy, width: 1),
                         ),
                         child: AspectRatio(
-                          aspectRatio: 30 / 20,
-                          child: CustomPaint(
-                              painter: SheetPreviewPainter(_out, i), size: Size.infinite),
-                        ),
+                        aspectRatio: 30 / 20,
+                        child: Stack(children: [
+                          Positioned.fill(
+                            child: CustomPaint(
+                                painter: SheetPreviewPainter(_out, i),
+                                size: Size.infinite),
+                          ),
+                          // the page can never look finished while it is empty
+                          if (_out.ents.where((e) => e['s'] == i).isEmpty)
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(
+                                  'هذا الشيت فاضي — لا توجد عناصر له في الملف',
+                                  textAlign: TextAlign.center,
+                                  style: _cairo(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFFC0392B)),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            left: 4,
+                            bottom: 2,
+                            child: Text(
+                              'عناصر: ${_out.ents.where((e) => e['s'] == i).length}',
+                              style: _cairo(fontSize: 9, color: kMuted),
+                            ),
+                          ),
+                        ]),
+                      ),
                       ),
                     ),
                   ],
@@ -5238,6 +5267,7 @@ class DxfOut {
   final StringBuffer b = StringBuffer();
   final List<Map<String, dynamic>> ents = [];
   final List<Map<String, dynamic>> arabic = [];
+  final List<double> sheetOy = []; // model-space offset of each stacked sheet
   double ox = 0, oy = 0;
   int sheets = 0;
   static String f(double v) => v.toStringAsFixed(4);
@@ -5301,6 +5331,7 @@ class DxfOut {
       {double w = 30.0, double h = 20.0, double gap = 4.0, String scale = '1:50'}) {
     ox = 0;
     oy = sheets * (h + gap);
+    sheetOy.add(oy);
     sheets++;
     rect('SHEET', 0, 0, w, h);
     rect('SHEET', 0.6, 0.6, w - 0.6, h - 0.6);
@@ -6088,6 +6119,80 @@ double storeyWeight(DxfReport rep, PlanAnalysis plan, double liveShare, double s
   return w;
 }
 
+/// How the lateral force is shared in one direction, and what the storey drift is.
+class DriftCheck {
+  final String direction;
+  final double wallK, frameK, wallShare, frameShare;
+  final int wallCount, columnCount;
+  final double vBase, dElastic, dDesign, ratio, limit;
+  final List<String> notes;
+  const DriftCheck(this.direction, this.wallK, this.frameK, this.wallShare,
+      this.frameShare, this.wallCount, this.columnCount, this.vBase, this.dElastic,
+      this.dDesign, this.ratio, this.limit, this.notes);
+  bool get passes => ratio <= limit;
+}
+
+/// Stiffness of the shear walls and of the frames in each direction, the share each
+/// takes of the base shear, and the inter-storey drift that follows.
+/// E = 4400 sqrt(f_cu) MPa (ECP 203), G = 0.4 E. Columns are taken at half their
+/// gross stiffness for cracking, and their beams are not counted: that makes the
+/// frame softer than it is, so the walls carry at least this share.
+List<DriftCheck> driftChecks(DxfReport rep, PlanAnalysis plan, double fb,
+    double storeyHeight, int floors, double fcu, double r, {double limit = 0.010}) {
+  final e = 4400 * math.sqrt(fcu) * 1000; // kN/m2, ECP 203
+  final g = 0.4 * e;
+  final h = floors * storeyHeight;
+
+  var wallKx = 0.0, wallKy = 0.0;
+  var wallNx = 0, wallNy = 0;
+  for (final w in rep.shearWalls) {
+    final dx = w.maxX - w.minX, dy = w.maxY - w.minY;
+    final alongX = dx >= dy;
+    final len = alongX ? dx : dy;
+    final t = alongX ? dy : dx;
+    if (len < 0.5 || t <= 0) continue;
+    final i = t * math.pow(len, 3) / 12.0;
+    final a = t * len;
+    final k = 1.0 / (math.pow(h, 3) / (3 * e * i) + h / (g * a));
+    if (alongX) {
+      wallKx += k;
+      wallNx++;
+    } else {
+      wallKy += k;
+      wallNy++;
+    }
+  }
+
+  var frameKx = 0.0, frameKy = 0.0;
+  for (final c in rep.columns) {
+    final sx = math.max(c.maxX - c.minX, 0.15);
+    final sy = math.max(c.maxY - c.minY, 0.15);
+    final ix = sy * math.pow(sx, 3) / 12.0 * 0.5; // half, for cracking
+    final iy = sx * math.pow(sy, 3) / 12.0 * 0.5;
+    frameKx += 12 * e * ix / math.pow(h, 3);
+    frameKy += 12 * e * iy / math.pow(h, 3);
+  }
+
+  DriftCheck one(String dir, double wk, double fk, int wn) {
+    final total = wk + fk;
+    final share = total <= 0 ? 0.0 : wk / total;
+    final dEl = total <= 0 ? 0.0 : fb / total;
+    final dDe = dEl * r;
+    final ratio = storeyHeight <= 0 ? 0.0 : dDe / storeyHeight;
+    final notes = <String>[];
+    if (rep.shearWalls.isEmpty) {
+      notes.add('لا حوائط قصية في الملف: كل القص على الكمرات والأعمدة.');
+    } else if (wn == 0) {
+      notes.add('الحوائط القصية في الملف تعمل في الاتجاه الآخر فقط.');
+    }
+    notes.add('الافتراض: أعمدة بنصف عزمها (تشقق) وكمرات غير محسوبة، فالإطار أطرى من الحقيقة ونصيب الحوائط لا يقل عن هذا.');
+    return DriftCheck(dir, wk, fk, share, 1 - share, wn, rep.columns.length, fb,
+        dEl * 1000, dDe * 1000, ratio, limit, notes);
+  }
+
+  return [one('X', wallKx, frameKx, wallNx), one('Y', wallKy, frameKy, wallNy)];
+}
+
 class LateralPage extends StatefulWidget {
   final DxfReport rep;
   const LateralPage({super.key, required this.rep});
@@ -6736,8 +6841,10 @@ Future<Uint8List> buildSheetsPdf(DxfOut out) async {
         // Font.ttf() returns the Font wrapper; the graphics canvas needs the
         // PdfFont the document carries, so ask the wrapper for it
         final pf = font.getFont(ctx);
+        // every sheet is stacked in model space; undo that offset for this page
+        final oyS = s < out.sheetOy.length ? out.sheetOy[s] : 0.0;
         double tx(double x) => x * sx;
-        double ty(double y) => boxH - y * sy;
+        double ty(double y) => boxH - (y - oyS) * sy;
         return pw.Stack(children: [
           pw.CustomPaint(
             size: PdfPoint(boxW, boxH),
