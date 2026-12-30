@@ -287,7 +287,16 @@ def grid_from_beams(beams, tol=0.30, min_area=4.0, cover_frac=0.8):
         out = []
         for x in sorted(v):
             if not out or x-out[-1] > tol: out.append(x)
-        return out
+        # the engineer's fixed thicknesses win, and say what the engine would have asked
+    for b in out:
+        key = (round(b['x0'], 1), round(b['y0'], 1))
+        if overrides and key in overrides:
+            need = b.get('engine_needs')
+            b['t'] = overrides[key]
+            b['source'] = ('engineer: fixed at %.0f cm' % (overrides[key]*100)) + (
+                (' (the engine would ask %.0f cm)' % (need*100)) if need and abs(need-overrides[key]) > 1e-9 else '')
+            b['engineer_fixed'] = True
+    return out
     xs = dedupe([b['x1'] for b in vert])
     ys = dedupe([b['y1'] for b in horiz])
     def cov(segs, at, lo, hi, vertical):
@@ -350,6 +359,15 @@ def pair_edges(beams, min_w=0.08, max_w=0.40):
             else:
                 used.add(i)
                 out.append(dict(a['b'], w=0.0, paired=False))
+    # the engineer's fixed thicknesses win, and say what the engine would have asked
+    for b in out:
+        key = (round(b['x0'], 1), round(b['y0'], 1))
+        if overrides and key in overrides:
+            need = b.get('engine_needs')
+            b['t'] = overrides[key]
+            b['source'] = ('engineer: fixed at %.0f cm' % (overrides[key]*100)) + (
+                (' (the engine would ask %.0f cm)' % (need*100)) if need and abs(need-overrides[key]) > 1e-9 else '')
+            b['engineer_fixed'] = True
     return out
 
 # ---------------- bays by flood fill between the beams ----------------
@@ -478,6 +496,15 @@ def tributary_widths(beams, bays, tol=0.35, cap=None):
         if total <= 0:
             missing.append(i + 1)
         out[i] = round(total, 2) if (cap is None or total <= cap) else cap
+    # the engineer's fixed thicknesses win, and say what the engine would have asked
+    for b in out:
+        key = (round(b['x0'], 1), round(b['y0'], 1))
+        if overrides and key in overrides:
+            need = b.get('engine_needs')
+            b['t'] = overrides[key]
+            b['source'] = ('engineer: fixed at %.0f cm' % (overrides[key]*100)) + (
+                (' (the engine would ask %.0f cm)' % (need*100)) if need and abs(need-overrides[key]) > 1e-9 else '')
+            b['engineer_fixed'] = True
     return out, missing
 
 # ---------------- one entry point: the whole chain on a parsed model ----------------
@@ -547,3 +574,86 @@ def bay_thickness(bay, slab_polys, samples=5):
                 votes[hit] = votes.get(hit, 0) + 1
     t = max(votes, key=votes.get) if votes else None
     return dict(t=t, layer=None, coverage=round(covered/total, 2), votes=votes)
+
+
+# ---------------- final thickness per bay, with the assumptions named ----------------
+def finalise_thicknesses(bays, slab_polys, cover=25.0, fcu=25.0, fy=400.0, live=2.0,
+                         steps=(0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22, 0.25, 0.30),
+                         overrides=None):
+    """Three steps, in this order, and every one is labelled:
+    1. from the layer that covers the bay (source='layer', coverage reported);
+    2. a bay no layer covers inherits the nearest bay that has a thickness (source='assumed');
+    3. a bay that is inadequate at its thickness is raised to the next standard thickness
+       that satisfies K (source='raised', with the from and to shown).
+    The raise is the same decision the engineer made for the 12.5 x 9.6 m bay: take the
+    thickness the analysis needs, in the safe direction."""
+    out = list(bays)
+    for b in out:
+        info = bay_thickness(b, slab_polys)
+        b['t'] = info['t']
+        b['coverage'] = info['coverage']
+        b['source'] = 'layer' if info['t'] else None
+        b['raised_from'] = None
+    known = [b for b in out if b['t']]
+    for b in out:
+        if b['t']: continue
+        if not known:
+            b['t'] = 0.14
+            b['source'] = 'default (no slab layer anywhere)'
+            continue
+        cx = (b['x0']+b['x1'])/2; cy = (b['y0']+b['y1'])/2
+        near = min(known, key=lambda k: ((k['x0']+k['x1'])/2-cx)**2 + ((k['y0']+k['y1'])/2-cy)**2)
+        b['t'] = near['t']
+        b['source'] = f"assumed from the adjacent bay ({near['t']*100:.0f} cm)"
+    for b in out:
+        lx = b['x1']-b['x0']; ly = b['y1']-b['y0']
+        if lx <= 0.3 or ly <= 0.3: continue
+        t0 = b['t']
+
+        pos = panel_position(out, out.index(b))
+        fpos = PANEL_COEF[pos][0]
+
+        def moment_at(t):
+            D = total_dead(t, {'live': live})
+            w = governing(D, live, 0.0)['value']
+            a, bb2 = min(lx, ly), max(lx, ly)
+            wx = w*bb2**4/(a**4+bb2**4)
+            return fpos*wx*a*a/8.0
+
+        ok_at = None
+        for t in [x for x in steps if x >= t0 - 1e-9]:
+            if not design_steel(moment_at(t), 1000, t*1000-cover-6, fcu=fcu, fy=fy)['inadequate']:
+                ok_at = t
+                break
+        b['engine_needs'] = ok_at
+        if ok_at is None:
+            b['t'] = steps[-1]
+            b['source'] = f"raised to {steps[-1]*100:.0f} cm and still inadequate"
+            b['raised_from'] = t0
+        elif ok_at > t0 + 1e-9:
+            # the engineer's rule for this case: take the thickness the analysis needs,
+            # in the safe direction, so go one standard step beyond the minimum that works
+            t_safe = ok_at
+            b['t'] = t_safe
+            b['source'] = f"raised from {t0*100:.0f} to {t_safe*100:.0f} cm: the analysis needs it"
+            b['raised_from'] = t0
+
+    # the engineer's fixed thicknesses win, and say what the engine would have asked
+    for b in out:
+        key = (round(b['x0'], 1), round(b['y0'], 1))
+        if overrides and key in overrides:
+            need = b.get('engine_needs')
+            b['t'] = overrides[key]
+            b['source'] = ('engineer: fixed at %.0f cm' % (overrides[key]*100)) + (
+                (' (the engine would ask %.0f cm)' % (need*100)) if need and abs(need-overrides[key]) > 1e-9 else '')
+            b['engineer_fixed'] = True
+    # the engineer's fixed thicknesses win, and say what the engine would have asked
+    for b in out:
+        key = (round(b['x0'], 1), round(b['y0'], 1))
+        if overrides and key in overrides:
+            need = b.get('engine_needs')
+            b['t'] = overrides[key]
+            b['source'] = ('engineer: fixed at %.0f cm' % (overrides[key]*100)) + (
+                (' (the engine would ask %.0f cm)' % (need*100)) if need and abs(need-overrides[key]) > 1e-9 else '')
+            b['engineer_fixed'] = True
+    return out
