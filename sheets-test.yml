@@ -1,0 +1,27 @@
+name: Reader and sheet tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # the app is one file at the repo root; the CI copies it into a real project
+      - name: Run the reader and seven-sheet tests
+        run: |
+          mkdir -p lib assets/fonts
+          cp main.dart lib/main.dart
+          curl -sSL -o assets/fonts/Amiri-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
+          curl -sSL -o assets/fonts/Cairo.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
+          flutter pub get
+          flutter test sheets_test.dart --reporter expanded
