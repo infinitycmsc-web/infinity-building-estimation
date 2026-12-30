@@ -4060,6 +4060,20 @@ class _DxfPageState extends State<DxfPage> {
             ],
             if (r != null) ...[
               const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => LateralPage(rep: r))),
+                  icon: const Icon(Icons.waves),
+                  label: const Text('الحمل الجانبي — زلزال ورياح'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kNavy,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               _card('ما قرأه من الملف', [
                 'الملف: $_name',
                 'عدد الكيانات المقروءة: ${n(r.entityCount)}',
@@ -5032,4 +5046,386 @@ PlanAnalysis analysePlan(DxfReport rep,
           'slab ${(slabT * 100).round()} cm, use $use, live ${loads.live.toStringAsFixed(2)} kN/m2, '
           'beam depth from span L/10 to L/12, beam end condition: end span (continuity not read from the file)',
       floors, storeyHeight);
+}
+
+// ---------------------------------------------------------------- lateral loads
+// ECP 201 (Egyptian Code for Loads, 2012): equivalent static seismic and wind.
+// F_b = gamma * lambda * S_d(T1) * W,  S_d = S_e/R with the floor 0.2*a_g*gamma.
+class SoilProps {
+  final double s, tB, tC, tD;
+  const SoilProps(this.s, this.tB, this.tC, this.tD);
+}
+
+const Map<String, SoilProps> kSoilTable = {
+  'A': SoilProps(1.0, 0.10, 0.20, 0.90),
+  'B': SoilProps(1.2, 0.10, 0.20, 1.00),
+  'C': SoilProps(1.5, 0.10, 0.25, 1.20),
+  'D': SoilProps(1.8, 0.10, 0.30, 1.50),
+};
+
+const Map<int, double> kZoneAg = {1: 0.10, 2: 0.125, 3: 0.15, 4: 0.20, 5: 0.25};
+
+class LateralParams {
+  final int zone;
+  final String soil;
+  final double r, gamma, eta, ct;
+  const LateralParams({
+    this.zone = 3,
+    this.soil = 'C',
+    this.r = 5.0,
+    this.gamma = 1.0,
+    this.eta = 1.0,
+    this.ct = 0.075,
+  });
+  double get ag => kZoneAg[zone] ?? 0.15;
+  SoilProps get soilProps => kSoilTable[soil] ?? kSoilTable['C']!;
+}
+
+class SpectrumPoint {
+  final double t, se, sd, floor;
+  final String branch;
+  final bool atFloor;
+  const SpectrumPoint(this.t, this.se, this.sd, this.floor, this.branch, this.atFloor);
+}
+
+SpectrumPoint spectrumAt(double t, LateralParams p) {
+  final sp = p.soilProps;
+  final ag = p.ag;
+  final plateau = 2.5 * ag * p.gamma * sp.s * p.eta;
+  double se;
+  String branch;
+  if (t <= sp.tB) {
+    se = ag * p.gamma * sp.s * (1 + (t / sp.tB) * (2.5 * p.eta - 1));
+    branch = 'صاعد حتى T_B';
+  } else if (t <= sp.tC) {
+    se = plateau;
+    branch = 'الجزء الثابت 2.5 a_g S eta';
+  } else if (t <= sp.tD) {
+    se = plateau * (sp.tC / t);
+    branch = 'هابط T_C/T';
+  } else {
+    se = plateau * (sp.tC * sp.tD / (t * t));
+    branch = 'هابط 1/T²';
+  }
+  var sd = se / p.r;
+  final floor = 0.2 * ag * p.gamma;
+  final atFloor = sd < floor;
+  if (atFloor) sd = floor;
+  return SpectrumPoint(t, se, sd, floor, branch, atFloor);
+}
+
+class SeismicResult {
+  final double t1, w, h, lambda, sd, fb, fbFrac;
+  final SpectrumPoint spec;
+  final bool allowed;
+  final List<String> notes;
+  final String substituted;
+  const SeismicResult(this.t1, this.w, this.h, this.lambda, this.sd, this.fb, this.fbFrac,
+      this.spec, this.allowed, this.notes, this.substituted);
+}
+
+SeismicResult seismicBaseShear(double w, LateralParams p, int floors, double storeyHeight) {
+  final h = floors * storeyHeight;
+  final t1 = p.ct * math.pow(h, 0.75).toDouble();
+  final spec = spectrumAt(t1, p);
+  final lambda = (t1 <= 2 * p.soilProps.tC && floors > 2) ? 0.85 : 1.0;
+  final fb = p.gamma * lambda * spec.sd * w;
+  final notes = <String>[];
+  if (t1 > 2.0) {
+    notes.add('T1 = ${t1.toStringAsFixed(2)} ث يتجاوز حد الطريقة الاستاتيكية (2 ث) — الكود يطلب تحليل طيف استجابة.');
+  }
+  if (floors > 9) {
+    notes.add('$floors دور أعلى من قاعدة 9 أدوار التي حددها المهندس: الزلزال يدخل تلقائيًا.');
+  } else {
+    notes.add('$floors دور: الزلزال لم يدخل تلقائيًا، دخل لأنك شغّلته.');
+  }
+  if (spec.atFloor) {
+    notes.add('S_d وصل إلى الحد الأدنى بالكود 0.2 a_g gamma = ${spec.floor.toStringAsFixed(3)}g فحكم.');
+  }
+  final sub = 'gamma = ${p.gamma.toStringAsFixed(2)}، lambda = ${lambda.toStringAsFixed(2)}، '
+      'S_d(T1) = ${spec.sd.toStringAsFixed(4)}g (${spec.branch}، S = ${p.soilProps.s}، '
+      'a_g = ${p.ag}g، T_C = ${p.soilProps.tC} ث، R = ${p.r.toStringAsFixed(1)})، '
+      'W = ${qty(w)} كN، T1 = ${t1.toStringAsFixed(3)} ث';
+  return SeismicResult(t1, w, h, lambda, spec.sd, fb, fb / w, spec, t1 <= 2.0, notes, sub);
+}
+
+class StoreyForce {
+  final int floor;
+  final double z, w, f;
+  const StoreyForce(this.floor, this.z, this.w, this.f);
+}
+
+List<StoreyForce> distributeForces(double fb, List<double> weights, double storeyHeight) {
+  var denom = 0.0;
+  for (var i = 0; i < weights.length; i++) {
+    denom += weights[i] * (i + 1) * storeyHeight;
+  }
+  final out = <StoreyForce>[];
+  for (var i = 0; i < weights.length; i++) {
+    final z = (i + 1) * storeyHeight;
+    out.add(StoreyForce(i + 1, z, weights[i], denom == 0 ? 0 : fb * weights[i] * z / denom));
+  }
+  return out;
+}
+
+class WindResult {
+  final double q0, ce, net;
+  const WindResult(this.q0, this.ce, this.net);
+  bool get placeholder => true;
+  String get note =>
+      'معامل الارتفاع Ce = 1 + 0.05H تقديري وليس جدول التعرض بالكود. لا يُطبع كضغط نهائي على أي شيت.';
+}
+
+WindResult windPressure(double h) {
+  const vb = 31.0, rho = 1.225;
+  final q0 = 0.5 * rho * vb * vb / 1000.0;
+  final ce = 1.0 + 0.05 * h;
+  return WindResult(q0, ce, q0 * ce * (0.8 + 0.4));
+}
+
+/// Storey weight from the parsed model: slab + finishes + beams + columns + live share.
+double storeyWeight(DxfReport rep, PlanAnalysis plan, double liveShare, double storeyHeight) {
+  final area = plan.bayArea;
+  var w = area * plan.loads.dead + liveShare * area * plan.loads.live;
+  for (final b in plan.beams) {
+    final idx = b.index - 1;
+    if (idx < 0 || idx >= rep.beams.length) continue;
+    w += rep.beams[idx].width * b.h * b.span * 25.0;
+  }
+  for (final c in rep.columns) {
+    w += (c.maxX - c.minX) * (c.maxY - c.minY) * storeyHeight * 25.0;
+  }
+  return w;
+}
+
+class LateralPage extends StatefulWidget {
+  final DxfReport rep;
+  const LateralPage({super.key, required this.rep});
+  @override
+  State<LateralPage> createState() => _LateralPageState();
+}
+
+class _LateralPageState extends State<LateralPage> {
+  int _floors = 10;
+  int _zone = 3;
+  String _soil = 'C';
+  double _r = 5.0;
+  double _liveShare = 1.0;
+  double _storey = 3.0;
+  bool _seismicOn = true;
+  PlanAnalysis? _plan;
+
+  @override
+  void initState() {
+    super.initState();
+    _plan = analysePlan(widget.rep, floors: _floors, storeyHeight: _storey);
+  }
+
+  Widget _card(String title, List<String> lines) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: kLine),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: _cairo(fontSize: 13, fontWeight: FontWeight.w800, color: kNavy)),
+            const SizedBox(height: 6),
+            ...lines.map((l) => Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(l, style: _cairo(fontSize: 11.5, color: kNavy, height: 1.5)),
+                )),
+          ],
+        ),
+      );
+
+  Widget _stepper(String label, String value, VoidCallback minus, VoidCallback plus) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: kLine),
+        ),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: _cairo(fontSize: 12, color: kNavy))),
+            IconButton(onPressed: minus, icon: const Icon(Icons.remove_circle_outline, size: 20)),
+            SizedBox(
+              width: 58,
+              child: Text(value,
+                  textAlign: TextAlign.center,
+                  style: _cairo(fontSize: 13, fontWeight: FontWeight.w700, color: kNavy)),
+            ),
+            IconButton(onPressed: plus, icon: const Icon(Icons.add_circle_outline, size: 20)),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = _plan;
+    if (plan == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final params = LateralParams(zone: _zone, soil: _soil, r: _r);
+    final wFloor = storeyWeight(widget.rep, plan, _liveShare, _storey);
+    final weights = List<double>.filled(_floors, wFloor);
+    final total = weights.fold<double>(0, (a, b) => a + b);
+    final auto = _floors > 9;
+    final runSeismic = auto || _seismicOn;
+    final seis = runSeismic ? seismicBaseShear(total, params, _floors, _storey) : null;
+    final forces = seis == null ? <StoreyForce>[] : distributeForces(seis.fb, weights, _storey);
+    final wind = windPressure(_floors * _storey);
+
+    return Scaffold(
+      backgroundColor: kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 26),
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.waves, size: 22, color: kGold),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('الحمل الجانبي — زلزال ورياح',
+                        style: _cairo(fontSize: 19, fontWeight: FontWeight.w800, color: kNavy)),
+                    Text('ECP 201 — طريقة القوى الأفقية المكافئة',
+                        style: _cairo(fontSize: 11, color: kMuted)),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _stepper('عدد الأدوار', '$_floors', () {
+              if (_floors > 1) setState(() => _floors--);
+            }, () {
+              if (_floors < 40) setState(() => _floors++);
+            }),
+            _stepper('ارتفاع الدور (م)', _storey.toStringAsFixed(2), () {
+              if (_storey > 2.4) setState(() => _storey = _storey - 0.05);
+            }, () {
+              if (_storey < 5.0) setState(() => _storey = _storey + 0.05);
+            }),
+            _stepper('معامل السلوك R', _r.toStringAsFixed(1), () {
+              if (_r > 1.5) setState(() => _r = _r - 0.5);
+            }, () {
+              if (_r < 8.0) setState(() => _r = _r + 0.5);
+            }),
+            _stepper('نسبة الأحمال الحية في الوزن', _liveShare.toStringAsFixed(2), () {
+              if (_liveShare > 0.0) setState(() => _liveShare = _liveShare - 0.05);
+            }, () {
+              if (_liveShare < 1.0) setState(() => _liveShare = _liveShare + 0.05);
+            }),
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kLine),
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: Text('المنطقة الزلزالية', style: _cairo(fontSize: 12, color: kNavy))),
+                  DropdownButton<int>(
+                    value: _zone,
+                    underline: const SizedBox.shrink(),
+                    items: [1, 2, 3, 4, 5]
+                        .map((z) => DropdownMenuItem(
+                            value: z,
+                            child: Text('$z — ${kZoneAg[z]}g',
+                                style: _cairo(fontSize: 12, color: kNavy))))
+                        .toList(),
+                    onChanged: (v) => setState(() => _zone = v ?? 3),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kLine),
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: Text('نوع التربة', style: _cairo(fontSize: 12, color: kNavy))),
+                  DropdownButton<String>(
+                    value: _soil,
+                    underline: const SizedBox.shrink(),
+                    items: kSoilTable.keys
+                        .map((k) => DropdownMenuItem(
+                            value: k,
+                            child: Text('$k — S = ${kSoilTable[k]!.s}',
+                                style: _cairo(fontSize: 12, color: kNavy))))
+                        .toList(),
+                    onChanged: (v) => setState(() => _soil = v ?? 'C'),
+                  ),
+                ],
+              ),
+            ),
+            if (!auto)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: kLine),
+                ),
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _seismicOn,
+                  onChanged: (v) => setState(() => _seismicOn = v),
+                  title: Text('تشغيل الزلزال (9 أدوار أو أقل)', style: _cairo(fontSize: 12, color: kNavy)),
+                  subtitle: Text('فوق 9 أدوار يدخل تلقائيًا', style: _cairo(fontSize: 10, color: kMuted)),
+                ),
+              ),
+            const SizedBox(height: 4),
+            _card('الوزن', [
+              'مساحة البلاطة من الملف: ${dec(plan.bayArea)} م²',
+              'وزن الدور: ${qty(wFloor)} كN (بلاطة + تشطيبات + كمرات + أعمدة + ${(_liveShare * 100).round()}% من الحي)',
+              'الوزن الكلي W: ${qty(total)} كN على $_floors دور × ${_storey.toStringAsFixed(2)} م = ${dec(_floors * _storey)} م',
+            ]),
+            if (seis != null)
+              _card('الزلزال', [
+                'F_b = gamma × lambda × S_d(T1) × W',
+                seis.substituted,
+                'T1 = ${seis.t1.toStringAsFixed(3)} ث — ${seis.spec.branch}',
+                'F_b = ${qty(seis.fb)} كN = ${(seis.fbFrac * 100).toStringAsFixed(2)}% من W',
+                ...seis.notes,
+              ])
+            else
+              _card('الزلزال', ['لم يُشغّل: $_floors دور، والقاعدة أن الزلزال يدخل تلقائيًا فوق 9 أدوار فقط.']),
+            if (forces.isNotEmpty)
+              _card('توزيع القوى على الأدوار', [
+                for (final f in forces.reversed.take(6))
+                  'دور ${f.floor} — z = ${f.z.toStringAsFixed(1)} م — ${qty(f.f)} كN',
+                if (forces.length > 6) '… وباقي الأدوار بنفس الطريقة',
+              ]),
+            _card('الرياح', [
+              'q0 = 0.5 × ρ × Vb² = ${wind.q0.toStringAsFixed(3)} كN/م² (Vb = 31 م/ث)',
+              'Ce = 1 + 0.05H = ${wind.ce.toStringAsFixed(3)} عند H = ${dec(_floors * _storey)} م',
+              'ضغط صافي تقريبي: ${wind.net.toStringAsFixed(2)} كN/م²',
+              'تنبيه: ${wind.note}',
+            ]),
+            _card('افتراضات', [
+              'المنطقة $_zone (a_g = ${params.ag}g)، التربة $_soil (S = ${params.soilProps.s}، T_C = ${params.soilProps.tC} ث)، R = ${_r.toStringAsFixed(1)} — كلها قابلة للتعديل، والافتراضي القاهرة.',
+              'R يعتمد على النظام الإنشائي؛ الحوائط الخارقة تُحسب لاحقًا وتُعرض نسبتها من القص.',
+              'الحوائط الخارقة تُقرأ في محرك بايثون؛ لم تُضف بعد إلى محرك التطبيق ولذلك نسبتها من القص غير محسوبة هنا.',
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
 }
