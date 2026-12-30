@@ -17,6 +17,10 @@ dependencies:
   excel: ^4.0.6
   file_picker: ^8.1.2
 
+dependency_overrides:
+  # flutter_plugin_android_lifecycle >=2.0.22 demands compileSdk 36; pin to a 34-compatible release
+  flutter_plugin_android_lifecycle: 2.0.20
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
