@@ -16,6 +16,20 @@ DEFAULTS = dict(
     use='residential',
 )
 
+GRADES = {'C20': 20.0, 'C25': 25.0, 'C30': 30.0, 'C35': 35.0}
+STEEL_GRADES = {'B400': 400.0, 'B500': 500.0}
+
+def beam_depth_for(span, shallow=12.0, deep=10.0, h_min=0.40, h_max=1.20, step=0.05):
+    """Preliminary beam depth from the span: L/12 (shallow end) to L/10.
+    Returns the shallow-end depth rounded up to `step`, clamped, and the two bounds
+    so the caller can show why it picked that number."""
+    h_low = span / shallow
+    h_high = span / deep
+    h = math.ceil(h_low / step) * step
+    h = max(h_min, min(h_max, h))
+    return dict(h=round(h, 3), h_min=round(h_low, 3), h_max=round(h_high, 3),
+                rule=f'L/{deep:.0f} to L/{shallow:.0f}')
+
 COMBOS = [
     ('1.4D + 1.6L',        dict(D=1.4, L=1.6, W=0.0)),
     ('1.2D + 1.6L',        dict(D=1.2, L=1.6, W=0.0)),
@@ -192,19 +206,22 @@ def analyse_panels(panels, slab_t, params=None, cover=25.0):
     return dict(D=D, L=L, W=W, governing=g, w=w, panels=out, inadequate=inadequate,
                 method=f'slab {slab_t*100:.0f} cm, d={d:.0f} mm, cover {cover:.0f} mm')
 
-def analyse_beams(beams, slab_t, tributary_of=None, beam_h=0.60, params=None,
-                  conditions=None, cover=40.0):
-    """Beam design from moments. tributary_of(beam) must return the tributary width;
-    pass None only when you accept a stated placeholder. conditions maps beam index
-    to 'interior'/'end_span'/'simply'/'cantilever'; anything unclassified is designed
-    as 'end_span' and labelled, never as interior."""
+def analyse_beams(beams, slab_t, tributary_of=None, beam_h=None, params=None,
+                  conditions=None, cover=40.0, concrete='C25', steel='B400'):
+    """Beam design from moments.
+    Depth: derived per span from L/10-L/12 unless beam_h is given by the engineer.
+    If the section is inadequate at that depth it is raised in 5 cm steps until it
+    works (or the maximum), and the raise is reported - never silently.
+    tributary_of(beam) must return the tributary width; pass None only to accept the
+    stated placeholder. conditions maps beam index to a beam end condition; anything
+    unclassified is designed as 'end_span' and listed, never as interior."""
     p = {**DEFAULTS, **(params or {})}
-    D = total_dead(slab_t, p) + 0.25*beam_h*p['concrete_unit']
+    fcu = GRADES[concrete]; fy = STEEL_GRADES[steel]
+    D = total_dead(slab_t, p)
     L = p['live']
     g = governing(D, L, 0.0)
     w = g['value']
-    out, inadequate, unclassified = [], [], []
-    d = beam_h*1000 - cover - 10 - 8
+    out, inadequate, unclassified, raised = [], [], [], []
     for i, b in enumerate(beams):
         trib = tributary_of(b) if tributary_of else 3.0
         cond = (conditions or {}).get(i)
@@ -212,16 +229,178 @@ def analyse_beams(beams, slab_t, tributary_of=None, beam_h=0.60, params=None,
             cond = beam_condition(b, beams)
             if cond == 'interior': cond = 'end_span'
             unclassified.append(i + 1)
-        m = beam_moments(b['length'], w*trib, cond)
-        m['as_bottom'] = design_steel(m['pos'], b['w']*1000, d)
-        m['as_top'] = design_steel(max(abs(m['neg_left']), abs(m['neg_right'] or 0.0)), b['w']*1000, d)
+        dep = beam_depth_for(b['length']) if beam_h is None else dict(h=beam_h, h_min=None, h_max=None, rule='engineer input')
+        h = dep['h']
+        Dtot = D + b['w']*h*p['concrete_unit']
+        w_line = governing(Dtot, L, 0.0)['value'] * trib
+        tried = []
+        while True:
+            d = h*1000 - cover - 10 - 8
+            m = beam_moments(b['length'], w_line, cond)
+            as_b = design_steel(m['pos'], b['w']*1000, d, fcu=fcu, fy=fy)
+            as_t = design_steel(max(abs(m['neg_left']), abs(m['neg_right'] or 0.0)), b['w']*1000, d, fcu=fcu, fy=fy)
+            tried.append(round(h, 3))
+            if (not as_b['inadequate'] and not as_t['inadequate']) or h >= 1.20:
+                break
+            h = round(h + 0.05, 3)
+        if len(tried) > 1:
+            raised.append(dict(beam=i+1, span=round(b['length'], 2), from_h=tried[0], to_h=h))
+        m['as_bottom'] = as_b
+        m['as_top'] = as_t
+        m['h'] = round(h, 3)
+        m['depth_rule'] = dep['rule']
+        m['depth_from_span'] = dep.get('h_min')
         m['beam'] = i + 1
         m['layer'] = b['layer']
         m['length'] = round(b['length'], 2)
         m['tributary'] = round(trib, 2)
-        if m['as_bottom']['inadequate'] or m['as_top']['inadequate']:
-            inadequate.append(dict(beam=i+1, d=round(d,1), d_required=beam_h*1000))
+        if as_b['inadequate'] or as_t['inadequate']:
+            inadequate.append(dict(beam=i+1, h=h, d_required=max(as_b['d_required'] or 0, as_t['d_required'] or 0)))
         out.append(m)
     return dict(D=D, L=L, w=w, governing=g, beams=out, inadequate=inadequate,
-                unclassified=unclassified, beam_h=beam_h,
-                method=f'beam {beam_h*100:.0f} cm deep, d={d:.0f} mm, cover {cover:.0f} mm')
+                unclassified=unclassified, raised=raised, fcu=fcu, fy=fy,
+                method=f'concrete {concrete} (fcu {fcu} MPa), steel {steel} (fy {fy} MPa), cover {cover:.0f} mm')
+
+# ---------------- slab bays from the beam lines ----------------
+def grid_from_beams(beams, tol=0.30, min_area=4.0, cover_frac=0.8):
+    """Slab bays bounded by the beam lines.
+    His plans are not orthogonal to the millimetre, so a side counts as closed when
+    beams cover at least cover_frac of it, and the candidate lines come from every
+    beam endpoint rather than from a strict grid."""
+    vert = [b for b in beams if abs(b['x1']-b['x2']) < 0.30]
+    horiz = [b for b in beams if abs(b['y1']-b['y2']) < 0.30]
+    def dedupe(v):
+        out = []
+        for x in sorted(v):
+            if not out or x-out[-1] > tol: out.append(x)
+        return out
+    xs = dedupe([b['x1'] for b in vert])
+    ys = dedupe([b['y1'] for b in horiz])
+    def cov(segs, at, lo, hi, vertical):
+        total = 0.0
+        for b in segs:
+            pos = b['x1'] if vertical else b['y1']
+            if abs(pos-at) > 0.35: continue
+            a1, a2 = sorted((b['y1'], b['y2'])) if vertical else sorted((b['x1'], b['x2']))
+            total += max(0.0, min(a2, hi) - max(a1, lo))
+        return total >= cover_frac*(hi-lo)
+    cells = []
+    for i in range(len(xs)-1):
+        for j in range(len(ys)-1):
+            x0, x1, y0, y1 = xs[i], xs[i+1], ys[j], ys[j+1]
+            area = (x1-x0)*(y1-y0)
+            if area < min_area: continue
+            if (cov(horiz, y0, x0, x1, False) and cov(horiz, y1, x0, x1, False)
+                    and cov(vert, x0, y0, y1, True) and cov(vert, x1, y0, y1, True)):
+                cells.append(dict(x0=x0, x1=x1, y0=y0, y1=y1, area=area,
+                                  lx=round(x1-x0,2), ly=round(y1-y0,2)))
+    return cells
+
+# ---------------- beam edges -> centrelines ----------------
+def pair_edges(beams, min_w=0.08, max_w=0.40):
+    """Office plans often draw a beam as its two edges. Pair parallel edges whose
+    offset is a plausible beam width and whose spans overlap, and return one
+    centreline per pair (width = the offset). Unpaired lines come back as they are,
+    with width 0, so nothing is invented."""
+    def orient(b):
+        if abs(b['x1']-b['x2']) < abs(b['y1']-b['y2']):
+            return 'v', b['x1'], sorted((b['y1'], b['y2']))
+        return 'h', b['y1'], sorted((b['x1'], b['x2']))
+    groups = {'v': [], 'h': []}
+    for b in beams:
+        o, pos, (lo, hi) = orient(b)
+        groups[o].append(dict(b=b, pos=pos, lo=lo, hi=hi, o=o))
+    out = []
+    for o in ('v', 'h'):
+        used = set()
+        g = sorted(groups[o], key=lambda e: e['pos'])
+        for i, a in enumerate(g):
+            if i in used: continue
+            best, best_ov = None, 0.0
+            for j in range(i+1, len(g)):
+                if j in used: continue
+                off = g[j]['pos'] - a['pos']
+                if off > max_w: break
+                if off < min_w: continue
+                ov = min(a['hi'], g[j]['hi']) - max(a['lo'], g[j]['lo'])
+                if ov > best_ov: best, best_ov = j, ov
+            if best is not None and best_ov > 0.5*min(a['hi']-a['lo'], g[best]['hi']-g[best]['lo']):
+                used.add(i); used.add(best)
+                bb = g[best]
+                pos = (a['pos'] + bb['pos'])/2.0
+                lo, hi = max(a['lo'], bb['lo']), min(a['hi'], bb['hi'])
+                out.append(dict(layer=a['b']['layer'], w=round(bb['pos']-a['pos'], 3),
+                                x1=pos if o == 'v' else lo, y1=lo if o == 'v' else pos,
+                                x2=pos if o == 'v' else hi, y2=hi if o == 'v' else pos,
+                                length=round(hi-lo, 3), paired=True))
+            else:
+                used.add(i)
+                out.append(dict(a['b'], w=0.0, paired=False))
+    return out
+
+# ---------------- bays by flood fill between the beams ----------------
+def bays_from_beams(beams, voids=(), outline=None, res=0.10, wall_half=0.12, min_area=2.0):
+    """Rasterise the beam lines, flood-fill the free space and call each region a bay.
+    Robust to plans that are not on a clean orthogonal grid, which is what his are.
+    Voids are marked as non-slab. Returns bays with area from the fill and the
+    bounding-box spans, plus the raster size so the result can be checked."""
+    if not beams: return []
+    xs = [v for b in beams for v in (b['x1'], b['x2'])]
+    ys = [v for b in beams for v in (b['y1'], b['y2'])]
+    x0, x1 = min(xs)-1.0, max(xs)+1.0
+    y0, y1 = min(ys)-1.0, max(ys)+1.0
+    nx = int((x1-x0)/res)+1; ny = int((y1-y0)/res)+1
+    wall = [[False]*ny for _ in range(nx)]
+    def mark(px, py):
+        i = int((px-x0)/res); j = int((py-y0)/res)
+        r = int(wall_half/res)
+        for di in range(-r, r+1):
+            for dj in range(-r, r+1):
+                ii, jj = i+di, j+dj
+                if 0 <= ii < nx and 0 <= jj < ny: wall[ii][jj] = True
+    for b in beams:
+        n = max(2, int(b['length']/res))
+        for k in range(n+1):
+            t = k/n
+            mark(b['x1'] + t*(b['x2']-b['x1']), b['y1'] + t*(b['y2']-b['y1']))
+    if outline:
+        ox0, oy0, ox1, oy1 = outline
+        n = max(2, int((ox1-ox0)/res))
+        for k in range(n+1):
+            t = k/n
+            mark(ox0 + t*(ox1-ox0), oy0); mark(ox0 + t*(ox1-ox0), oy1)
+        n = max(2, int((oy1-oy0)/res))
+        for k in range(n+1):
+            t = k/n
+            mark(ox0, oy0 + t*(oy1-oy0)); mark(ox1, oy0 + t*(oy1-oy0))
+    for v in voids:
+        for (px, py) in v.get('pts', []):
+            mark(px, py)
+        for k in range(0, 101):
+            mark(v['x0'] + k*(v['x1']-v['x0'])/100.0, v['y0'])
+            mark(v['x0'] + k*(v['x1']-v['x0'])/100.0, v['y1'])
+            mark(v['x0'], v['y0'] + k*(v['y1']-v['y0'])/100.0)
+            mark(v['x1'], v['y0'] + k*(v['y1']-v['y0'])/100.0)
+    seen = [[False]*ny for _ in range(nx)]
+    bays = []
+    for i in range(nx):
+        for j in range(ny):
+            if wall[i][j] or seen[i][j]: continue
+            stack = [(i, j)]; seen[i][j] = True; cells = []
+            while stack:
+                a, b2 = stack.pop(); cells.append((a, b2))
+                for da, db in ((1,0),(-1,0),(0,1),(0,-1)):
+                    ii, jj = a+da, b2+db
+                    if 0 <= ii < nx and 0 <= jj < ny and not wall[ii][jj] and not seen[ii][jj]:
+                        seen[ii][jj] = True; stack.append((ii, jj))
+            area = len(cells)*res*res
+            if area < min_area: continue
+            ax0 = min(c[0] for c in cells)*res + x0; ax1 = (max(c[0] for c in cells)+1)*res + x0
+            ay0 = min(c[1] for c in cells)*res + y0; ay1 = (max(c[1] for c in cells)+1)*res + y0
+            bays.append(dict(x0=round(ax0,2), x1=round(ax1,2), y0=round(ay0,2), y1=round(ay1,2),
+                             lx=round(ax1-ax0,2), ly=round(ay1-ay0,2), area=round(area,2),
+                             fill_cells=len(cells), layer='bay'))
+    # a region that reaches the raster border is the space outside the building
+    bays = [b for b in bays if b['x0'] > x0+0.25 and b['x1'] < x1-0.25 and b['y0'] > y0+0.25 and b['y1'] < y1-0.25]
+    bays.sort(key=lambda b: -b['area'])
+    return bays

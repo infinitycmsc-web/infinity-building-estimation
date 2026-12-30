@@ -22,8 +22,12 @@ Building estimation for the Egyptian market: web calculator + Android app (Flutt
 - The app itself shows only the inadequate-section warnings, no disclaimers.
 
 ## Half-built / known broken
-- **Panels from the beam grid is broken**: `grid_from_beams()` returns 0 cells on his file. His beams are not on a clean orthogonal grid and the four-sided coverage test is too strict. This is the first thing to fix; until it works, slab analysis runs on the 0s12/0s14 polygons, which are reinforcement patches (1.0x1.2 m), not structural panels.
-- Beam tributary width is a placeholder (3.0 m) instead of half the adjacent panel spans.
+- **Slab bays**: `grid_from_beams()` (orthogonal grid) returns ~0 cells on his file and is superseded by `bays_from_beams()`, a flood fill between the rasterised beam lines. With the perimeter taken from the column bounding box it finds 18 bays, 231 m2. Without an outline the regions leak outside the building, because his file's perimeter is not a closed boundary (only 2 lines on 0wall). The outline is currently the column bounding box, which is a guess: the app must let him confirm or draw the perimeter.
+- The beam lines are single centrelines, not edge pairs: `pair_edges()` finds 0 pairs, which is correct for this file but should stay for files that do draw edges.
+- Beam tributary width is still a placeholder (3.0 m) instead of half the adjacent bays.
+- Beam depth is now derived per span (L/10 to L/12, rounded up in 5 cm steps) and raised automatically when the section is inadequate: 11 of his 53 beams were raised at C25/B400, 8 at C35/B500. `beam_h` can be passed to override.
+- Concrete and steel grades are selectors: C20/C25/C30/C35 and B400/B500, feeding fcu and fy in the design.
+- On his plan the largest bay, 13.0 x 10.2 m, is inadequate at a 14 cm slab (K = 0.38, needs d = 170 mm, about a 20 cm slab). The engine refuses it and reports the required depth instead of printing steel.
 - The 7 sheets are still generated from the built-in 15x10 sample model, NOT from his plan. He rejected them for exactly that reason. They must be rebuilt on the parsed model.
 - Dart side: DXF analyser, BBS, plan template, 4 tabs, and a DXF export button are written but **never compiled successfully**. CI runs #24, #25 failed on compile errors (fixed each time); #26 was still running at the time of writing. Do not claim the app builds until a run is green.
 - The four PDF sets in the repo/chat were regenerated once with spacing-limited footings (ECP flat 19,569 kg / 197.11 m3), but they are still on the sample model.
@@ -38,7 +42,7 @@ Building estimation for the Egyptian market: web calculator + Android app (Flutt
 7. Use type per project is now answered (residential/administrative/commercial selector), live load still editable.
 
 ## Next step, in order
-1. Fix `grid_from_beams()`: build panels from the beam lines with a tolerance that tolerates his skewed geometry (his top edge is not orthogonal), keep cells above ~4 m2, then derive each beam's tributary width from the panels either side.
+1. Bays are found (18 bays, 231 m2) but the perimeter is the column bounding box, which is a guess. Next: let the user confirm or draw the perimeter, then give every beam its tributary width from the bays either side of it (replace the 3.0 m placeholder). Until that is done the beam moments are indicative only.
 2. Run slab + beam design on those real panels and write the results into the BBS, replacing the ratio-based steel.
 3. Rebuild the 7 DXF sheets on the parsed model (real 29 columns, real sizes, real beams, real voids, real panels), and state every missing input as a parameter at the top of the sheet.
 4. Port `analysis.py` + the load table + use-type selector into Dart, keep the numbers identical to the Python engine.
