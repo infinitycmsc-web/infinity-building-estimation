@@ -3422,6 +3422,66 @@ const List<List<dynamic>> _kPlanTemplate = [
   ['مخزن', 'store', 12.4, 6.9, 15.0, 10.0],
 ];
 
+/// Rooms laid out on the bay grid that comes from the file: every room edge
+/// sits on an axis line the drawing actually has, so no room is off the grid.
+List<Room> roomsFromAxes(List<double> xs, List<double> ys, List<String> notes) {
+  if (xs.length < 3 || ys.length < 4) return const <Room>[];
+  final rows = ys.length - 1;
+  final corrRow = rows ~/ 2;
+  final out = <Room>[
+    Room('طرقة', 'corridor', xs.first, ys[corrRow], xs.last - xs.first,
+        ys[corrRow + 1] - ys[corrRow]),
+  ];
+  for (final band in [
+    [0, corrRow],
+    [corrRow + 1, rows],
+  ]) {
+    var r = band[0];
+    while (r < band[1]) {
+      final r2 = math.min(r + 2, band[1]);
+      final y0 = ys[r];
+      final y1 = ys[r2];
+      r = r2;
+      if (y1 - y0 < 0.5) continue;
+      var i = 0;
+      while (i < xs.length - 1) {
+        final j = math.min(i + 2, xs.length - 1);
+        out.add(Room('', 'room', xs[i], y0, xs[j] - xs[i], y1 - y0));
+        i = j;
+      }
+    }
+  }
+  final cells = out.where((r) => r.kind == 'room').toList()
+    ..sort((a, b) => b.area.compareTo(a.area));
+  var bed = 0;
+  for (var k = 0; k < cells.length; k++) {
+    final r = cells[k];
+    String name;
+    String kind;
+    if (k == 0) {
+      name = 'استقبال + سفرة';
+      kind = 'reception';
+    } else if (k <= 3) {
+      bed++;
+      name = bed == 1 ? 'غرفة نوم رئيسية' : 'غرفة نوم $bed';
+      kind = bed == 1 ? 'master' : 'bed';
+    } else if (k == 4) {
+      name = 'مطبخ';
+      kind = 'kitchen';
+    } else if (k == 5) {
+      name = 'حمام';
+      kind = 'bath';
+    } else {
+      name = 'مخزن';
+      kind = 'store';
+    }
+    out[out.indexOf(r)] = Room(name, kind, r.x, r.y, r.w, r.h);
+  }
+  notes.add('الغرف مرسومة على بحور الملف: ${cells.length} غرفة بين ${xs.length} × ${ys.length} محورًا، والقياسات من المحاور لا من قالب جاهز.');
+  notes.add('أسماء الغرف استرشادية بحسب المساحة؛ ملف الـDXF لا يحتوي أسماء غرف. عدّل الاسم من التبويب إن اختلف.');
+  return out;
+}
+
 const List<double> _kStations = [0.0, 3.0, 6.25, 9.25, 12.3, 15.0];
 const List<double> _kLines = [0.0, 4.3, 5.7, 10.0];
 
@@ -3432,17 +3492,26 @@ FloorPlan buildFloorPlan(double L, double W, int beds, int baths,
   final sx = safeL / 15.0;
   final sy = safeW / 10.0;
   final notes = <String>[];
-  final rooms = <Room>[
-    for (final r in _kPlanTemplate)
-      Room(
-        r[0] as String,
-        r[1] as String,
-        (r[2] as double) * sx,
-        (r[3] as double) * sy,
-        ((r[4] as double) - (r[2] as double)) * sx,
-        ((r[5] as double) - (r[3] as double)) * sy,
-      )
-  ];
+  List<Room>? fromAxes;
+  if (stationXs != null &&
+      stationXs.length >= 3 &&
+      lineYs != null &&
+      lineYs.length >= 4) {
+    final r = roomsFromAxes(stationXs, lineYs, notes);
+    if (r.isNotEmpty) fromAxes = r;
+  }
+  final rooms = fromAxes ??
+      <Room>[
+        for (final r in _kPlanTemplate)
+          Room(
+            r[0] as String,
+            r[1] as String,
+            (r[2] as double) * sx,
+            (r[3] as double) * sy,
+            ((r[4] as double) - (r[2] as double)) * sx,
+            ((r[5] as double) - (r[3] as double)) * sy,
+          )
+      ];
   final stations = stationXs != null && stationXs.length >= 2
       ? stationXs
       : [for (final s in _kStations) s * sx];
@@ -3471,7 +3540,7 @@ FloorPlan buildFloorPlan(double L, double W, int beds, int baths,
   return FloorPlan(
     length: safeL,
     width: safeW,
-    corridorW: 1.3 * sy,
+    corridorW: fromAxes != null ? 0.0 : 1.3 * sy,
     rowDepth: 5.6 * sy,
     rooms: rooms,
     stations: stations,
