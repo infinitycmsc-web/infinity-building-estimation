@@ -3325,6 +3325,7 @@ class FloorPlan {
   final List<double> stations;
   final List<PlanCol> cols;
   final List<String> notes;
+  final bool fromFile;
   const FloorPlan({
     required this.length,
     required this.width,
@@ -3334,6 +3335,7 @@ class FloorPlan {
     required this.stations,
     required this.cols,
     required this.notes,
+    this.fromFile = false,
   });
   double get corridorY1 => rowDepth;
   double get corridorY2 => rowDepth + corridorW;
@@ -3546,6 +3548,7 @@ FloorPlan buildFloorPlan(double L, double W, int beds, int baths,
     stations: stations,
     cols: cols,
     notes: notes,
+    fromFile: fromAxes != null,
   );
 }
 
@@ -3837,7 +3840,9 @@ class PlanCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-              'مولّد من ${dec(p.length)} × ${dec(p.width)} م — ${n(p.rooms.length)} غرفة وطرقة ${dec(p.corridorW)} م',
+              p.fromFile
+                  ? 'من ملفك: ${n(p.stations.length)} محورًا في الطول على ${dec(p.length)} × ${dec(p.width)} م — ${n(p.rooms.length)} غرفة، أسماؤها مقترحة بحسب المساحة'
+                  : 'مولّد من ${dec(p.length)} × ${dec(p.width)} م — ${n(p.rooms.length)} غرفة وطرقة ${dec(p.corridorW)} م',
               style: _cairo(fontSize: 10.5, color: kMuted, height: 1.5)),
           const SizedBox(height: 10),
           AspectRatio(
