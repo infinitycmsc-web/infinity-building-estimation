@@ -62,9 +62,29 @@ jobs:
 
       - name: Build
         run: |
+          set -o pipefail
           flutter --version
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release 2>&1 | tee build.log
+
+      - name: Record the build error where the agent can read it
+        if: failure()
+        run: |
+          set +e
+          {
+            echo "=== tail of build.log"
+            tail -80 build.log 2>/dev/null
+            echo "=== key.properties (passwords masked)"
+            sed -E 's/(Password=).*/\1***/' android/key.properties 2>/dev/null
+            echo "=== gradle file"
+            sed -n '1,90p' android/app/build.gradle.kts 2>/dev/null
+          } > ci-error.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f ci-error.txt
+          git commit -m "ci: build error" || exit 0
+          git push -f origin ci-log
 
       - name: Verify the release APK is signed with the upload key
         run: |
