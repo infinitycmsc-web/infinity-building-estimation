@@ -3624,6 +3624,13 @@ class DxfBeamInfo {
       [this.x1 = 0, this.y1 = 0, this.x2 = 0, this.y2 = 0]);
 }
 
+/// A text entity read from the drawing, used for the axis names.
+class DxfText {
+  final double x, y;
+  final String txt;
+  const DxfText(this.x, this.y, this.txt);
+}
+
 /// One stair flight read off the drawing: its rectangle, the treads counted in it
 /// and where the information came from (a stair layer, or the tread lines).
 class StairFlight {
@@ -3645,6 +3652,7 @@ class DxfReport {
   final List<DxfEnt> columns;
   final List<DxfEnt> shearWalls;
   final List<StairFlight> stairs;
+  final List<DxfText> axisTexts;
   final List<double> xAxes;
   final List<double> yAxes;
   final List<DxfSlabInfo> slabs;
@@ -3664,6 +3672,7 @@ class DxfReport {
     required this.columns,
     this.shearWalls = const [],
     this.stairs = const [],
+    this.axisTexts = const [],
     required this.xAxes,
     required this.yAxes,
     required this.slabs,
@@ -3731,6 +3740,8 @@ bool _isSlabLayer(String l) =>
     RegExp(r'slab|بلاط|(?:^|[^a-z])s\d{2}', caseSensitive: false).hasMatch(l);
 bool _isBeamLayer(String l) =>
     RegExp(r'beam|كمر|(?:^|[^a-z])b\d{2}', caseSensitive: false).hasMatch(l);
+bool _isAxisLayer(String l) =>
+    RegExp(r'axis|(?:^|[^a-z])ax|محور', caseSensitive: false).hasMatch(l);
 bool _isStairLayer(String l) =>
     RegExp(r'stair|step|سلم|سلالم|درج', caseSensitive: false).hasMatch(l);
 /// Layers that carry notes, dimensions, frames or axis bubbles: nothing on them is
@@ -3898,6 +3909,15 @@ DxfReport analyseDxf(String raw) {
     return small >= 0.08 && small <= 0.45 && big > 1.60 && big <= 9.0;
   }
 
+  final axisTexts = <DxfText>[];
+  final axisNameShape = RegExp(r'^[0-9]{1,2}$|^[A-Za-z]$');
+  for (final p in parsed) {
+    if (p.type != 'TEXT') continue;
+    final t = p.text.trim();
+    if (t.isEmpty || !axisNameShape.hasMatch(t)) continue;
+    axisTexts.add(DxfText(p.xs.first, p.ys.first, t));
+  }
+
   final colEnts = <DxfEnt>[];
   final wallEnts = <DxfEnt>[];
   for (final p in parsed) {
@@ -3955,8 +3975,34 @@ DxfReport analyseDxf(String raw) {
     return out;
   }
 
+  // axes: the drawing names them itself (2..14 and F G H K L P S in his file), so
+  // the names give the axes. Without names, the column lines are used.
+  final cbMinX = columns.isEmpty ? 0.0 : columns.map((c) => c.minX).reduce(math.min);
+  final cbMaxX = columns.isEmpty ? 1.0 : columns.map((c) => c.maxX).reduce(math.max);
+  final cbMinY = columns.isEmpty ? 0.0 : columns.map((c) => c.minY).reduce(math.min);
+  final cbMaxY = columns.isEmpty ? 1.0 : columns.map((c) => c.maxY).reduce(math.max);
+  final numberNames = RegExp(r'^[0-9]{1,2}$');
+  final letterNames = RegExp(r'^[A-Za-z]$');
+  // a number written beside the plan (left or right of it) names a horizontal axis,
+  // a letter written above or below it names a vertical axis
+  final numBeside = axisTexts
+      .where((t) =>
+          numberNames.hasMatch(t.txt) &&
+          (t.x < cbMinX - 0.1 || t.x > cbMaxX + 0.1) &&
+          t.y > cbMinY - 3 && t.y < cbMaxY + 3)
+      .toList();
+  final letAboveBelow = axisTexts
+      .where((t) =>
+          letterNames.hasMatch(t.txt) &&
+          (t.y < cbMinY - 0.1 || t.y > cbMaxY + 0.1) &&
+          t.x > cbMinX - 3 && t.x < cbMaxX + 3)
+      .toList();
+
+  // the column lines give the axis positions (they match the drawn geometry); the
+  // names in the file are matched to them by position, never invented
   final xAxes = cluster(columns.map((c) => c.cx), 0.9);
   final yAxes = cluster(columns.map((c) => c.cy), 0.9);
+  final axisNameCount = numBeside.length + letAboveBelow.length;
 
   final slabs = <DxfSlabInfo>[];
   final beams = <DxfBeamInfo>[];
@@ -4046,6 +4092,7 @@ DxfReport analyseDxf(String raw) {
     columns: columns,
     shearWalls: shearWalls,
     stairs: stairs,
+    axisTexts: axisTexts,
     xAxes: xAxes,
     yAxes: yAxes,
     slabs: slabs,
@@ -4997,7 +5044,7 @@ class DxfOut {
 
   /// starts a new sheet frame; sheets are stacked upwards in model space
   void sheet(String num, String total, String title, String sub,
-      {double w = 30.0, double h = 20.0, double gap = 4.0}) {
+      {double w = 30.0, double h = 20.0, double gap = 4.0, String scale = '1:50'}) {
     ox = 0;
     oy = sheets * (h + gap);
     sheets++;
@@ -5012,7 +5059,7 @@ class DxfOut {
     text('TITLE', x0 + 0.15, y0 + th - 0.75, 0.30, 'INFINITY  -  STRUCTURAL');
     text('TITLE', x0 + 0.15, y0 + th - 1.75, 0.26, title);
     text('TITLE', x0 + 0.15, y0 + th - 2.45, 0.18, sub);
-    text('TITLE', x0 + 0.15, y0 + 0.20, 0.16, 'SCALE 1:50   UNITS: METRES   SHEET $num OF $total');
+    text('TITLE', x0 + 0.15, y0 + 0.20, 0.16, 'SCALE $scale   UNITS: METRES   SHEET $num OF $total');
     // the one Arabic line on every sheet: the results are preliminary
     text('TEXT', 0.8, 1.45, 0.19, 'النتائج مبدئية وللمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي');
   }
@@ -6029,15 +6076,36 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   const total = 7;
   const prelim = 'PRELIMINARY RESULTS FOR REVIEW - FINAL DESIGN IS THE STRUCTURAL ENGINEER RESPONSIBILITY';
   if (rep.columns.isEmpty) return w;
-  final minX = rep.columns.map((c) => c.minX).reduce(math.min);
-  final maxX = rep.columns.map((c) => c.maxX).reduce(math.max);
-  final minY = rep.columns.map((c) => c.minY).reduce(math.min);
-  final maxY = rep.columns.map((c) => c.maxY).reduce(math.max);
+  // the drawing's own box, over every structural element in the file
+  var minX = double.infinity, maxX = -double.infinity;
+  var minY = double.infinity, maxY = -double.infinity;
+  void grow(double x0, double y0, double x1, double y1) {
+    minX = math.min(minX, x0);
+    minY = math.min(minY, y0);
+    maxX = math.max(maxX, x1);
+    maxY = math.max(maxY, y1);
+  }
+
+  for (final c in rep.columns) {
+    grow(c.minX, c.minY, c.maxX, c.maxY);
+  }
+  for (final wl in rep.shearWalls) {
+    grow(wl.minX, wl.minY, wl.maxX, wl.maxY);
+  }
+  for (final f in rep.stairs) {
+    grow(f.x0, f.y0, f.x1, f.y1);
+  }
+  for (final b in rep.beams) {
+    grow(math.min(b.x1, b.x2), math.min(b.y1, b.y2), math.max(b.x1, b.x2),
+        math.max(b.y1, b.y2));
+  }
+  if (minX == double.infinity) {
+    minX = 0;
+    minY = 0;
+    maxX = 1;
+    maxY = 1;
+  }
   final pw0 = math.max(maxX - minX, 1.0), ph0 = math.max(maxY - minY, 1.0);
-  const ax0 = 2.0, ax1 = 20.5, ay0 = 4.2, ay1 = 17.4;
-  final sc = math.min((ax1 - ax0) / pw0, (ay1 - ay0) / ph0);
-  double px(double x) => ax0 + (x - minX) * sc;
-  double py(double y) => ay0 + (y - minY) * sc;
 
   void table(double x, double y, List<String> heads, List<List<String>> rows,
       List<double> cw, {double rowH = 0.55}) {
@@ -6060,55 +6128,169 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
     w.line('DIM', x, cy + 0.10, x + cw.fold<double>(0, (a, b) => a + b), cy + 0.10);
   }
 
-  void planGeom({bool withBays = false}) {
-    for (var i = 0; i < rep.xAxes.length; i++) {
-      final x = px(rep.xAxes[i]);
-      w.line('AXIS', x, py(minY) - 1.2, x, py(maxY) + 1.2);
-      w.circle('AXIS', x, py(maxY) + 1.7, 0.45);
-      w.ctext('AXIS', x, py(maxY) + 1.7, 0.28, '${i + 1}');
+  // one sheet unit is 14 mm of A3 paper, so the printed scale is derived from the
+  // fit, and a standard scale is used when one fits
+  const unitsPerPaperMetre = 30 / 0.420;
+  var sheetScale = 0.0; // sheet units per drawing metre
+  var scaleDen = 0.0; // the printed 1:N
+  var rotated = false;
+  var fitOx = 0.0;
+  var fitOy = 0.0;
+
+  String fitPlan() {
+    // a tall plan lies better along a wide sheet
+    rotated = ph0 > pw0 * 1.15;
+    final fw = rotated ? ph0 : pw0;
+    final fh = rotated ? pw0 : ph0;
+    const ax0 = 2.2, ax1 = 27.8, ay0 = 6.0, ay1 = 18.2;
+    final fit = math.min((ax1 - ax0) / fw, (ay1 - ay0) / fh);
+    const standards = [50, 75, 100, 125, 150, 200, 250, 300];
+    var sc = fit;
+    scaleDen = unitsPerPaperMetre / fit;
+    for (final d in standards) {
+      final s2 = unitsPerPaperMetre / d;
+      if (s2 <= fit) {
+        sc = s2;
+        scaleDen = d.toDouble();
+        break;
+      }
     }
+    sheetScale = sc;
+    fitOx = ax0 + ((ax1 - ax0) - fw * sc) / 2;
+    fitOy = ay0 + ((ay1 - ay0) - fh * sc) / 2;
+    return '1:${scaleDen.round()}';
+  }
+
+  void planGeom({bool withBays = false}) {
+    final sc = sheetScale;
+    final ox = fitOx;
+    final oy = fitOy;
+    double px(double x, double y) => (rotated ? (y - minY) * sc : (x - minX) * sc) + ox;
+    double py(double x, double y) => (rotated ? (x - minX) * sc : (y - minY) * sc) + oy;
+
+    // the axis names come from the drawing's own texts, never from the position
+    String axisName(double pos, {required bool constantX}) {
+      var best = '';
+      var bd = 0.9;
+      for (final t in rep.axisTexts) {
+        if (constantX) {
+          if (t.y > minY - 0.3 && t.y < maxY + 0.3) continue;
+          final d = (t.x - pos).abs();
+          if (d < bd) {
+            bd = d;
+            best = t.txt;
+          }
+        } else {
+          if (t.x > minX - 0.3 && t.x < maxX + 0.3) continue;
+          final d = (t.y - pos).abs();
+          if (d < bd) {
+            bd = d;
+            best = t.txt;
+          }
+        }
+      }
+      return best;
+    }
+
+    double minGap(List<double> a) {
+      var g = double.infinity;
+      for (var i = 1; i < a.length; i++) {
+        g = math.min(g, a[i] - a[i - 1]);
+      }
+      return g == double.infinity ? 1.0 : g;
+    }
+
+    final bubble = math.min(0.34, math.min(minGap(rep.xAxes), minGap(rep.yAxes)) * sc * 0.40);
+    final labelH = math.min(0.22, bubble * 0.80);
+
+    final used = <String>{};
+    var lastBubble = double.negativeInfinity;
+    for (var i = 0; i < rep.xAxes.length; i++) {
+      final ax = rep.xAxes[i];
+      final a = [px(ax, minY), py(ax, minY)];
+      final b = [px(ax, maxY), py(ax, maxY)];
+      w.line('AXIS', a[0], a[1], b[0], b[1]);
+      final bx = rotated ? ox - 1.2 : px(ax, minY);
+      final by = rotated ? py(ax, minY) : oy - 1.2;
+      final xPos = rotated ? by : bx;
+      if (xPos - lastBubble < bubble * 2.1) continue; // no room for a second bubble
+      lastBubble = xPos;
+      var name = axisName(ax, constantX: true);
+      if (name.isEmpty || used.contains(name)) name = '${i + 1}';
+      used.add(name);
+      w.circle('AXIS', bx, by, bubble);
+      w.ctext('AXIS', bx, by, labelH, name);
+    }
+    var lastBubbleY = double.negativeInfinity;
     for (var i = 0; i < rep.yAxes.length; i++) {
-      final y = py(rep.yAxes[i]);
-      w.line('AXIS', px(minX) - 1.2, y, px(maxX) + 1.2, y);
-      w.circle('AXIS', px(minX) - 1.7, y, 0.45);
-      w.ctext('AXIS', px(minX) - 1.7, y, 0.28, String.fromCharCode(65 + i % 26));
+      final ay = rep.yAxes[i];
+      final a = [px(minX, ay), py(minX, ay)];
+      final b = [px(maxX, ay), py(maxX, ay)];
+      w.line('AXIS', a[0], a[1], b[0], b[1]);
+      final bx = rotated ? px(minX, ay) : ox - 1.2;
+      final by = rotated ? oy - 1.2 : py(minX, ay);
+      final pos = rotated ? bx : by;
+      if (pos - lastBubbleY < bubble * 2.1) continue;
+      lastBubbleY = pos;
+      var name = axisName(ay, constantX: false);
+      if (name.isEmpty || used.contains(name)) {
+        name = String.fromCharCode(65 + i % 26);
+      }
+      used.add(name);
+      w.circle('AXIS', bx, by, bubble);
+      w.ctext('AXIS', bx, by, labelH, name);
     }
     if (withBays) {
       for (final b in plan.bays) {
-        w.poly('0s12', [[px(b.x0), py(b.y0)], [px(b.x1), py(b.y0)], [px(b.x1), py(b.y1)], [px(b.x0), py(b.y1)]]);
+        w.poly('0s12', [
+          [px(b.x0, b.y0), py(b.x0, b.y0)],
+          [px(b.x1, b.y0), py(b.x1, b.y0)],
+          [px(b.x1, b.y1), py(b.x1, b.y1)],
+          [px(b.x0, b.y1), py(b.x0, b.y1)],
+        ]);
       }
     }
     for (final b in rep.beams) {
       if (b.length <= 0.2) continue;
-      w.line('0b25', px(b.x1), py(b.y1), px(b.x2), py(b.y2));
+      w.line('0b25', px(b.x1, b.y1), py(b.x1, b.y1), px(b.x2, b.y2), py(b.x2, b.y2));
     }
     for (final c in rep.columns) {
       final pts = <List<double>>[];
       for (var i = 0; i < c.xs.length; i++) {
-        pts.add([px(c.xs[i]), py(c.ys[i])]);
+        pts.add([px(c.xs[i], c.ys[i]), py(c.xs[i], c.ys[i])]);
       }
       if (pts.length >= 3) {
         w.poly('0cols', pts);
       } else {
-        w.rect('0cols', px(c.minX), py(c.minY), px(c.maxX), py(c.maxY));
+        w.rect('0cols', px(c.minX, c.minY), py(c.minX, c.minY), px(c.maxX, c.maxY),
+            py(c.maxX, c.maxY));
       }
     }
-    // shear walls and stairs: drawn because they are in his file
     for (final sw in rep.shearWalls) {
-      w.rect('0wall', px(sw.minX), py(sw.minY), px(sw.maxX), py(sw.maxY));
+      w.poly('0wall', [
+        [px(sw.minX, sw.minY), py(sw.minX, sw.minY)],
+        [px(sw.maxX, sw.minY), py(sw.maxX, sw.minY)],
+        [px(sw.maxX, sw.maxY), py(sw.maxX, sw.maxY)],
+        [px(sw.minX, sw.maxY), py(sw.minX, sw.maxY)],
+      ]);
     }
     for (final f in rep.stairs) {
-      w.rect('0stairs', px(f.x0), py(f.y0), px(f.x1), py(f.y1));
+      w.poly('0stairs', [
+        [px(f.x0, f.y0), py(f.x0, f.y0)],
+        [px(f.x1, f.y0), py(f.x1, f.y0)],
+        [px(f.x1, f.y1), py(f.x1, f.y1)],
+        [px(f.x0, f.y1), py(f.x0, f.y1)],
+      ]);
       if (f.treads > 1) {
         final horiz = (f.x1 - f.x0) >= (f.y1 - f.y0);
         for (var k = 1; k < f.treads; k++) {
           final t = k / f.treads;
           if (horiz) {
             final x = f.x0 + (f.x1 - f.x0) * t;
-            w.line('0stairs', px(x), py(f.y0), px(x), py(f.y1));
+            w.line('0stairs', px(x, f.y0), py(x, f.y0), px(x, f.y1), py(x, f.y1));
           } else {
             final y = f.y0 + (f.y1 - f.y0) * t;
-            w.line('0stairs', px(f.x0), py(y), px(f.x1), py(y));
+            w.line('0stairs', px(f.x0, y), py(f.x0, y), px(f.x1, y), py(f.x1, y));
           }
         }
       }
@@ -6116,12 +6298,14 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   }
 
   // ---- S1: foundation and column plan on his geometry
-  w.sheet('1', '$total', 'FOUNDATION AND COLUMN PLAN', 'read from ${rep.columns.length} columns in the file');
+  final s1 = fitPlan();
+  w.sheet('1', '$total', 'FOUNDATION AND COLUMN PLAN',
+      'read from ${rep.columns.length} columns in the file', scale: s1);
   planGeom();
-  w.text('TEXT', 1.0, 3.4, 0.24, 'AXES: ${rep.xAxes.length} x ${rep.yAxes.length}   COLUMNS: ${rep.columns.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   SLAB PANELS: ${rep.slabs.length}');
-  w.text('TEXT', 1.0, 2.9, 0.20, 'PLAN EXTENT: ${dec(pw0)} x ${dec(ph0)} m   SCALE 1:${(1 / sc).round()}   SHEET UNITS: METRES');
-  w.text('TEXT', 1.0, 2.4, 0.20,
-      'SHEAR WALLS: ${rep.shearWalls.length}${rep.shearWalls.isEmpty ? '' : ' (${dec(rep.wallThickness * 100)} x ${dec(rep.wallLength / rep.shearWalls.length * 100)} cm)'}   STAIRS: ${rep.stairs.length} FLIGHT(S)${rep.stairs.isEmpty ? '' : ' - ${rep.stairs.map((f) => '${f.treads} TREADS').join(', ')}'}');
+  w.text('TEXT', 1.4, 3.05, 0.24, 'AXES: ${rep.xAxes.length} x ${rep.yAxes.length}   COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   SLAB PANELS: ${rep.slabs.length}');
+  w.text('TEXT', 1.4, 2.62, 0.20, 'OVERALL ${dec(pw0)} x ${dec(ph0)} m OUTER FACES   |   ${dec(rep.spanX)} x ${dec(rep.spanY)} m BETWEEN AXES   |   SCALE 1:${scaleDen.round()}${rotated ? ' (PLAN TURNED 90)' : ''}');
+  w.text('TEXT', 1.4, 2.19, 0.20,
+      'STAIRS: ${rep.stairs.length} FLIGHT(S) READ FROM THE TREAD LINES${rep.stairs.isEmpty ? '' : ' - ${rep.stairs.map((f) => '${f.treads} TREADS').join(', ')}'} - CHECK AGAINST THE DRAWING');
   w.text('TEXT', 0.8, 0.95, 0.18, prelim);
 
   // ---- S2: footing schedule, sized from the column, labelled preliminary
@@ -6172,7 +6356,9 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   w.text('TEXT', 0.8, 0.95, 0.18, prelim);
 
   // ---- S4: slab panels and thickness
-  w.sheet('4', '$total', 'SLAB PANELS AND THICKNESS', 'panels from the beam lines in the file');
+  final s4 = fitPlan();
+  w.sheet('4', '$total', 'SLAB PANELS AND THICKNESS',
+      'panels from the beam lines in the file', scale: s4);
   planGeom(withBays: true);
   final srows = <List<String>>[];
   for (var i = 0; i < plan.bays.length && i < 24; i++) {
