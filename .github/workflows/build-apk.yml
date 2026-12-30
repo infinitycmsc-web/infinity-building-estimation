@@ -70,25 +70,6 @@ jobs:
           flutter pub get
           flutter build apk --release 2>&1 | tee build.log
 
-      - name: Record the build error where the agent can read it
-        if: failure()
-        run: |
-          set +e
-          {
-            echo "=== tail of build.log"
-            tail -80 build.log 2>/dev/null
-            echo "=== key.properties (passwords masked)"
-            sed -E 's/(Password=).*/\1***/' android/key.properties 2>/dev/null
-            echo "=== gradle file"
-            sed -n '1,90p' android/app/build.gradle.kts 2>/dev/null
-          } > ci-error.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B ci-log
-          git add -f ci-error.txt
-          git commit -m "ci: build error" || exit 0
-          git push -f origin ci-log
-
       - name: Sign the release APK with the upload key and verify it
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -98,17 +79,20 @@ jobs:
           if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ]; then
             echo "signing secrets are missing"; exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.p12"
+          KEYSTORE_B64=$(printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ')
+          KEYSTORE_PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload-keystore.p12"
           BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | tail -1)
           APK=build/app/outputs/flutter-apk/app-release.apk
           "${BT}apksigner" sign \
             --ks "$RUNNER_TEMP/upload-keystore.p12" \
             --ks-type PKCS12 \
             --ks-key-alias upload \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" \
-            --key-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-pass "pass:$KEYSTORE_PW" \
+            --key-pass "pass:$KEYSTORE_PW" \
             --out build/app/outputs/flutter-apk/app-release-signed.apk \
-            "$APK"
+            "$APK" 2>&1 | tee -a build.log
+          test -f build/app/outputs/flutter-apk/app-release-signed.apk
           mv build/app/outputs/flutter-apk/app-release-signed.apk "$APK"
           "${BT}apksigner" verify --print-certs "$APK" | tee /tmp/certs.txt
           grep -qi "A5:D8:B0:65:FC:C2:BD:82:B1:63:49:B7:F7:68:91:17:13:77:39:AB:58:7A:8A:2F:80:89:C9:32:7B:15:DC:BF" /tmp/certs.txt \
@@ -145,3 +129,22 @@ jobs:
           git add -f app
           git commit -m "web preview build" || echo "nothing to commit"
           git push
+
+      - name: Record the build error where the agent can read it
+        if: failure()
+        run: |
+          set +e
+          {
+            echo "=== tail of build.log"
+            tail -80 build.log 2>/dev/null
+            echo "=== key.properties (passwords masked)"
+            sed -E 's/(Password=).*/\1***/' android/key.properties 2>/dev/null
+            echo "=== gradle file"
+            sed -n '1,90p' android/app/build.gradle.kts 2>/dev/null
+          } > ci-error.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f ci-error.txt
+          git commit -m "ci: build error" || exit 0
+          git push -f origin ci-log
