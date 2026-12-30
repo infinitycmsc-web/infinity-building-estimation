@@ -3624,6 +3624,18 @@ class DxfBeamInfo {
       [this.x1 = 0, this.y1 = 0, this.x2 = 0, this.y2 = 0]);
 }
 
+/// One stair flight read off the drawing: its rectangle, the treads counted in it
+/// and where the information came from (a stair layer, or the tread lines).
+class StairFlight {
+  final double x0, y0, x1, y1;
+  final int treads;
+  final String source;
+  const StairFlight(this.x0, this.y0, this.x1, this.y1, this.treads, this.source);
+  double get width => math.min(x1 - x0, y1 - y0);
+  double get length => math.max(x1 - x0, y1 - y0);
+  double get area => (x1 - x0).abs() * (y1 - y0).abs();
+}
+
 class DxfReport {
   final int entityCount;
   final Map<String, int> layers;
@@ -3631,6 +3643,8 @@ class DxfReport {
   final int duplicatesDropped;
   final List<int> blocks;
   final List<DxfEnt> columns;
+  final List<DxfEnt> shearWalls;
+  final List<StairFlight> stairs;
   final List<double> xAxes;
   final List<double> yAxes;
   final List<DxfSlabInfo> slabs;
@@ -3648,6 +3662,8 @@ class DxfReport {
     required this.duplicatesDropped,
     required this.blocks,
     required this.columns,
+    this.shearWalls = const [],
+    this.stairs = const [],
     required this.xAxes,
     required this.yAxes,
     required this.slabs,
@@ -3660,14 +3676,35 @@ class DxfReport {
     required this.unread,
   });
   double get slabArea => slabs.fold<double>(0, (a, s) => a + s.area);
+  double get wallLength => shearWalls.fold<double>(
+      0, (a, w) => a + math.max(w.maxX - w.minX, w.maxY - w.minY));
+  double get wallThickness => shearWalls.isEmpty
+      ? 0
+      : shearWalls
+              .map((w) => math.min(w.maxX - w.minX, w.maxY - w.minY))
+              .reduce((a, b) => a + b) /
+          shearWalls.length;
   double get beamLength => beams.fold<double>(0, (a, b) => a + b.length);
   double get spanX => xAxes.length < 2 ? 0 : xAxes.last - xAxes.first;
   double get spanY => yAxes.length < 2 ? 0 : yAxes.last - yAxes.first;
 }
 
-bool _isColLayer(String l) => RegExp(r'col|عمود|كولوم', caseSensitive: false).hasMatch(l);
-bool _isVoidLayer(String l) => RegExp(r'void|فتح|open|hole', caseSensitive: false).hasMatch(l);
-bool _isWallLayer(String l) => RegExp(r'wall|حائط|طوب', caseSensitive: false).hasMatch(l);
+bool _isColLayer(String l) =>
+    RegExp(r'col|عمود|كولوم', caseSensitive: false).hasMatch(l);
+bool _isVoidLayer(String l) =>
+    RegExp(r'void|فتح|open|hole', caseSensitive: false).hasMatch(l);
+bool _isWallLayer(String l) => RegExp(r'wall|shear|حائط|طوب|قص', caseSensitive: false).hasMatch(l);
+bool _isSlabLayer(String l) =>
+    RegExp(r'slab|بلاط|(?:^|[^a-z])s\d{2}', caseSensitive: false).hasMatch(l);
+bool _isBeamLayer(String l) =>
+    RegExp(r'beam|كمر|(?:^|[^a-z])b\d{2}', caseSensitive: false).hasMatch(l);
+bool _isStairLayer(String l) =>
+    RegExp(r'stair|step|سلم|سلالم|درج', caseSensitive: false).hasMatch(l);
+/// Layers that carry notes, dimensions, frames or axis bubbles: nothing on them is
+/// a structural element, whatever its size.
+bool _isAnnotationLayer(String l) => RegExp(r'text|dim|title|sheet|mark|rebar|axis|محور',
+        caseSensitive: false)
+    .hasMatch(l);
 double _beamWidth(String l) {
   final m = RegExp(r'(?:^|[^a-z])b\s*(\d{2})(?!\d)', caseSensitive: false).firstMatch(l);
   return m == null ? 0 : (double.tryParse(m.group(1)!) ?? 0) / 100;
@@ -3809,24 +3846,54 @@ DxfReport analyseDxf(String raw) {
     }
   }
 
-  // columns
-  final colEnts = parsed.where((p) => p.type == 'LWPOLYLINE' && _isColLayer(p.layer)).toList();
-  final kept = <DxfEnt>[];
-  var dropped = 0;
-  for (final c in colEnts) {
-    if (kept.any((k) => (k.cx - c.cx).abs() <= 0.02 && (k.cy - c.cy).abs() <= 0.02)) {
-      dropped++;
-    } else {
-      kept.add(c);
+  // ---- element classification -------------------------------------------------
+  // Size decides first, layer name second. His drawing carries one column on the
+  // slab layer 0S20, so a layer test alone loses it: a closed polyline that is
+  // column-sized is a column wherever it is drawn.
+  bool colShaped(DxfEnt p) {
+    if (p.type != 'LWPOLYLINE' || !p.closed) return false;
+    final big = math.max(p.w, p.h), small = math.min(p.w, p.h);
+    if (small < 0.10 || big < 0.15 || big > 1.60) return false;
+    return big / small <= 9.0;
+  }
+
+  bool wallShaped(DxfEnt p) {
+    if (p.type != 'LWPOLYLINE' || !p.closed) return false;
+    final big = math.max(p.w, p.h), small = math.min(p.w, p.h);
+    return small >= 0.08 && small <= 0.45 && big > 1.60 && big <= 9.0;
+  }
+
+  final colEnts = <DxfEnt>[];
+  final wallEnts = <DxfEnt>[];
+  for (final p in parsed) {
+    if (_isVoidLayer(p.layer) || _isAnnotationLayer(p.layer)) continue;
+    if (colShaped(p)) {
+      colEnts.add(p);
+    } else if (wallShaped(p) ||
+        (_isWallLayer(p.layer) && p.type == 'LWPOLYLINE' && p.closed)) {
+      wallEnts.add(p);
     }
   }
+
+  List<DxfEnt> dedupe(List<DxfEnt> items) => <DxfEnt>[
+        for (var i = 0; i < items.length; i++)
+          if (!items
+              .take(i)
+              .any((k) => (k.cx - items[i].cx).abs() <= 0.02 && (k.cy - items[i].cy).abs() <= 0.02))
+            items[i]
+      ];
+
+  final kept = dedupe(colEnts);
+  var dropped = colEnts.length - kept.length;
+  final wallsKept = dedupe(wallEnts);
+
   // split duplicated blocks by the widest x gap
   var blocks = <int>[];
   var columns = kept;
+  var cut = double.nan;
   if (kept.length > 2) {
     final xs = kept.map((c) => c.cx).toList()..sort();
     var gap = 0.0;
-    var cut = 0.0;
     for (var i = 1; i < xs.length; i++) {
       if (xs[i] - xs[i - 1] > gap) {
         gap = xs[i] - xs[i - 1];
@@ -3838,8 +3905,11 @@ DxfReport analyseDxf(String raw) {
       final right = kept.where((c) => c.cx >= cut).toList();
       blocks = [left.length, right.length];
       columns = left; // analyse the first block; the copy is reported, not counted
+    } else {
+      cut = double.nan;
     }
   }
+  var shearWalls = cut.isNaN ? wallsKept : wallsKept.where((w) => w.cx < cut).toList();
 
   List<double> cluster(Iterable<double> vals, double tol) {
     final out = <double>[];
@@ -3857,32 +3927,71 @@ DxfReport analyseDxf(String raw) {
   final beams = <DxfBeamInfo>[];
   var voidsArea = 0.0;
   var voidsCount = 0;
-  final minX = columns.isEmpty ? 0.0 : columns.map((c) => c.minX).reduce((a, b) => math.min(a, b));
-  final maxX = columns.isEmpty ? 1.0 : columns.map((c) => c.maxX).reduce((a, b) => math.max(a, b));
-  bool inBlock(DxfEnt p) => p.cx >= minX - 2 && p.cx <= maxX + 2;
+  bool inBlock(DxfEnt p) => cut.isNaN || p.cx < cut;
+  final used = <DxfEnt>{...colEnts, ...wallEnts};
+  final stairEnts = <DxfEnt>[];
   for (final p in parsed) {
+    if (used.contains(p)) continue;
+    if (_isStairLayer(p.layer) && !_isAnnotationLayer(p.layer)) {
+      stairEnts.add(p);
+      continue;
+    }
     if (_isVoidLayer(p.layer)) {
       if (!inBlock(p)) continue;
       voidsCount++;
       voidsArea += p.area;
       continue;
     }
-    if (_slabThickness(p.layer) > 0 && p.type == 'LWPOLYLINE') {
+    if (_isSlabLayer(p.layer) && p.type == 'LWPOLYLINE') {
       if (!inBlock(p)) continue;
       final pts = <List<double>>[];
       for (var i = 0; i < p.xs.length; i++) pts.add([p.xs[i], p.ys[i]]);
       slabs.add(DxfSlabInfo(p.layer, p.area, p.closed, _slabThickness(p.layer), pts));
       continue;
     }
-    if (_beamWidth(p.layer) > 0) {
+    if (_isBeamLayer(p.layer)) {
       if (!inBlock(p)) continue;
-      final len = p.type == 'LINE' ? math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2)) : math.max(p.w, p.h);
+      final bw = _beamWidth(p.layer);
+      final w = bw > 0 ? bw : 0.25;
+      final len = p.type == 'LINE'
+          ? math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2))
+          : math.max(p.w, p.h);
       if (p.type == 'LINE' && p.xs.length > 1) {
-        beams.add(DxfBeamInfo(p.layer, _beamWidth(p.layer), len, p.xs[0], p.ys[0], p.xs[1], p.ys[1]));
+        beams.add(DxfBeamInfo(p.layer, w, len, p.xs[0], p.ys[0], p.xs[1], p.ys[1]));
       } else {
-        beams.add(DxfBeamInfo(p.layer, _beamWidth(p.layer), len, p.minX, p.minY, p.maxX, p.maxY));
+        beams.add(DxfBeamInfo(p.layer, w, len, p.minX, p.minY, p.maxX, p.maxY));
       }
     }
+  }
+
+  // stairs: the stair layer when the drawing has one, otherwise the tread lines
+  var stairs = <StairFlight>[];
+  if (stairEnts.isNotEmpty) {
+    final boxes = <List<double>>[];
+    for (final p in stairEnts) {
+      if (!inBlock(p)) continue;
+      var merged = false;
+      for (final b in boxes) {
+        if (p.minX <= b[2] + 0.6 &&
+            p.maxX >= b[0] - 0.6 &&
+            p.minY <= b[3] + 0.6 &&
+            p.maxY >= b[1] - 0.6) {
+          b[0] = math.min(b[0], p.minX);
+          b[1] = math.min(b[1], p.minY);
+          b[2] = math.max(b[2], p.maxX);
+          b[3] = math.max(b[3], p.maxY);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) boxes.add([p.minX, p.minY, p.maxX, p.maxY]);
+    }
+    for (final b in boxes) {
+      final treads = countTreads(parsed, b[0], b[1], b[2], b[3]);
+      stairs.add(StairFlight(b[0], b[1], b[2], b[3], treads, 'layer'));
+    }
+  } else {
+    stairs = findTreadFlights(parsed.where(inBlock).toList());
   }
 
   return DxfReport(
@@ -3892,6 +4001,8 @@ DxfReport analyseDxf(String raw) {
     duplicatesDropped: dropped,
     blocks: blocks,
     columns: columns,
+    shearWalls: shearWalls,
+    stairs: stairs,
     xAxes: xAxes,
     yAxes: yAxes,
     slabs: slabs,
@@ -3903,6 +4014,91 @@ DxfReport analyseDxf(String raw) {
     unitsCode: insunits,
     unread: unread.toSet().toList(),
   );
+}
+
+/// Treads are the short parallel lines of a stair, evenly spaced along the flight.
+/// Counting them is what tells the app how many steps a flight has.
+int countTreads(List<DxfEnt> ents, double x0, double y0, double x1, double y1) {
+  final segs = <DxfEnt>[];
+  for (final p in ents) {
+    if (p.type != 'LINE' || p.xs.length < 2) continue;
+    final dx = p.xs[1] - p.xs[0], dy = p.ys[1] - p.ys[0];
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 0.15 || len > 2.20) continue;
+    if (p.cx < x0 - 0.2 || p.cx > x1 + 0.2 || p.cy < y0 - 0.2 || p.cy > y1 + 0.2) continue;
+    segs.add(p);
+  }
+  var best = 0;
+  final byAngle = <int, List<DxfEnt>>{};
+  for (final s in segs) {
+    final ang = ((math.atan2(s.ys[1] - s.ys[0], s.xs[1] - s.xs[0]) * 180 / math.pi) + 180) % 180;
+    byAngle.putIfAbsent(ang.round(), () => []).add(s);
+  }
+  byAngle.forEach((a, list) {
+    if (list.length < 4) return;
+    final rad = a * math.pi / 180;
+    final nx = -math.sin(rad), ny = math.cos(rad);
+    final ds = list.map((s) => s.cx * nx + s.cy * ny).toList()..sort();
+    var run = 1;
+    for (var i = 1; i < ds.length; i++) {
+      final d = ds[i] - ds[i - 1];
+      if (d >= 0.18 && d <= 0.40) {
+        run++;
+        if (run > best) best = run;
+      } else {
+        run = 1;
+      }
+    }
+  });
+  return best;
+}
+
+/// No stair layer in the file: find the flights from the tread lines alone.
+List<StairFlight> findTreadFlights(List<DxfEnt> ents) {
+  final out = <StairFlight>[];
+  final byAngle = <int, List<DxfEnt>>{};
+  for (final p in ents) {
+    if (p.type != 'LINE' || p.xs.length < 2) continue;
+    final dx = p.xs[1] - p.xs[0], dy = p.ys[1] - p.ys[0];
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 0.15 || len > 2.20) continue;
+    final ang = ((math.atan2(dy, dx) * 180 / math.pi) + 180) % 180;
+    byAngle.putIfAbsent(ang.round(), () => []).add(p);
+  }
+  byAngle.forEach((a, list) {
+    if (list.length < 6) return;
+    final rad = a * math.pi / 180;
+    final nx = -math.sin(rad), ny = math.cos(rad);
+    final sorted = list.toList()
+      ..sort((p, q) =>
+          (p.cx * nx + p.cy * ny).compareTo(q.cx * nx + q.cy * ny));
+    var run = <DxfEnt>[sorted.first];
+    void closeRun() {
+      if (run.length < 6) return;
+      var x0 = run.first.minX, x1 = run.first.maxX;
+      var y0 = run.first.minY, y1 = run.first.maxY;
+      for (final s in run) {
+        x0 = math.min(x0, s.minX);
+        x1 = math.max(x1, s.maxX);
+        y0 = math.min(y0, s.minY);
+        y1 = math.max(y1, s.maxY);
+      }
+      out.add(StairFlight(x0, y0, x1, y1, run.length, 'treads'));
+    }
+
+    for (var i = 1; i < sorted.length; i++) {
+      final d = (sorted[i].cx * nx + sorted[i].cy * ny) -
+          (sorted[i - 1].cx * nx + sorted[i - 1].cy * ny);
+      if (d >= 0.18 && d <= 0.40) {
+        run.add(sorted[i]);
+      } else {
+        closeRun();
+        run = <DxfEnt>[sorted[i]];
+      }
+    }
+    closeRun();
+  });
+  return out;
 }
 
 class DxfPlanPainter extends CustomPainter {
@@ -3943,6 +4139,39 @@ class DxfPlanPainter extends CustomPainter {
       )..layout();
       tp.paint(canvas, rect.center - Offset(tp.width / 2, tp.height / 2));
     }
+    final wf = Paint()..color = const Color(0x551E8E5A);
+    final wl = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xFF1E8E5A)
+      ..strokeWidth = 1.4;
+    for (final w in r.shearWalls) {
+      final rect = Rect.fromPoints(pt(w.minX, w.maxY), pt(w.maxX, w.minY));
+      canvas.drawRect(rect, wf);
+      canvas.drawRect(rect, wl);
+    }
+    final sf = Paint()..color = const Color(0x332F6FD0);
+    final sl = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xFF2F6FD0)
+      ..strokeWidth = 1.0;
+    for (final f in r.stairs) {
+      final rect = Rect.fromPoints(pt(f.x0, f.y1), pt(f.x1, f.y0));
+      canvas.drawRect(rect, sf);
+      canvas.drawRect(rect, sl);
+      if (f.treads > 1) {
+        final horizontal = (f.x1 - f.x0) >= (f.y1 - f.y0);
+        for (var k = 1; k < f.treads; k++) {
+          final t = k / f.treads;
+          final p1 = horizontal
+              ? pt(f.x0 + (f.x1 - f.x0) * t, f.y0)
+              : pt(f.x0, f.y0 + (f.y1 - f.y0) * t);
+          final p2 = horizontal
+              ? pt(f.x0 + (f.x1 - f.x0) * t, f.y1)
+              : pt(f.x1, f.y0 + (f.y1 - f.y0) * t);
+          canvas.drawLine(p1, p2, sl);
+        }
+      }
+    }
     final ap = Paint()
       ..color = const Color(0xFF9AA6B4)
       ..strokeWidth = 0.8;
@@ -3972,27 +4201,43 @@ class _DxfPageState extends State<DxfPage> {
 
   Future<void> _exportSheets(DxfReport r, BuildContext context) async {
     setState(() => _busy = true);
+    String? pdfProblem;
     try {
       final plan = analysePlan(r);
       final out = buildSheetsFromPlan(r, plan);
-      final dxf = out.finish();
-      final pdfBytes = await buildSheetsPdf(out);
       final dir = await getTemporaryDirectory();
       final base = 'INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}';
+      // the DXF is written first: if the PDF cannot be built he still gets the sheets
       final f1 = File('${dir.path}/$base.dxf');
-      final f2 = File('${dir.path}/$base.pdf');
-      await f1.writeAsString(dxf, flush: true);
-      await f2.writeAsBytes(pdfBytes, flush: true);
-      await Share.shareXFiles([XFile(f1.path), XFile(f2.path)],
-          subject: 'INFINITY - الشيتات السبعة',
-          text: 'سبعة شيتات من الملف الذي حملته: DXF و PDF. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
+      await f1.writeAsString(out.finish(), flush: true);
+      try {
+        final pdfBytes = await buildSheetsPdf(out);
+        final f2 = File('${dir.path}/$base.pdf');
+        await f2.writeAsBytes(pdfBytes, flush: true);
+        await Share.shareXFiles([XFile(f1.path), XFile(f2.path)],
+            subject: 'INFINITY - الشيتات السبعة',
+            text: 'سبعة شيتات من الملف الذي حملته: DXF و PDF. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
+      } catch (e) {
+        pdfProblem = e.toString();
+        await Share.shareXFiles([XFile(f1.path)],
+            subject: 'INFINITY - الشيتات السبعة (DXF)',
+            text: 'الشيتات بصيغة DXF من الملف الذي حملته. تعذّر إنشاء نسخة PDF على هذا الجهاز، وملف DXF يعمل على أي برنامج أوتوكاد.');
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('تعذر إنشاء الشيتات')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذر إنشاء الشيتات: $e'),
+          duration: const Duration(seconds: 10),
+        ));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+    if (pdfProblem != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تم حفظ DXF. تعذّر PDF: $pdfProblem'),
+        duration: const Duration(seconds: 12),
+      ));
     }
   }
 
@@ -4124,7 +4369,10 @@ class _DxfPageState extends State<DxfPage> {
               ]),
               const SizedBox(height: 12),
               _card('الأعمدة والتنقية', [
-                'كيانات الأعمدة في الملف: ${n(r.columnsRaw)}',
+                'كيانات العمود في الملف: ${n(r.columnsRaw)}',
+                if (r.columns.any((c) => !_isColLayer(c.layer)))
+                  'منها ${n(r.columns.where((c) => !_isColLayer(c.layer)).length)} عمودًا على طبقة غير طبقة الأعمدة ('
+                      '${r.columns.where((c) => !_isColLayer(c.layer)).map((c) => c.layer).toSet().join('، ')}) — أُخذت بالقياس لا بالطبقة',
                 'حُذف كمكرر: ${n(r.duplicatesDropped)}',
                 if (r.blocks.length > 1)
                   'الملف فيه ${r.blocks.length} بلوكات (${r.blocks.join(' + ')}) — حللت الأول فقط'
@@ -4145,6 +4393,17 @@ class _DxfPageState extends State<DxfPage> {
                   child: CustomPaint(painter: DxfPlanPainter(r), size: Size.infinite),
                 ),
               ),
+              const SizedBox(height: 12),
+              _card('الحوائط القصية والسلالم', [
+                'الحوائط القصية: ${n(r.shearWalls.length)}'
+                    '${r.shearWalls.isEmpty ? '' : ' — سماكة ${dec(r.wallThickness * 100)} سم، طول ${dec(r.wallLength)} م'}',
+                for (final w in r.shearWalls)
+                  'حائط ${dec(math.min(w.maxX - w.minX, w.maxY - w.minY) * 100)} × ${dec(math.max(w.maxX - w.minX, w.maxY - w.minY) * 100)} سم — ${w.layer}',
+                'السلالم: ${n(r.stairs.length)} قلبة'
+                    '${r.stairs.isEmpty ? '' : ' — ${r.stairs.map((f) => '${n(f.treads)} درجة').join(' / ')}'}',
+                for (final f in r.stairs)
+                  'قلبة ${dec(f.width)} × ${dec(f.length)} م — ${f.treads} درجة (${f.source == 'layer' ? 'من طبقة السلم' : 'من خطوات الرسم'})',
+              ]),
               const SizedBox(height: 12),
               _card('البلاطات', [
                 'عدد اللوحات: ${n(r.slabs.length)} — المساحة ${dec(r.slabArea)} م²',
@@ -4398,9 +4657,15 @@ List<FootingType> footingTypes(List<Footing> feet) {
 }
 
 // ======================= DXF writer =======================
+/// True when the string carries Arabic letters, which the PDF path has to draw
+/// through the text shaper instead of raw glyph codes.
+bool hasArabic(String s) =>
+    s.runes.any((r) => (r >= 0x0600 && r <= 0x06FF) || (r >= 0xFB50 && r <= 0xFEFF));
+
 class DxfOut {
   final StringBuffer b = StringBuffer();
   final List<Map<String, dynamic>> ents = [];
+  final List<Map<String, dynamic>> arabic = [];
   double ox = 0, oy = 0;
   int sheets = 0;
   static String f(double v) => v.toStringAsFixed(4);
@@ -4445,6 +4710,9 @@ class DxfOut {
 
   void text(String layer, double x, double y, double h, String t) {
     ents.add({'t': 'T', 's': sheets - 1, 'x': x + ox, 'y': y + oy, 'h': h, 'txt': t});
+    if (hasArabic(t)) {
+      arabic.add({'s': sheets - 1, 'x': x + ox, 'y': y + oy, 'h': h, 'txt': t});
+    }
     _p(0, 'TEXT');
     _p(8, layer);
     _p(10, f(x + ox));
@@ -4474,6 +4742,8 @@ class DxfOut {
     text('TITLE', x0 + 0.15, y0 + th - 1.75, 0.26, title);
     text('TITLE', x0 + 0.15, y0 + th - 2.45, 0.18, sub);
     text('TITLE', x0 + 0.15, y0 + 0.20, 0.16, 'SCALE 1:50   UNITS: METRES   SHEET $num OF $total');
+    // the one Arabic line on every sheet: the results are preliminary
+    text('TEXT', 0.8, 1.45, 0.19, 'النتائج مبدئية وللمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي');
   }
 
   String finish() {
@@ -4487,7 +4757,7 @@ class DxfOut {
     const layers = [
       ['0cols', 7], ['0foot', 8], ['0b25', 5], ['0b12', 4], ['0s20', 3], ['0s12', 6],
       ['0voids', 9], ['0wall', 1], ['REBAR', 1], ['MARK', 30], ['DIM', 8],
-      ['TEXT', 7], ['TITLE', 7], ['SHEET', 7], ['AXIS', 8]
+      ['TEXT', 7], ['TITLE', 7], ['SHEET', 7], ['AXIS', 8], ['0stairs', 4]
     ];
     sb.write('0\nTABLE\n2\nLAYER\n70\n${layers.length}\n');
     for (final l in layers) {
@@ -5544,6 +5814,26 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
     for (final c in rep.columns) {
       w.rect('0cols', px(c.minX), py(c.minY), px(c.maxX), py(c.maxY));
     }
+    // shear walls and stairs: drawn because they are in his file
+    for (final sw in rep.shearWalls) {
+      w.rect('0wall', px(sw.minX), py(sw.minY), px(sw.maxX), py(sw.maxY));
+    }
+    for (final f in rep.stairs) {
+      w.rect('0stairs', px(f.x0), py(f.y0), px(f.x1), py(f.y1));
+      if (f.treads > 1) {
+        final horiz = (f.x1 - f.x0) >= (f.y1 - f.y0);
+        for (var k = 1; k < f.treads; k++) {
+          final t = k / f.treads;
+          if (horiz) {
+            final x = f.x0 + (f.x1 - f.x0) * t;
+            w.line('0stairs', px(x), py(f.y0), px(x), py(f.y1));
+          } else {
+            final y = f.y0 + (f.y1 - f.y0) * t;
+            w.line('0stairs', px(f.x0), py(y), px(f.x1), py(y));
+          }
+        }
+      }
+    }
   }
 
   // ---- S1: foundation and column plan on his geometry
@@ -5551,6 +5841,8 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   planGeom();
   w.text('TEXT', 1.0, 3.4, 0.24, 'AXES: ${rep.xAxes.length} x ${rep.yAxes.length}   COLUMNS: ${rep.columns.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   SLAB PANELS: ${rep.slabs.length}');
   w.text('TEXT', 1.0, 2.9, 0.20, 'PLAN EXTENT: ${dec(pw0)} x ${dec(ph0)} m   SCALE 1:${(1 / sc).round()}   SHEET UNITS: METRES');
+  w.text('TEXT', 1.0, 2.4, 0.20,
+      'SHEAR WALLS: ${rep.shearWalls.length}${rep.shearWalls.isEmpty ? '' : ' (${dec(rep.wallThickness * 100)} x ${dec(rep.wallLength / rep.shearWalls.length * 100)} cm)'}   STAIRS: ${rep.stairs.length} FLIGHT(S)${rep.stairs.isEmpty ? '' : ' - ${rep.stairs.map((f) => '${f.treads} TREADS').join(', ')}'}');
   w.text('TEXT', 0.8, 0.95, 0.18, prelim);
 
   // ---- S2: footing schedule, sized from the column, labelled preliminary
@@ -5659,7 +5951,8 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   line('4. Beam widths not carried by the file are taken as the layer value or the default; check them.');
   line('5. Footing sizes on sheet 2 come from the column size, not from a soil design.');
   line('6. Slab thickness comes from the layer name where present, else it is stated as assumed.');
-  line('7. This package is generated from the DXF the user loaded; it is not a design.');
+  line('7. Shear walls: ${rep.shearWalls.length} read from the file; stairs: ${rep.stairs.length} flight(s).');
+  line('8. This package is generated from the DXF the user loaded; it is not a design.');
   line(prelim);
   return w;
 }
@@ -5677,54 +5970,77 @@ Future<Uint8List> buildSheetsPdf(DxfOut out) async {
   final font = pw.Font.ttf(data);
   final doc = pw.Document();
   const sheetW = 30.0, sheetH = 20.0;
+  // a little under the A3 landscape content box, so the paint box is exactly this
+  const boxW = 1174.0, boxH = 825.0;
+  final sx = boxW / sheetW, sy = boxH / sheetH;
   for (var s = 0; s < out.sheets; s++) {
-    final ents = out.ents.where((e) => e['s'] == s).toList();
+    final ents = out.ents
+        .where((e) => e['s'] == s)
+        .where((e) => !(e['t'] == 'T' && hasArabic(e['txt'] as String)))
+        .toList();
+    final ar = out.arabic.where((a) => a['s'] == s).toList();
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat.a3.landscape,
       margin: const pw.EdgeInsets.all(8),
-      build: (ctx) => pw.CustomPaint(
-        size: PdfPoint(1190, 793),
-        painter: (canvas, size) {
-          final sx = size.x / sheetW, sy = size.y / sheetH;
-          double tx(double x) => x * sx;
-          double ty(double y) => size.y - y * sy;
-          canvas.setColor(PdfColors.black);
-          canvas.setLineWidth(0.7);
-          for (final e in ents) {
-            final t = e['t'];
-            if (t == 'L') {
-              canvas.drawLine(tx(e['x1'] as double), ty(e['y1'] as double),
-                  tx(e['x2'] as double), ty(e['y2'] as double));
-            } else if (t == 'P') {
-              final pts = (e['pts'] as List).cast<List>();
-              for (var i = 0; i < pts.length; i++) {
-                final a = pts[i];
-                final b = pts[(i + 1) % pts.length];
-                if (i == pts.length - 1 && e['c'] != true) break;
-                canvas.drawLine(tx(a[0] as double), ty(a[1] as double),
-                    tx(b[0] as double), ty(b[1] as double));
+      build: (ctx) {
+        // Font.ttf() returns the Font wrapper; the graphics canvas needs the
+        // PdfFont the document carries, so ask the wrapper for it
+        final pf = font.getFont(ctx);
+        double tx(double x) => x * sx;
+        double ty(double y) => boxH - y * sy;
+        return pw.Stack(children: [
+          pw.CustomPaint(
+            size: PdfPoint(boxW, boxH),
+            painter: (canvas, size) {
+              canvas.setColor(PdfColors.black);
+              canvas.setLineWidth(0.7);
+              for (final e in ents) {
+                final t = e['t'];
+                if (t == 'L') {
+                  canvas.drawLine(tx(e['x1'] as double), ty(e['y1'] as double),
+                      tx(e['x2'] as double), ty(e['y2'] as double));
+                } else if (t == 'P') {
+                  final pts = (e['pts'] as List).cast<List>();
+                  for (var i = 0; i < pts.length; i++) {
+                    final a = pts[i];
+                    final b = pts[(i + 1) % pts.length];
+                    if (i == pts.length - 1 && e['c'] != true) break;
+                    canvas.drawLine(tx(a[0] as double), ty(a[1] as double),
+                        tx(b[0] as double), ty(b[1] as double));
+                  }
+                } else if (t == 'C') {
+                  final cx = e['x'] as double, cy = e['y'] as double, r = e['r'] as double;
+                  var prevX = cx + r, prevY = cy;
+                  for (var k = 1; k <= 16; k++) {
+                    final ang = k * math.pi / 8;
+                    final nx = cx + r * math.cos(ang), ny = cy + r * math.sin(ang);
+                    canvas.drawLine(tx(prevX), ty(prevY), tx(nx), ty(ny));
+                    prevX = nx;
+                    prevY = ny;
+                  }
+                } else if (t == 'T') {
+                  canvas.drawString(pf, (e['h'] as double) * sy * 1.35,
+                      e['txt'] as String, tx(e['x'] as double), ty(e['y'] as double));
+                }
               }
-            } else if (t == 'C') {
-              final cx = e['x'] as double, cy = e['y'] as double, r = e['r'] as double;
-              var prevX = cx + r, prevY = cy;
-              for (var k = 1; k <= 16; k++) {
-                final ang = k * math.pi / 8;
-                final nx = cx + r * math.cos(ang), ny = cy + r * math.sin(ang);
-                canvas.drawLine(tx(prevX), ty(prevY), tx(nx), ty(ny));
-                prevX = nx;
-                prevY = ny;
-              }
-            } else if (t == 'T') {
-              final h = (e['h'] as double) * sy * 1.35;
-              // pw.Font.ttf() is typed as Font; the object is a PdfTtfFont, which is
-              // what PdfGraphics.drawString takes, so hand it over dynamically
-              canvas.drawString(font as dynamic, h, e['txt'] as String,
-                  tx(e['x'] as double), ty(e['y'] as double));
-            }
-          }
-          canvas.strokePath();
-        },
-      ),
+              canvas.strokePath();
+            },
+          ),
+          // Arabic goes through the widget text layer, which joins the letters and
+          // runs right to left; drawString would print the raw isolated forms
+          for (final a in ar)
+            pw.Positioned(
+              left: tx(a['x'] as double),
+              top: ty(a['y'] as double) - (a['h'] as double) * sy * 1.05,
+              child: pw.Text(
+                a['txt'] as String,
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(
+                    font: font, fontSize: (a['h'] as double) * sy * 1.25),
+              ),
+            ),
+        ]);
+      },
     ));
   }
   return doc.save();
