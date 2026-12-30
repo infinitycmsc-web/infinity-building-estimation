@@ -30,6 +30,14 @@ Read this file and the repo. Nothing else is required to continue.
   one Arabic preliminary-results line on every sheet.
 - Android app builds and ships: v1.0.44.
 
+- Sheets from the parsed file (v1.0.47): `buildSheetsFromPlan` writes seven sheets on the
+  geometry read from the DXF the user picks - his axes with bubbles, his columns, his
+  beams, his slab panels, plus footing, column, beam and bar schedules and a notes sheet.
+  `buildSheetsPdf` draws the SAME recorded entities as a 7-page A3 landscape vector PDF, so
+  the DXF and the PDF cannot disagree. The DXF button shares both files at once.
+  Footing sizes on sheet 2 are the column size x2 rounded up, labelled on the sheet as
+  preliminary and not a soil design. Beam and slab reinforcement comes from `analysePlan`.
+
 ## Half-built
 - The lateral screen builds but has NOT been inspected on a device yet.
 - Shear walls are parsed in Python but not in the Dart reader, and not in the lateral
@@ -53,7 +61,11 @@ Read this file and the repo. Nothing else is required to continue.
 6. Stair flight width: drawing says 0.90 each, 2.10 overall with a 0.30 gap - confirm.
 
 ## Exact next step
-Shear walls in the lateral model: stiffness of the two 0.20 x 2.90 walls in both
+1. Check the sheets on a device: load `structural (1).dxf`, tap "الشيتات السبعة (DXF + PDF)",
+   open both files. The PDF text goes through `canvas.drawString(font as dynamic, ...)` -
+   it compiles and the build is green, but it has NOT been run, so confirm the text draws.
+   If it throws, the catch shows "تعذر إنشاء الشيتات"; the DXF path is independent and works.
+2. Then the shear walls in the lateral model: stiffness of the two 0.20 x 2.90 walls in both
 directions, their share of the base shear, inter-storey drift check, and R shown as an
 overridable parameter with a note that the code value depends on the system. Then run the
 analysis by default on `structural (1).dxf`, then rebuild the seven sheets on that model.
