@@ -5645,7 +5645,7 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
     maxYm = math.max(maxYm, col.maxY - rep.yAxes.first);
   }
   final planW = maxXm - minXm, planH = maxYm - minYm;
-  const bx0 = 74.0, bx1 = 946.0, by0 = 66.0, by1 = 752.0;
+  const bx0 = 146.0, bx1 = 900.0, by0 = 128.0, by1 = 712.0;
   final sc = math.min((bx1 - bx0) / planW, (by1 - by0) / planH);
   final ox = bx0 + ((bx1 - bx0) - planW * sc) / 2;
   final oy = by0 + ((by1 - by0) - planH * sc) / 2;
@@ -5658,6 +5658,49 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
 
   final xs = [for (final x in rep.xAxes) x - rep.xAxes.first];
   final ys = [for (final y in rep.yAxes) y - rep.yAxes.first];
+
+  // a beam runs between two adjacent axes along one grid line; anything else on
+  // the beam layer is an annotation that happens to sit there
+  bool onGridLine(double v, List<double> lines) => lines.any((a) => (a - v).abs() < 0.25);
+  bool spansAdjacent(double a, double b, List<double> lines) {
+    final lo = math.min(a, b), hi = math.max(a, b);
+    for (var i = 1; i < lines.length; i++) {
+      if ((lo - lines[i - 1]).abs() < 0.35 && (hi - lines[i]).abs() < 0.35) return true;
+    }
+    return false;
+  }
+
+  final beamsOnGrid = <DxfBeamInfo>[];
+  var beamsDropped = 0;
+  for (final bm in rep.beams) {
+    final bx1 = bm.x1 - rep.xAxes.first, by1 = bm.y1 - rep.yAxes.first;
+    final bx2 = bm.x2 - rep.xAxes.first, by2 = bm.y2 - rep.yAxes.first;
+    // a beam follows an axis, so it is square to the grid; a line that runs
+    // diagonally across bays is a leader or a note that sits on the beam layer
+    final square = (by1 - by2).abs() < 0.06 || (bx1 - bx2).abs() < 0.06;
+    final inside = [bx1, bx2].every((v) => v > minXm - 0.6 && v < maxXm + 0.6) &&
+        [by1, by2].every((v) => v > minYm - 0.6 && v < maxYm + 0.6);
+    if (square && inside) {
+      beamsOnGrid.add(bm);
+    } else {
+      beamsDropped++;
+    }
+  }
+
+  // what the file actually holds, counted from it
+  final colSizes = <String, int>{};
+  for (final col in rep.columns) {
+    // a column turned 90 degrees is the same column: sort its two sides
+    final a = (col.maxX - col.minX), b = (col.maxY - col.minY);
+    final lo = math.min(a, b), hi = math.max(a, b);
+    final key = '${lo.toStringAsFixed(2)} x ${hi.toStringAsFixed(2)}';
+    colSizes[key] = (colSizes[key] ?? 0) + 1;
+  }
+  final beamWidths = <String, int>{};
+  for (final bm in rep.beams) {
+    final key = '${(bm.width * 100).round()} CM';
+    beamWidths[key] = (beamWidths[key] ?? 0) + 1;
+  }
 
   doc.addPage(pw.Page(
     pageFormat: PdfPageFormat.a3.landscape,
@@ -5760,11 +5803,77 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
             // no room names: the file carries none, and a name made up by size
             // would be an invented room
 
+            // slab boundaries, where the file has closed panels
+            c.setColor(PdfColors.grey500);
+            c.setLineWidth(0.5);
+            for (final sl in rep.slabs) {
+              if (!sl.closed || sl.pts.length < 3) continue;
+              for (var i = 0; i < sl.pts.length; i++) {
+                final a = sl.pts[i];
+                final b = sl.pts[(i + 1) % sl.pts.length];
+                c.drawLine(gx(a[0] - rep.xAxes.first), gy(a[1] - rep.yAxes.first),
+                    gx(b[0] - rep.xAxes.first), gy(b[1] - rep.yAxes.first));
+              }
+            }
+            c.strokePath();
+
+            // beams, each on its own weight so a 25 cm beam reads heavier than a 12
+            for (final bm in beamsOnGrid) {
+              c.setColor(PdfColors.grey500);
+              c.setLineWidth(0.32);
+              c.drawLine(gx(bm.x1 - rep.xAxes.first), gy(bm.y1 - rep.yAxes.first),
+                  gx(bm.x2 - rep.xAxes.first), gy(bm.y2 - rep.yAxes.first));
+              c.strokePath();
+            }
+
+            // axis bubbles with the names the drawing writes, in rings outside
+            // the plan so two close axes never land on top of each other
+            void bubbles(List<DxfText> list, {required bool vertical}) {
+              final seen = <String>{};
+              final placed = <List<double>>[]; // [position along the edge, ring]
+              for (final t in list) {
+                final name = t.txt.trim();
+                if (!DxfReport.isAxisName(name) || !seen.add(name)) continue;
+                final pos = vertical ? t.x - rep.xAxes.first : t.y - rep.yAxes.first;
+                final along = vertical ? gx(pos) : gy(pos);
+                var ring = 0;
+                while (placed.any((p) => p[1] == ring && (p[0] - along).abs() < 19)) {
+                  ring++;
+                }
+                final off = 24.0 + ring * 18.0;
+                final bx = vertical ? along : gx(minXm) - off;
+                final by = vertical ? gy(minYm) - off : along;
+                placed.add([along, ring.toDouble()]);
+                void ringPath(PdfColor col, bool fill) {
+                  c.setColor(col);
+                  var cx0 = bx + 8, cy0 = by;
+                  for (var k = 1; k <= 18; k++) {
+                    final ang = k * math.pi / 9;
+                    final nx = bx + 8 * math.cos(ang), ny = by + 8 * math.sin(ang);
+                    c.drawLine(cx0, cy0, nx, ny);
+                    cx0 = nx;
+                    cy0 = ny;
+                  }
+                  fill ? c.fillPath() : c.strokePath();
+                }
+
+                ringPath(PdfColors.white, true);
+                c.setLineWidth(0.7);
+                ringPath(PdfColors.black, false);
+                final tw = name.length * 4.2 * 0.52;
+                c.setColor(PdfColors.black);
+                c.drawString(pf, 6.4, name, bx - tw / 2, by - 2.2);
+              }
+            }
+
+            bubbles(rep.xAxisBubbles, vertical: true);
+            bubbles(rep.yAxisBubbles, vertical: false);
+
             // dimension chains: a tick at every axis he drew, then the overall
             c.setColor(PdfColors.grey600);
             c.setLineWidth(0.5);
-            final chainY = gy(0) + 14;
-            final overallY = chainY + 20;
+            final chainY = gy(minYm) - 84;
+            final overallY = chainY - 20;
             c.drawLine(gx(xs.first), chainY, gx(xs.last), chainY);
             for (final x in xs) {
               c.drawLine(gx(x), chainY - 3, gx(x), chainY + 3);
@@ -5779,8 +5888,8 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
             c.drawLine(gx(xs.last), overallY - 3, gx(xs.last), overallY + 3);
             c.drawString(pf, 6.4, totalW, (gx(xs.first) + gx(xs.last)) / 2 - totalW.length * 1.7, overallY + 6);
 
-            final chainX = gx(minXm) - 26;
-            final overallX = chainX - 24;
+            final chainX = gx(minXm) - 84;
+            final overallX = chainX - 20;
             c.drawLine(chainX, gy(ys.first), chainX, gy(ys.last));
             for (final y in ys) {
               c.drawLine(chainX - 3, gy(y), chainX + 3, gy(y));
@@ -5814,11 +5923,40 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
             pw.Text('INDOOR AREA = ${indoor.round()} M\u00B2',
                 style: pw.TextStyle(font: serif, fontSize: 9, color: grey, letterSpacing: 0.8)),
             pw.SizedBox(height: 4),
-            pw.Text('OUTDOOR AREA = 0 M\u00B2 (NOT IN THE FILE)',
+            pw.Text('OUTDOOR AREA = 0 M\u00B2 (NONE IN FILE)',
                 style: pw.TextStyle(font: serif, fontSize: 9, color: grey, letterSpacing: 0.8)),
             pw.SizedBox(height: 6),
             pw.Text('TOTAL AREA = ${indoor.round()} M\u00B2',
                 style: pw.TextStyle(font: serif, fontSize: 9.5, color: red, letterSpacing: 0.8)),
+            pw.SizedBox(height: 26),
+            pw.Text('SCHEDULE',
+                style: pw.TextStyle(font: serif, fontSize: 15, letterSpacing: 1.6)),
+            pw.Container(
+                width: panelW,
+                height: 0.6,
+                color: hair,
+                margin: const pw.EdgeInsets.only(top: 6, bottom: 10)),
+            pw.Text('AXES = ${rep.axisCountX} x ${rep.axisCountY}',
+                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
+            pw.SizedBox(height: 4),
+            pw.Text('COLUMNS = ${rep.columns.length}',
+                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
+            for (final e in colSizes.entries)
+              pw.Text('   ${e.key} M  (${e.value})',
+                  style: pw.TextStyle(font: serif, fontSize: 8, color: grey, letterSpacing: 0.6)),
+            pw.SizedBox(height: 4),
+            pw.Text('BEAMS = ${beamsOnGrid.length} OF ${rep.beams.length}',
+                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
+            for (final e in beamWidths.entries)
+              pw.Text('   WIDTH ${e.key}  (${e.value})',
+                  style: pw.TextStyle(font: serif, fontSize: 8, color: grey, letterSpacing: 0.6)),
+            pw.Text('   ${beamsDropped} DIAGONAL LINES NOT BEAMS',
+                style: pw.TextStyle(font: serif, fontSize: 7, color: grey, letterSpacing: 0.5)),
+            pw.SizedBox(height: 4),
+            pw.Text(rep.slabs.isEmpty
+                    ? 'SLAB PANELS = NONE IN THE FILE'
+                    : 'SLAB PANELS = ${rep.slabs.length}',
+                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
           ]),
         ),
         pw.Positioned(
