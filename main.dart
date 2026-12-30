@@ -3628,7 +3628,8 @@ class DxfBeamInfo {
 class DxfText {
   final double x, y;
   final String txt;
-  const DxfText(this.x, this.y, this.txt);
+  final double r; // bubble radius, when the text came from an axis bubble
+  const DxfText(this.x, this.y, this.txt, [this.r = 0]);
 }
 
 /// One stair flight read off the drawing: its rectangle, the treads counted in it
@@ -3653,6 +3654,8 @@ class DxfReport {
   final List<DxfEnt> shearWalls;
   final List<StairFlight> stairs;
   final List<DxfText> axisTexts;
+  final List<DxfText> xAxisBubbles;
+  final List<DxfText> yAxisBubbles;
   final List<double> xAxes;
   final List<double> yAxes;
   final List<DxfSlabInfo> slabs;
@@ -3673,6 +3676,8 @@ class DxfReport {
     this.shearWalls = const [],
     this.stairs = const [],
     this.axisTexts = const [],
+    this.xAxisBubbles = const [],
+    this.yAxisBubbles = const [],
     required this.xAxes,
     required this.yAxes,
     required this.slabs,
@@ -3852,7 +3857,10 @@ DxfReport analyseDxf(String raw) {
     } else if (t == 'TEXT' || t == 'MTEXT') {
       parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], false,
           txtAt(e, 1)));
-    } else if (t == 'INSERT' || t == 'CIRCLE' || t == 'ARC') {
+    } else if (t == 'CIRCLE') {
+      parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], true,
+          (numAt(e, 40) * scale).toString()));
+    } else if (t == 'INSERT' || t == 'ARC') {
       unread.add(t);
     }
   }
@@ -3985,24 +3993,60 @@ DxfReport analyseDxf(String raw) {
   final letterNames = RegExp(r'^[A-Za-z]$');
   // a number written beside the plan (left or right of it) names a horizontal axis,
   // a letter written above or below it names a vertical axis
+  // every axis name sits inside its own bubble: the pair gives the axis line (the
+  // bubble centre) and the name (its text). Nothing is paired across a guess.
+  final circles = parsed.where((p) => p.type == 'CIRCLE').toList();
+  final xBubbles = <DxfText>[];
+  final yBubbles = <DxfText>[];
+  for (final t in axisTexts) {
+    DxfEnt? hit;
+    var bd = 1.4;
+    for (final c in circles) {
+      final d = math.sqrt(
+          math.pow(c.xs.first - t.x, 2) + math.pow(c.ys.first - t.y, 2));
+      if (d < bd) {
+        bd = d;
+        hit = c;
+      }
+    }
+    if (hit == null) continue;
+    // a real axis bubble: a small circle with its name inside it
+    final cr = double.tryParse(hit.text) ?? 0;
+    if (cr < 0.08 || cr > 1.2 || bd > cr * 0.95) continue;
+    final bx = hit.xs.first, by = hit.ys.first;
+    if (by < cbMinY - 0.05 || by > cbMaxY + 0.05) {
+      // above or below the plan: names a vertical axis
+      xBubbles.add(DxfText(bx, by, t.txt, cr));
+    } else if (bx < cbMinX - 0.05 || bx > cbMaxX + 0.05) {
+      // beside the plan: names a horizontal axis
+      yBubbles.add(DxfText(bx, by, t.txt, cr));
+    }
+  }
+  xBubbles.sort((a, b) => a.x.compareTo(b.x));
+  yBubbles.sort((a, b) => a.y.compareTo(b.y));
+
+  // a number written just beside the plan names a horizontal axis, a letter written
+  // just above or below it names a vertical axis. The labels give both the count and
+  // the names, so nothing is invented and nothing is dropped.
   final numBeside = axisTexts
       .where((t) =>
           numberNames.hasMatch(t.txt) &&
           (t.x < cbMinX - 0.1 || t.x > cbMaxX + 0.1) &&
-          t.y > cbMinY - 3 && t.y < cbMaxY + 3)
+          (t.x > cbMinX - 4 && t.x < cbMaxX + 4) &&
+          t.y > cbMinY - 2 && t.y < cbMaxY + 2)
       .toList();
   final letAboveBelow = axisTexts
       .where((t) =>
           letterNames.hasMatch(t.txt) &&
           (t.y < cbMinY - 0.1 || t.y > cbMaxY + 0.1) &&
-          t.x > cbMinX - 3 && t.x < cbMaxX + 3)
+          (t.y > cbMinY - 4 && t.y < cbMaxY + 4) &&
+          t.x > cbMinX - 1.5 && t.x < cbMaxX + 1.5)
       .toList();
 
-  // the column lines give the axis positions (they match the drawn geometry); the
-  // names in the file are matched to them by position, never invented
+  // the axis LINES are drawn where the drawing's own bubbles sit; the span is
+  // measured on the column lines, which is what the geometry gives
   final xAxes = cluster(columns.map((c) => c.cx), 0.9);
   final yAxes = cluster(columns.map((c) => c.cy), 0.9);
-  final axisNameCount = numBeside.length + letAboveBelow.length;
 
   final slabs = <DxfSlabInfo>[];
   final beams = <DxfBeamInfo>[];
@@ -4093,6 +4137,8 @@ DxfReport analyseDxf(String raw) {
     shearWalls: shearWalls,
     stairs: stairs,
     axisTexts: axisTexts,
+    xAxisBubbles: xBubbles,
+    yAxisBubbles: yBubbles,
     xAxes: xAxes,
     yAxes: yAxes,
     slabs: slabs,
@@ -6171,7 +6217,7 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
     // the axis names come from the drawing's own texts, never from the position
     String axisName(double pos, {required bool constantX}) {
       var best = '';
-      var bd = 0.9;
+      var bd = 0.45;
       for (final t in rep.axisTexts) {
         if (constantX) {
           if (t.y > minY - 0.3 && t.y < maxY + 0.3) continue;
@@ -6203,42 +6249,67 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
     final bubble = math.min(0.34, math.min(minGap(rep.xAxes), minGap(rep.yAxes)) * sc * 0.40);
     final labelH = math.min(0.22, bubble * 0.80);
 
-    final used = <String>{};
-    var lastBubble = double.negativeInfinity;
-    for (var i = 0; i < rep.xAxes.length; i++) {
-      final ax = rep.xAxes[i];
-      final a = [px(ax, minY), py(ax, minY)];
-      final b = [px(ax, maxY), py(ax, maxY)];
-      w.line('AXIS', a[0], a[1], b[0], b[1]);
-      final bx = rotated ? ox - 1.2 : px(ax, minY);
-      final by = rotated ? py(ax, minY) : oy - 1.2;
-      final xPos = rotated ? by : bx;
-      if (xPos - lastBubble < bubble * 2.1) continue; // no room for a second bubble
-      lastBubble = xPos;
-      var name = axisName(ax, constantX: true);
-      if (name.isEmpty || used.contains(name)) name = '${i + 1}';
-      used.add(name);
-      w.circle('AXIS', bx, by, bubble);
-      w.ctext('AXIS', bx, by, labelH, name);
-    }
-    var lastBubbleY = double.negativeInfinity;
-    for (var i = 0; i < rep.yAxes.length; i++) {
-      final ay = rep.yAxes[i];
-      final a = [px(minX, ay), py(minX, ay)];
-      final b = [px(maxX, ay), py(maxX, ay)];
-      w.line('AXIS', a[0], a[1], b[0], b[1]);
-      final bx = rotated ? px(minX, ay) : ox - 1.2;
-      final by = rotated ? oy - 1.2 : py(minX, ay);
-      final pos = rotated ? bx : by;
-      if (pos - lastBubbleY < bubble * 2.1) continue;
-      lastBubbleY = pos;
-      var name = axisName(ay, constantX: false);
-      if (name.isEmpty || used.contains(name)) {
-        name = String.fromCharCode(65 + i % 26);
+    // one bubble per label in the file, at the label's own position, with its own
+    // name; crowded labels get a smaller bubble instead of stacking on each other
+    void drawAxisBubbles(List<DxfText> list, {required bool vertical}) {
+      if (list.isEmpty) return;
+      final distinct = <double>[];
+      for (final t in list) {
+        final pos = vertical ? t.x : t.y;
+        if (distinct.any((v) => (v - pos).abs() < 0.25)) continue;
+        distinct.add(pos);
       }
-      used.add(name);
-      w.circle('AXIS', bx, by, bubble);
-      w.ctext('AXIS', bx, by, labelH, name);
+      for (final pos in distinct) {
+        final a = vertical
+            ? [px(pos, minY), py(pos, minY)]
+            : [px(minX, pos), py(minX, pos)];
+        final b = vertical
+            ? [px(pos, maxY), py(pos, maxY)]
+            : [px(maxX, pos), py(maxX, pos)];
+        w.line('AXIS', a[0], a[1], b[0], b[1]);
+      }
+      distinct.sort();
+      var gap = double.infinity;
+      for (var i = 1; i < distinct.length; i++) {
+        gap = math.min(gap, distinct[i] - distinct[i - 1]);
+      }
+      // the bubble keeps the size it has in the drawing, unless the labels are so
+      // close that they would overlap; then it shrinks rather than stacking
+      final maxR = gap == double.infinity ? bubble : math.max(0.12, gap * sc * 0.45);
+      for (final t in list) {
+        final own = t.r > 0 ? t.r * sc : maxR;
+        final rr = math.min(own, maxR);
+        final bx = px(t.x, t.y);
+        final by = py(t.x, t.y);
+        w.circle('AXIS', bx, by, rr);
+        w.ctext('AXIS', bx, by, math.max(0.17, math.min(0.30, rr * 1.6)), t.txt);
+      }
+    }
+
+    if (rep.xAxisBubbles.isNotEmpty || rep.yAxisBubbles.isNotEmpty) {
+      drawAxisBubbles(rep.xAxisBubbles, vertical: true);
+      drawAxisBubbles(rep.yAxisBubbles, vertical: false);
+    } else {
+      for (var i = 0; i < rep.xAxes.length; i++) {
+        final ax = rep.xAxes[i];
+        final a = [px(ax, minY), py(ax, minY)];
+        final b = [px(ax, maxY), py(ax, maxY)];
+        w.line('AXIS', a[0], a[1], b[0], b[1]);
+        final bx = rotated ? ox - 1.2 : px(ax, minY);
+        final by = rotated ? py(ax, minY) : oy - 1.2;
+        w.circle('AXIS', bx, by, bubble);
+        w.ctext('AXIS', bx, by, labelH, '${i + 1}');
+      }
+      for (var i = 0; i < rep.yAxes.length; i++) {
+        final ay = rep.yAxes[i];
+        final a = [px(minX, ay), py(minX, ay)];
+        final b = [px(maxX, ay), py(maxX, ay)];
+        w.line('AXIS', a[0], a[1], b[0], b[1]);
+        final bx = rotated ? px(minX, ay) : ox - 1.2;
+        final by = rotated ? oy - 1.2 : py(minX, ay);
+        w.circle('AXIS', bx, by, bubble);
+        w.ctext('AXIS', bx, by, labelH, String.fromCharCode(65 + i % 26));
+      }
     }
     if (withBays) {
       for (final b in plan.bays) {
@@ -6302,9 +6373,14 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   w.sheet('1', '$total', 'FOUNDATION AND COLUMN PLAN',
       'read from ${rep.columns.length} columns in the file', scale: s1);
   planGeom();
-  w.text('TEXT', 1.4, 3.05, 0.24, 'AXES: ${rep.xAxes.length} x ${rep.yAxes.length}   COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   SLAB PANELS: ${rep.slabs.length}');
-  w.text('TEXT', 1.4, 2.62, 0.20, 'OVERALL ${dec(pw0)} x ${dec(ph0)} m OUTER FACES   |   ${dec(rep.spanX)} x ${dec(rep.spanY)} m BETWEEN AXES   |   SCALE 1:${scaleDen.round()}${rotated ? ' (PLAN TURNED 90)' : ''}');
-  w.text('TEXT', 1.4, 2.19, 0.20,
+  w.text('TEXT', 1.4, 3.05, 0.22,
+      'COLUMNS: ${rep.columns.length}   SHEAR WALLS: ${rep.shearWalls.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   AXIS LABELS READ: ${rep.xAxisBubbles.length} x ${rep.yAxisBubbles.length}');
+  w.text('TEXT', 1.4, 2.72, 0.20,
+      rep.slabs.isEmpty
+          ? 'SLAB PANELS: NONE IN THE FILE - ${plan.bays.length} BAYS FROM THE BEAMS, ${dec(plan.bayArea)} m2'
+          : 'SLAB PANELS: ${rep.slabs.length} (${dec(rep.slabArea)} m2)');
+  w.text('TEXT', 1.4, 2.39, 0.20, 'OVERALL ${dec(pw0)} x ${dec(ph0)} m OUTER FACES   |   ${dec(rep.spanX)} x ${dec(rep.spanY)} m BETWEEN AXES   |   SCALE 1:${scaleDen.round()}${rotated ? ' (PLAN TURNED 90)' : ''}');
+  w.text('TEXT', 1.4, 2.06, 0.19,
       'STAIRS: ${rep.stairs.length} FLIGHT(S) READ FROM THE TREAD LINES${rep.stairs.isEmpty ? '' : ' - ${rep.stairs.map((f) => '${f.treads} TREADS').join(', ')}'} - CHECK AGAINST THE DRAWING');
   w.text('TEXT', 0.8, 0.95, 0.18, prelim);
 
