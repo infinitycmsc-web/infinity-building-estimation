@@ -82,7 +82,11 @@ jobs:
           KEYSTORE_B64=$(printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ')
           KEYSTORE_PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload-keystore.p12"
-          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | tail -1)
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "sdk=$SDK" | tee -a build.log
+          BT=$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -1)
+          echo "build-tools=$BT" | tee -a build.log
+          if [ ! -x "${BT}apksigner" ]; then echo "apksigner not found"; ls -d "$SDK"/build-tools/*/ || true; exit 1; fi
           APK=build/app/outputs/flutter-apk/app-release.apk
           "${BT}apksigner" sign \
             --ks "$RUNNER_TEMP/upload-keystore.p12" \
