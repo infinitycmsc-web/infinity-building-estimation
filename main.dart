@@ -361,11 +361,29 @@ Estimate computeEstimate(AppModel m) {
   final wallArea = perimeter * v['col_h']! * m.floors;
   final facadeArea = wallArea * (1 - v['open_pct']! / 100);
 
+  final rep = m.dxf;
   final plan = buildFloorPlan(m.length, m.width, v['bed_rooms']!.round(),
-      v['bath_rooms']!.round());
+      v['bath_rooms']!.round(),
+      stationXs: rep == null
+          ? null
+          : [for (final x in rep.xAxes) x - rep.xAxes.first],
+      lineYs: rep == null
+          ? null
+          : [for (final y in rep.yAxes) y - rep.yAxes.first],
+      fileCols: rep == null
+          ? null
+          : [
+              for (final c in rep.columns)
+                PlanCol(c.cx - rep.xAxes.first, c.cy - rep.yAxes.first)
+            ]);
   final cols = plan.cols.length;
   final ys = [for (var j = 0; j < 4; j++) j * m.width / 3];
-  final feet = footingRects(plan.stations, ys, v['foot_l']!, v['foot_w']!);
+  final feet = rep != null
+      ? [
+          for (final c in plan.cols)
+            Footing(c.x, c.y, v['foot_l']!, v['foot_w']!)
+        ]
+      : footingRects(plan.stations, ys, v['foot_l']!, v['foot_w']!);
   final footEach = v['foot_l']! * v['foot_w']! * v['foot_h']!;
   final colSec = v['col_b']! * v['col_d']!;
   final slabT = v['slab_t']!;
@@ -3407,7 +3425,8 @@ const List<List<dynamic>> _kPlanTemplate = [
 const List<double> _kStations = [0.0, 3.0, 6.25, 9.25, 12.3, 15.0];
 const List<double> _kLines = [0.0, 4.3, 5.7, 10.0];
 
-FloorPlan buildFloorPlan(double L, double W, int beds, int baths) {
+FloorPlan buildFloorPlan(double L, double W, int beds, int baths,
+    {List<double>? stationXs, List<double>? lineYs, List<PlanCol>? fileCols}) {
   final safeL = L <= 0 ? 15.0 : L;
   final safeW = W <= 0 ? 10.0 : W;
   final sx = safeL / 15.0;
@@ -3424,16 +3443,25 @@ FloorPlan buildFloorPlan(double L, double W, int beds, int baths) {
         ((r[5] as double) - (r[3] as double)) * sy,
       )
   ];
-  final stations = [for (final s in _kStations) s * sx];
-  final lines = [for (final l in _kLines) l * sy];
-  final cols = <PlanCol>[
-    for (final x in stations)
-      for (final y in lines) PlanCol(x, y)
-  ];
+  final stations = stationXs != null && stationXs.length >= 2
+      ? stationXs
+      : [for (final s in _kStations) s * sx];
+  final lines = lineYs != null && lineYs.length >= 2
+      ? lineYs
+      : [for (final l in _kLines) l * sy];
+  final cols = fileCols != null && fileCols.isNotEmpty
+      ? fileCols
+      : <PlanCol>[
+          for (final x in stations)
+            for (final y in lines) PlanCol(x, y)
+        ];
   var span = 0.0;
   for (var i = 1; i < stations.length; i++) {
     final d = stations[i] - stations[i - 1];
     if (d > span) span = d;
+  }
+  if (fileCols != null && fileCols.isNotEmpty) {
+    notes.add('الأعمدة والمحاور من ملفك: ${fileCols.length} عمودًا على ${stations.length} × ${lines.length} محورًا.');
   }
   notes.add('أطول بحر بين الأعمدة ${dec(span)} م — لا يزيد عن 5.00 م بدون عمود أو كمرة.');
   notes.add('الغرف مقاسة على محاور الحوائط؛ الصافي يقل 7–9٪ بعد خصم سمك الحوائط.');
