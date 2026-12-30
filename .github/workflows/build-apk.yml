@@ -59,13 +59,13 @@ jobs:
           set -euo pipefail
           if [ -z "${KEYSTORE_BASE64:-}" ]; then echo "ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; fi
           if [ -z "${KEYSTORE_PASSWORD:-}" ]; then echo "ANDROID_KEYSTORE_PASSWORD secret is missing"; exit 1; fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.p12"
           rm -f android/key.properties
           cat > android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEYSTORE_PASSWORD
           keyAlias=upload
-          storeFile=$RUNNER_TEMP/upload-keystore.jks
+          storeFile=$RUNNER_TEMP/upload-keystore.p12
           EOF
           python3 - <<'PYEOF'
           import pathlib, sys
@@ -81,6 +81,7 @@ jobs:
                       if (!f.exists()) throw GradleException("key.properties is missing")
                       f.inputStream().use { props.load(it) }
                       storeFile = file(props["storeFile"] as String)
+                      storeType = "PKCS12"
                       storePassword = props["storePassword"] as String
                       keyAlias = props["keyAlias"] as String
                       keyPassword = props["keyPassword"] as String
