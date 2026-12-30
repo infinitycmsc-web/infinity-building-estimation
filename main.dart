@@ -5716,7 +5716,9 @@ Future<Uint8List> buildSheetsPdf(DxfOut out) async {
               }
             } else if (t == 'T') {
               final h = (e['h'] as double) * sy * 1.35;
-              canvas.drawString(font, h, e['txt'] as String,
+              // pw.Font.ttf() is typed as Font; the object is a PdfTtfFont, which is
+              // what PdfGraphics.drawString takes, so hand it over dynamically
+              canvas.drawString(font as dynamic, h, e['txt'] as String,
                   tx(e['x'] as double), ty(e['y'] as double));
             }
           }
