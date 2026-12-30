@@ -4528,6 +4528,29 @@ List<StairFlight> findTreadFlights(List<DxfEnt> ents) {
     if (list.length < 4) return;
     final rad = a * math.pi / 180;
     final nx = -math.sin(rad), ny = math.cos(rad);
+    // Two flights drawn side by side share their tread stations, so sorting
+    // them together merges them into one flight. Split by where the treads sit
+    // along their own direction first: each band across the run is its own flight.
+    final tx = math.cos(rad), ty = math.sin(rad);
+    final bands = <List<DxfEnt>>[];
+    final byAlong = list.toList()
+      ..sort((p, q) =>
+          (p.cx * tx + p.cy * ty).compareTo(q.cx * tx + q.cy * ty));
+    for (final s in byAlong) {
+      final v = s.cx * tx + s.cy * ty;
+      if (bands.isEmpty) {
+        bands.add(<DxfEnt>[s]);
+      } else {
+        final last = bands.last.last;
+        if ((v - (last.cx * tx + last.cy * ty)).abs() > 0.25) {
+          bands.add(<DxfEnt>[s]);
+        } else {
+          bands.last.add(s);
+        }
+      }
+    }
+    for (final list in bands) {
+    if (list.length < 4) continue;
     final sorted = list.toList()
       ..sort((p, q) =>
           (p.cx * nx + p.cy * ny).compareTo(q.cx * nx + q.cy * ny));
@@ -4559,6 +4582,7 @@ List<StairFlight> findTreadFlights(List<DxfEnt> ents) {
       }
     }
     closeRun();
+    }
   });
   return out;
 }
