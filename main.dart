@@ -5594,121 +5594,105 @@ String enRoom(String kind) {
 /// border, the plan centre-left filling the drawing band, a titled panel down
 /// the right side, the caption bottom right and the area block with the total
 /// in red. Every number on it comes from the drawing he loaded.
-Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
+/// One A3 sheet in the office layout: framing plan in the drawing band, a
+/// legend and the two schedules down the right, a full title block in the
+/// bottom right corner, and the north arrow and scale bar bottom left.
+Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp,
+    {String projectName = '', String fileDate = ''}) async {
   final data = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
   final serif = pw.Font.ttf(data);
   final doc = pw.Document();
-  const W = 1191.0, H = 842.0;
-  final red = PdfColor.fromInt(0xFFC0392B);
-  final grey = PdfColor.fromInt(0xFF6E6E6E);
-  final hair = PdfColor.fromInt(0xFFBFBFBF);
-  final ink = PdfColor.fromInt(0xFF4A4A4A);
 
-  pw.Widget frame() => pw.CustomPaint(
-        size: const PdfPoint(W, H),
-        painter: (c, _) {
-          c.setColor(hair);
-          c.setLineWidth(0.7);
-          c.drawRect(14, 14, W - 28, H - 28);
-          c.drawRect(26, 26, W - 52, H - 52);
-          c.strokePath();
-        });
+  const mmPt = 2.83465;
+  double mm(double v) => v * mmPt;
+  const pageW = 420.0, pageH = 297.0;
+  final ink = PdfColor.fromInt(0xFF1A1A1A);
+  final grey = PdfColor.fromInt(0xFF5F5F5F);
+  final light = PdfColor.fromInt(0xFFBFBFBF);
 
-  // cover: the floor name alone, the way his cover reads
-  doc.addPage(pw.Page(
-    pageFormat: PdfPageFormat.a3.landscape,
-    margin: pw.EdgeInsets.zero,
-    build: (ctx) => pw.Stack(children: [
-      frame(),
-      pw.Positioned(
-        left: 0,
-        top: H / 2 - 70,
-        child: pw.SizedBox(
-          width: W,
-          child: pw.Text('GROUND FLOOR',
-              textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: serif, fontSize: 52, letterSpacing: 7)),
-        ),
-      ),
-      pw.Positioned(
-        left: 46,
-        top: H - 74,
-        child: pw.Text("Shopdrawing's",
-            style: pw.TextStyle(font: serif, fontSize: 13, color: grey, letterSpacing: 1.2)),
-      ),
-    ]),
-  ));
-
-  // the plan keeps his orientation: the long side runs up the sheet
-  // the outline is the true extent of what the file draws - the axes and every
-  // column - so no column can hang outside the footprint
-  final xs0 = [for (final x in rep.xAxes) x - rep.xAxes.first];
-  final ys0 = [for (final y in rep.yAxes) y - rep.yAxes.first];
-  var minXm = xs0.reduce(math.min), maxXm = xs0.reduce(math.max);
-  var minYm = ys0.reduce(math.min), maxYm = ys0.reduce(math.max);
-  for (final col in rep.columns) {
-    minXm = math.min(minXm, col.minX - rep.xAxes.first);
-    maxXm = math.max(maxXm, col.maxX - rep.xAxes.first);
-    minYm = math.min(minYm, col.minY - rep.yAxes.first);
-    maxYm = math.max(maxYm, col.maxY - rep.yAxes.first);
-  }
-  final planW = maxXm - minXm, planH = maxYm - minYm;
-  const bx0 = 146.0, bx1 = 900.0, by0 = 128.0, by1 = 712.0;
-  final sc = math.min((bx1 - bx0) / planW, (by1 - by0) / planH);
-  final ox = bx0 + ((bx1 - bx0) - planW * sc) / 2;
-  final oy = by0 + ((by1 - by0) - planH * sc) / 2;
-  double gx(double x) => ox + (x - minXm) * sc;
-  double gy(double y) => oy + (y - minYm) * sc;
-
-  final indoor = fp.builtArea;
-  const panelX = 972.0;
-  const panelW = 170.0;
-
+  // ---- what the file holds, counted from it
   final xs = [for (final x in rep.xAxes) x - rep.xAxes.first];
   final ys = [for (final y in rep.yAxes) y - rep.yAxes.first];
 
-  // a beam runs between two adjacent axes along one grid line; anything else on
-  // the beam layer is an annotation that happens to sit there
-  bool onGridLine(double v, List<double> lines) => lines.any((a) => (a - v).abs() < 0.25);
-  bool spansAdjacent(double a, double b, List<double> lines) {
-    final lo = math.min(a, b), hi = math.max(a, b);
-    for (var i = 1; i < lines.length; i++) {
-      if ((lo - lines[i - 1]).abs() < 0.35 && (hi - lines[i]).abs() < 0.35) return true;
-    }
-    return false;
+  // column groups by size, largest first, marked C1..Cn
+  final colGroups = <String, List<DxfEnt>>{};
+  for (final c in rep.columns) {
+    final a = c.maxX - c.minX, b = c.maxY - c.minY;
+    final r10 = (double v) => ((v * 100).round() * 10).toString();
+    final key = '${r10(math.min(a, b))}x${r10(math.max(a, b))}';
+    colGroups.putIfAbsent(key, () => []).add(c);
   }
+  final colKeys = colGroups.keys.toList()
+    ..sort((a, b) {
+      final aa = a.split('x').map(int.parse).reduce((x, y) => x * y);
+      final bb = b.split('x').map(int.parse).reduce((x, y) => x * y);
+      return bb.compareTo(aa);
+    });
+  final colMark = {for (var i = 0; i < colKeys.length; i++) colKeys[i]: 'C${i + 1}'};
 
-  final beamsOnGrid = <DxfBeamInfo>[];
-  var beamsDropped = 0;
-  for (final bm in rep.beams) {
-    final bx1 = bm.x1 - rep.xAxes.first, by1 = bm.y1 - rep.yAxes.first;
-    final bx2 = bm.x2 - rep.xAxes.first, by2 = bm.y2 - rep.yAxes.first;
-    // a beam follows an axis, so it is square to the grid; a line that runs
-    // diagonally across bays is a leader or a note that sits on the beam layer
-    final square = (by1 - by2).abs() < 0.06 || (bx1 - bx2).abs() < 0.06;
-    final inside = [bx1, bx2].every((v) => v > minXm - 0.6 && v < maxXm + 0.6) &&
-        [by1, by2].every((v) => v > minYm - 0.6 && v < maxYm + 0.6);
-    if (square && inside) {
-      beamsOnGrid.add(bm);
-    } else {
-      beamsDropped++;
-    }
-  }
-
-  // what the file actually holds, counted from it
-  final colSizes = <String, int>{};
-  for (final col in rep.columns) {
-    // a column turned 90 degrees is the same column: sort its two sides
-    final a = (col.maxX - col.minX), b = (col.maxY - col.minY);
-    final lo = math.min(a, b), hi = math.max(a, b);
-    final key = '${lo.toStringAsFixed(2)} x ${hi.toStringAsFixed(2)}';
-    colSizes[key] = (colSizes[key] ?? 0) + 1;
-  }
+  // beams collapsed to centre lines, grouped by width, marked B1..Bn
   final beamWidths = <String, int>{};
+  final centres = <List<double>>[];
   for (final bm in rep.beams) {
-    final key = '${(bm.width * 100).round()} CM';
+    final key = '${(bm.width * 1000).round()}';
     beamWidths[key] = (beamWidths[key] ?? 0) + 1;
+    final x1 = bm.x1 - rep.xAxes.first, y1 = bm.y1 - rep.yAxes.first;
+    final x2 = bm.x2 - rep.xAxes.first, y2 = bm.y2 - rep.yAxes.first;
+    final square = (y1 - y2).abs() < 0.06 || (x1 - x2).abs() < 0.06;
+    if (!square) continue;
+    // a beam is drawn as two faces; keep one centre line for each pair
+    var merged = false;
+    for (final c in centres) {
+      if (c[0] == x1 && c[1] == y1 && c[2] == x2 && c[3] == y2) {
+        merged = true;
+        break;
+      }
+    }
+    if (merged) continue;
+    centres.add([x1, y1, x2, y2]);
   }
+  final widthKeys = beamWidths.keys.toList()..sort((a, b) => int.parse(b).compareTo(int.parse(a)));
+  final beamMark = {for (var i = 0; i < widthKeys.length; i++) widthKeys[i]: 'B${i + 1}'};
+
+  // ---- plan fit: standard scale that fills the drawing band
+  const bx0 = 66.0, bx1 = 248.0, by0 = 66.0, by1 = 277.0; // mm
+  final planWm = rep.spanX, planHm = rep.spanY;
+  const standards = [50, 75, 100, 125, 150, 200, 250, 300];
+  var denom = 300.0;
+  for (final d in standards) {
+    final mmPerM = 1000.0 / d;
+    if (planWm * mmPerM <= (bx1 - bx0) - 34 && planHm * mmPerM <= (by1 - by0) - 34) {
+      denom = d.toDouble();
+      break;
+    }
+  }
+  final mmPerM = 1000.0 / denom;
+  final sc = mmPerM * mmPt; // points per model metre
+  final ox = mm(bx0) + (mm(bx1 - bx0) - planWm * sc) / 2 + mm(12);
+  final oy = mm(by0) + (mm(by1 - by0) - planHm * sc) / 2 + mm(6);
+  double gx(double x) => ox + x * sc;
+  double gy(double y) => oy + y * sc;
+
+  final area = planWm * planHm;
+
+  pw.Widget cell(String ar, String en, String value, {double w = 0, bool red = false}) =>
+      pw.Container(
+        width: mm(w == 0 ? 146 : w),
+        padding: pw.EdgeInsets.symmetric(horizontal: mm(1.6), vertical: mm(1.0)),
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+        child: pw.Row(children: [
+          pw.Expanded(
+            child: pw.Text(value,
+                style: pw.TextStyle(
+                    font: serif, fontSize: 6.6, color: red ? PdfColor.fromInt(0xFFB03A2E) : ink)),
+          ),
+          pw.SizedBox(width: mm(1.4)),
+          pw.Text('$ar / $en',
+              textAlign: pw.TextAlign.right,
+              textDirection: pw.TextDirection.rtl,
+              style: pw.TextStyle(font: serif, fontSize: 4.6, color: grey)),
+        ]),
+      );
 
   doc.addPage(pw.Page(
     pageFormat: PdfPageFormat.a3.landscape,
@@ -5716,262 +5700,359 @@ Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
     build: (ctx) {
       final pf = serif.getFont(ctx);
       return pw.Stack(children: [
-        frame(),
+        // frame
         pw.CustomPaint(
-          size: const PdfPoint(W, H),
+          size: PdfPoint(mm(pageW), mm(pageH)),
           painter: (c, _) {
-            const t = 0.14; // wall thickness on the axis lines
-
-            // the perimeter wall: as thick as the columns it carries, drawn as a
-            // band by filling the outline and clearing its inside
-            final oX0 = gx(minXm), oY0 = gy(minYm);
-            final oW = planW * sc, oH = planH * sc;
+            c.setColor(light);
+            c.setLineWidth(0.8);
+            c.drawRect(mm(10), mm(10), mm(pageW - 20), mm(pageH - 20));
+            c.drawRect(mm(18), mm(18), mm(pageW - 36), mm(pageH - 36));
+            c.strokePath();
+          },
+        ),
+        // the drawing band
+        pw.CustomPaint(
+          size: PdfPoint(mm(pageW), mm(pageH)),
+          painter: (c, _) {
+            // axes, with the names the file writes
             c.setColor(PdfColors.grey400);
-            c.drawRect(oX0, oY0, oW, oH);
-            c.fillPath();
-            c.setColor(PdfColors.white);
-            c.drawRect(oX0 + 0.28 * sc, oY0 + 0.28 * sc, oW - 0.56 * sc, oH - 0.56 * sc);
-            c.fillPath();
-
-            // the walls stand on the axis lines the drawing has: every axis is a
-            // wall band, and the perimeter carries the heavier face
-            c.setColor(PdfColors.grey300);
+            c.setLineWidth(0.5);
             for (final x in xs) {
-              c.drawRect(gx(x) - t * sc / 2, gy(ys.first), t * sc, (ys.last - ys.first) * sc);
-              c.fillPath();
+              c.drawLine(gx(x), gy(ys.first), gx(x), gy(ys.last));
             }
             for (final y in ys) {
-              c.drawRect(gx(xs.first), gy(y) - t * sc / 2, (xs.last - xs.first) * sc, t * sc);
-              c.fillPath();
-            }
-            // interior wall faces, light
-            c.setColor(ink);
-            c.setLineWidth(0.55);
-            for (final x in xs) {
-              c.drawRect(gx(x) - t * sc / 2, gy(ys.first), t * sc, (ys.last - ys.first) * sc);
-            }
-            for (final y in ys) {
-              c.drawRect(gx(xs.first), gy(y) - t * sc / 2, (xs.last - xs.first) * sc, t * sc);
+              c.drawLine(gx(xs.first), gy(y), gx(xs.last), gy(y));
             }
             c.strokePath();
 
-            // the perimeter wall: heavier, so the building edge reads first
-            c.setColor(PdfColors.black);
-            c.setLineWidth(2.1);
-            c.drawRect(oX0, oY0, oW, oH);
-            c.strokePath();
-            c.setColor(PdfColors.black);
-            c.setLineWidth(1.2);
-            c.drawRect(oX0 + 0.28 * sc, oY0 + 0.28 * sc, oW - 0.56 * sc, oH - 0.56 * sc);
-            c.strokePath();
+            // columns at their drawn size, each with its mark
+            for (final e in colGroups.entries) {
+              for (final col in e.value) {
+                final x0 = gx(col.minX - rep.xAxes.first), y0 = gy(col.minY - rep.yAxes.first);
+                final w = (col.maxX - col.minX) * sc, h = (col.maxY - col.minY) * sc;
+                c.setColor(PdfColors.grey600);
+                c.drawRect(x0, y0, w, h);
+                c.fillPath();
+                c.setColor(ink);
+                c.setLineWidth(0.6);
+                c.drawRect(x0, y0, w, h);
+                c.strokePath();
+                c.setColor(ink);
+                c.drawString(pf, 4.0, colMark[e.key]!, x0 + w + 0.9, y0 + h / 2 - 1.2);
+              }
+            }
 
-            // his stair flights, treads and the way up
+            // beams: one line per beam, mark at mid span
             c.setColor(PdfColors.grey700);
             c.setLineWidth(0.7);
-            for (final f in rep.stairs) {
-              final x0 = f.x0 - rep.xAxes.first, y0 = f.y0 - rep.yAxes.first;
-              final x1 = f.x1 - rep.xAxes.first, y1 = f.y1 - rep.yAxes.first;
-              final rx = math.min(gx(x0), gx(x1)), ry = math.min(gy(y0), gy(y1));
-              final rw = (gx(x0) - gx(x1)).abs(), rh = (gy(y0) - gy(y1)).abs();
-              c.drawRect(rx, ry, rw, rh);
-              for (var i = 1; i < f.treads; i++) {
-                final yy = ry + rh * i / f.treads;
-                c.drawLine(rx, yy, rx + rw, yy);
-              }
-              c.drawLine(rx + rw / 2, ry + rh * 0.15, rx + rw / 2, ry + rh * 0.85);
+            for (final b in centres) {
+              c.drawLine(gx(b[0]), gy(b[1]), gx(b[2]), gy(b[3]));
             }
             c.strokePath();
-
-            // his columns: outlined and filled a lighter tone than the walls, so
-            // the two read apart; they sit on the wall bands, never in a room
-            for (final col in rep.columns) {
-              final ax = col.minX - rep.xAxes.first, ay = col.minY - rep.yAxes.first;
-              final bx = col.maxX - rep.xAxes.first, by = col.maxY - rep.yAxes.first;
-              final x0 = math.min(gx(ax), gx(bx)), y0 = math.min(gy(ay), gy(by));
-              final cw = (gx(ax) - gx(bx)).abs(), ch = (gy(ay) - gy(by)).abs();
-              c.setColor(PdfColors.grey100);
-              c.drawRect(x0, y0, cw, ch);
-              c.fillPath();
-              c.setColor(PdfColors.grey500);
-              c.setLineWidth(0.45);
-              for (var d = 1.6; d < cw + ch; d += 2.0) {
-                final hx0 = x0 + math.max(0.0, d - ch);
-                final hy0 = y0 + math.min(d, ch);
-                final hx1 = x0 + math.min(d, cw);
-                final hy1 = y0 + math.max(0.0, d - cw);
-                c.drawLine(hx0, hy0, hx1, hy1);
-              }
-              c.strokePath();
-              c.setColor(PdfColors.black);
-              c.setLineWidth(0.7);
-              c.drawRect(x0, y0, cw, ch);
-              c.strokePath();
+            c.setColor(ink);
+            for (final b in centres) {
+              // a stub shorter than 2 m carries no mark; the schedule counts it
+              final len = math.sqrt(math.pow(b[2] - b[0], 2) + math.pow(b[3] - b[1], 2));
+              if (len < 2.0) continue;
+              final mx = (gx(b[0]) + gx(b[2])) / 2, my = (gy(b[1]) + gy(b[3])) / 2;
+              c.drawString(pf, 4.4, beamMark[widthKeys.first]!, mx - 4, my + 1.6);
             }
 
-            // no room names: the file carries none, and a name made up by size
-            // would be an invented room
-
-            // slab boundaries, where the file has closed panels
+            // slab edges, where the file closes a panel
             c.setColor(PdfColors.grey500);
-            c.setLineWidth(0.5);
+            c.setLineWidth(0.6);
             for (final sl in rep.slabs) {
               if (!sl.closed || sl.pts.length < 3) continue;
               for (var i = 0; i < sl.pts.length; i++) {
-                final a = sl.pts[i];
-                final b = sl.pts[(i + 1) % sl.pts.length];
+                final a = sl.pts[i], b = sl.pts[(i + 1) % sl.pts.length];
                 c.drawLine(gx(a[0] - rep.xAxes.first), gy(a[1] - rep.yAxes.first),
                     gx(b[0] - rep.xAxes.first), gy(b[1] - rep.yAxes.first));
               }
             }
             c.strokePath();
 
-            // beams, each on its own weight so a 25 cm beam reads heavier than a 12
-            for (final bm in beamsOnGrid) {
-              c.setColor(PdfColors.grey500);
-              c.setLineWidth(0.32);
-              c.drawLine(gx(bm.x1 - rep.xAxes.first), gy(bm.y1 - rep.yAxes.first),
-                  gx(bm.x2 - rep.xAxes.first), gy(bm.y2 - rep.yAxes.first));
-              c.strokePath();
-            }
-
-            // axis bubbles with the names the drawing writes, in rings outside
-            // the plan so two close axes never land on top of each other
-            void bubbles(List<DxfText> list, {required bool vertical}) {
-              final seen = <String>{};
-              final placed = <List<double>>[]; // [position along the edge, ring]
-              for (final t in list) {
-                final name = t.txt.trim();
-                if (!DxfReport.isAxisName(name) || !seen.add(name)) continue;
-                final pos = vertical ? t.x - rep.xAxes.first : t.y - rep.yAxes.first;
-                final along = vertical ? gx(pos) : gy(pos);
-                var ring = 0;
-                while (placed.any((p) => p[1] == ring && (p[0] - along).abs() < 19)) {
-                  ring++;
-                }
-                final off = 24.0 + ring * 18.0;
-                final bx = vertical ? along : gx(minXm) - off;
-                final by = vertical ? gy(minYm) - off : along;
-                placed.add([along, ring.toDouble()]);
-                void ringPath(PdfColor col, bool fill) {
-                  c.setColor(col);
-                  var cx0 = bx + 8, cy0 = by;
-                  for (var k = 1; k <= 18; k++) {
-                    final ang = k * math.pi / 9;
-                    final nx = bx + 8 * math.cos(ang), ny = by + 8 * math.sin(ang);
-                    c.drawLine(cx0, cy0, nx, ny);
-                    cx0 = nx;
-                    cy0 = ny;
+            // axis bubbles: one per axis, named from the text the file puts beside it
+            void bubbles({required bool vertical}) {
+              final axes = vertical ? rep.xAxes : rep.yAxes;
+              final texts = vertical ? rep.xAxisBubbles : rep.yAxisBubbles;
+              final names = <String>[];
+              for (final a in axes) {
+                final rel = a - axes.first;
+                String? hit;
+                for (final t in texts) {
+                  final p = (vertical ? t.x - rep.xAxes.first : t.y - rep.yAxes.first) - rel;
+                  if (p.abs() < 0.6 && DxfReport.isAxisName(t.txt.trim())) {
+                    hit = t.txt.trim();
+                    break;
                   }
-                  fill ? c.fillPath() : c.strokePath();
                 }
-
-                ringPath(PdfColors.white, true);
-                c.setLineWidth(0.7);
-                ringPath(PdfColors.black, false);
-                final tw = name.length * 4.2 * 0.52;
-                c.setColor(PdfColors.black);
-                c.drawString(pf, 6.4, name, bx - tw / 2, by - 2.2);
+                names.add(hit ?? '');
+              }
+              for (var i = 0; i < axes.length; i++) {
+                final rel = axes[i] - axes.first;
+                final along = vertical ? gx(rel) : gy(rel);
+                final r = mm(2.3);
+                final cx = vertical ? along : gx(0) - mm(23);
+                final cy = vertical ? gy(0) - mm(23) : along;
+                c.setColor(PdfColors.white);
+                c.drawEllipse(cx - r, cy - r, r * 2, r * 2);
+                c.fillPath();
+                c.setColor(ink);
+                c.setLineWidth(0.5);
+                c.drawEllipse(cx - r, cy - r, r * 2, r * 2);
+                c.strokePath();
+                final n = names[i];
+                if (n.isEmpty) continue;
+                final tw = n.length * 2.3;
+                c.setColor(ink);
+                c.drawString(pf, 5.0, n, cx - tw / 2, cy - 1.7);
               }
             }
 
-            bubbles(rep.xAxisBubbles, vertical: true);
-            bubbles(rep.yAxisBubbles, vertical: false);
+            bubbles(vertical: true);
+            bubbles(vertical: false);
 
-            // dimension chains: a tick at every axis he drew, then the overall
-            c.setColor(PdfColors.grey600);
-            c.setLineWidth(0.5);
-            final chainY = gy(minYm) - 84;
-            final overallY = chainY - 20;
+            // dimension chains outside the plan: a tick at every axis, then the overall
+            c.setColor(grey);
+            c.setLineWidth(0.4);
+            final chainY = gy(ys.first) - mm(16);
+            final overallY = chainY - mm(6);
             c.drawLine(gx(xs.first), chainY, gx(xs.last), chainY);
             for (final x in xs) {
-              c.drawLine(gx(x), chainY - 3, gx(x), chainY + 3);
+              c.drawLine(gx(x), chainY - 2, gx(x), chainY + 2);
             }
             for (var i = 1; i < xs.length; i++) {
-              final mm = ((xs[i] - xs[i - 1]) * 1000).round().toString();
-              c.drawString(pf, 5.6, mm, (gx(xs[i - 1]) + gx(xs[i])) / 2 - mm.length * 1.5, chainY + 5);
+              final t = ((xs[i] - xs[i - 1]) * 1000).round().toString();
+              c.drawString(pf, 4.4, t, (gx(xs[i - 1]) + gx(xs[i])) / 2 - t.length * 1.2, chainY + 2.4);
             }
-            final totalW = ((xs.last - xs.first) * 1000).round().toString();
+            final totW = ((xs.last - xs.first) * 1000).round().toString();
             c.drawLine(gx(xs.first), overallY, gx(xs.last), overallY);
-            c.drawLine(gx(xs.first), overallY - 3, gx(xs.first), overallY + 3);
-            c.drawLine(gx(xs.last), overallY - 3, gx(xs.last), overallY + 3);
-            c.drawString(pf, 6.4, totalW, (gx(xs.first) + gx(xs.last)) / 2 - totalW.length * 1.7, overallY + 6);
+            c.drawLine(gx(xs.first), overallY - 2, gx(xs.first), overallY + 2);
+            c.drawLine(gx(xs.last), overallY - 2, gx(xs.last), overallY + 2);
+            c.drawString(pf, 4.8, totW, (gx(xs.first) + gx(xs.last)) / 2 - totW.length * 1.3, overallY + 2.6);
 
-            final chainX = gx(minXm) - 84;
-            final overallX = chainX - 20;
+            final chainX = gx(xs.first) - mm(16);
+            final overallX = chainX - mm(6);
             c.drawLine(chainX, gy(ys.first), chainX, gy(ys.last));
             for (final y in ys) {
-              c.drawLine(chainX - 3, gy(y), chainX + 3, gy(y));
+              c.drawLine(chainX - 2, gy(y), chainX + 2, gy(y));
             }
             for (var i = 1; i < ys.length; i++) {
-              final mm = ((ys[i] - ys[i - 1]) * 1000).round().toString();
-              c.drawString(pf, 5.6, mm, chainX - 6 - mm.length * 1.5,
-                  (gy(ys[i - 1]) + gy(ys[i])) / 2);
+              final t = ((ys[i] - ys[i - 1]) * 1000).round().toString();
+              c.drawString(pf, 4.4, t, chainX - 4 - t.length * 1.2, (gy(ys[i - 1]) + gy(ys[i])) / 2);
             }
-            final totalH = ((ys.last - ys.first) * 1000).round().toString();
+            final totH = ((ys.last - ys.first) * 1000).round().toString();
             c.drawLine(overallX, gy(ys.first), overallX, gy(ys.last));
-            c.drawLine(overallX - 3, gy(ys.first), overallX + 3, gy(ys.first));
-            c.drawLine(overallX - 3, gy(ys.last), overallX + 3, gy(ys.last));
-            c.drawString(pf, 6.4, totalH, overallX - 8 - totalH.length * 1.7,
-                (gy(ys.first) + gy(ys.last)) / 2);
+            c.drawLine(overallX - 2, gy(ys.first), overallX + 2, gy(ys.first));
+            c.drawLine(overallX - 2, gy(ys.last), overallX + 2, gy(ys.last));
+            c.drawString(pf, 4.8, totH, overallX - 4 - totH.length * 1.3, (gy(ys.first) + gy(ys.last)) / 2);
             c.strokePath();
+
+            // north arrow and graphic scale, bottom left of the band
+            final nx = mm(30), ny = mm(52);
+            c.setColor(ink);
+            c.setLineWidth(0.8);
+            c.drawLine(nx, ny, nx, ny + mm(14));
+            c.drawLine(nx, ny + mm(14), nx - mm(3), ny + mm(8));
+            c.drawLine(nx, ny + mm(14), nx + mm(3), ny + mm(8));
+            c.strokePath();
+            c.drawString(pf, 7, 'N', nx - 2.5, ny + mm(15));
+
+            final sbx = mm(20), sby = mm(26);
+            final blockMm = 1000 / denom * 1.0; // one metre of paper
+            c.setLineWidth(0.6);
+            for (var i = 0; i < 5; i++) {
+              final x0 = sbx + i * mm(blockMm);
+              c.setColor(i.isEven ? ink : PdfColors.white);
+              c.drawRect(x0, sby, mm(blockMm), mm(2.4));
+              c.fillPath();
+              c.setColor(ink);
+              c.drawRect(x0, sby, mm(blockMm), mm(2.4));
+            }
+            c.strokePath();
+            for (var i = 0; i <= 5; i++) {
+              c.setColor(grey);
+              c.drawString(pf, 4.2, '$i', sbx + i * mm(blockMm) - (i == 5 ? 3 : 1), sby - mm(3.4));
+            }
+            c.setColor(grey);
+            c.drawString(pf, 4.6, 'SCALE 1:${denom.round()}   (0-5 M)', sbx, sby - mm(7));
           },
         ),
-        // the titled panel on the right
+        // legend
         pw.Positioned(
-          left: panelX,
-          top: 90,
+          left: mm(256),
+          top: mm(pageH - 279),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text('DETAILS',
-                style: pw.TextStyle(font: serif, fontSize: 15, letterSpacing: 1.6)),
-            pw.Container(
-                width: panelW,
-                height: 0.6,
-                color: hair,
-                margin: const pw.EdgeInsets.only(top: 6, bottom: 10)),
-            pw.Text('INDOOR AREA = ${indoor.round()} M\u00B2',
-                style: pw.TextStyle(font: serif, fontSize: 9, color: grey, letterSpacing: 0.8)),
-            pw.SizedBox(height: 4),
-            pw.Text('OUTDOOR AREA = 0 M\u00B2 (NONE IN FILE)',
-                style: pw.TextStyle(font: serif, fontSize: 9, color: grey, letterSpacing: 0.8)),
-            pw.SizedBox(height: 6),
-            pw.Text('TOTAL AREA = ${indoor.round()} M\u00B2',
-                style: pw.TextStyle(font: serif, fontSize: 9.5, color: red, letterSpacing: 0.8)),
-            pw.SizedBox(height: 26),
-            pw.Text('SCHEDULE',
-                style: pw.TextStyle(font: serif, fontSize: 15, letterSpacing: 1.6)),
-            pw.Container(
-                width: panelW,
-                height: 0.6,
-                color: hair,
-                margin: const pw.EdgeInsets.only(top: 6, bottom: 10)),
-            pw.Text('AXES = ${rep.axisCountX} x ${rep.axisCountY}',
-                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
-            pw.SizedBox(height: 4),
-            pw.Text('COLUMNS = ${rep.columns.length}',
-                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
-            for (final e in colSizes.entries)
-              pw.Text('   ${e.key} M  (${e.value})',
-                  style: pw.TextStyle(font: serif, fontSize: 8, color: grey, letterSpacing: 0.6)),
-            pw.SizedBox(height: 4),
-            pw.Text('BEAMS = ${beamsOnGrid.length} OF ${rep.beams.length}',
-                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
-            for (final e in beamWidths.entries)
-              pw.Text('   WIDTH ${e.key}  (${e.value})',
-                  style: pw.TextStyle(font: serif, fontSize: 8, color: grey, letterSpacing: 0.6)),
-            pw.Text('   ${beamsDropped} DIAGONAL LINES NOT BEAMS',
-                style: pw.TextStyle(font: serif, fontSize: 7, color: grey, letterSpacing: 0.5)),
-            pw.SizedBox(height: 4),
-            pw.Text(rep.slabs.isEmpty
-                    ? 'SLAB PANELS = NONE IN THE FILE'
-                    : 'SLAB PANELS = ${rep.slabs.length}',
-                style: pw.TextStyle(font: serif, fontSize: 8.5, color: grey, letterSpacing: 0.7)),
+            pw.Text('المفتاح / LEGEND', textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(width: mm(146), height: 0.6, color: light, margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            pw.Row(children: [
+              for (final k in ['عمود / COLUMN', 'حائط قص / SHEAR WALL', 'كمرة / BEAM', 'حد بلاطة / SLAB EDGE', 'محور / AXIS'])
+                pw.SizedBox(
+                  width: mm(28),
+                  child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                    pw.Container(width: mm(12), height: mm(3), color: PdfColors.grey600),
+                    pw.SizedBox(height: 1),
+                    pw.Text(k,
+                        textDirection: pw.TextDirection.rtl,
+                        style: pw.TextStyle(font: serif, fontSize: 4.6, color: grey)),
+                  ]),
+                ),
+            ]),
           ]),
         ),
+        // beam schedule: width from the file, depth left empty rather than invented
         pw.Positioned(
-          left: panelX,
-          top: H - 92,
-          child: pw.Text('GROUND FLOOR SPACE',
-              style: pw.TextStyle(font: serif, fontSize: 12, letterSpacing: 1.4)),
+          left: mm(256),
+          top: mm(pageH - 232),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('جدول الكمرات / BEAM SCHEDULE', textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(width: mm(146), height: 0.6, color: light, margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            pw.Row(children: [
+              for (final c in [[22.0, 'MARK'], [44.0, 'WIDTH (MM)'], [40.0, 'DEPTH (MM)'], [40.0, 'COUNT']])
+                pw.Container(
+                  width: mm(c[0] as double),
+                  padding: const pw.EdgeInsets.all(1.4),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  child: pw.Text(c[1] as String, style: pw.TextStyle(font: serif, fontSize: 5.2, color: grey)),
+                ),
+            ]),
+            for (final w in widthKeys)
+              pw.Row(children: [
+                for (final c in [[22.0, beamMark[w]!], [44.0, '$w'], [40.0, ''], [40.0, '${beamWidths[w]}']])
+                  pw.Container(
+                    width: mm(c[0] as double),
+                    padding: const pw.EdgeInsets.all(1.4),
+                    decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                    child: pw.Text(c[1] as String, style: pw.TextStyle(font: serif, fontSize: 5.8, color: ink)),
+                  ),
+              ]),
+            pw.SizedBox(height: 3),
+            pw.Text('العمق غير موجود في الملف، تُرك للمهندس',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 5.0, color: grey)),
+            pw.Text('depth not in the file, left to the engineer',
+                style: pw.TextStyle(font: serif, fontSize: 4.6, color: grey)),
+          ]),
+        ),
+        // what the file itself holds
+        pw.Positioned(
+          left: mm(256),
+          top: mm(pageH - 196),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('من الملف / FROM THE FILE', textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(width: mm(146), height: 0.6, color: light, margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            for (final row in [
+              ['الأعمدة / COLUMNS', '${rep.columns.length}'],
+              ['الكمرات / BEAMS', '${rep.beams.length}  (${(rep.beams.fold<double>(0, (a, b) => a + b.length)).toStringAsFixed(1)} M)'],
+              ['حوائط القص / SHEAR WALLS', '${rep.shearWalls.length}'],
+              ['بلاطات / SLAB PANELS', rep.slabs.where((s) => s.closed).isEmpty ? 'NONE IN THE FILE' : '${rep.slabs.where((s) => s.closed).length}'],
+              ['المحاور / AXES', '${rep.xAxes.length} x ${rep.yAxes.length}'],
+              ['الامتداد / SPAN', '${rep.spanX.toStringAsFixed(2)} x ${rep.spanY.toStringAsFixed(2)} M'],
+            ])
+              pw.Container(
+                width: mm(146),
+                padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 1.2),
+                decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.4)),
+                child: pw.Row(children: [
+                  pw.SizedBox(
+                    width: mm(46),
+                    child: pw.Text(row[1], style: pw.TextStyle(font: serif, fontSize: 5.6, color: ink)),
+                  ),
+                  pw.Expanded(
+                    child: pw.Text(row[0],
+                        textAlign: pw.TextAlign.right,
+                        textDirection: pw.TextDirection.rtl,
+                        style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        // column schedule
+        pw.Positioned(
+          left: mm(256),
+          top: mm(pageH - 172),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('جدول الأعمدة / COLUMN SCHEDULE', textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(width: mm(146), height: 0.6, color: light, margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            pw.Row(children: [
+              for (final c in [[22.0, 'MARK'], [84.0, 'SIZE (MM)'], [40.0, 'COUNT']])
+                pw.Container(
+                  width: mm(c[0] as double),
+                  padding: const pw.EdgeInsets.all(1.2),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  child: pw.Text(c[1] as String, style: pw.TextStyle(font: serif, fontSize: 4.8, color: grey)),
+                ),
+            ]),
+            for (final k in colKeys)
+              pw.Row(children: [
+                for (final c in [[22.0, colMark[k]!], [84.0, k.replaceAll('x', ' x ')], [40.0, '${colGroups[k]!.length}']])
+                  pw.Container(
+                    width: mm(c[0] as double),
+                    padding: const pw.EdgeInsets.all(1.2),
+                    decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                    child: pw.Text(c[1] as String, style: pw.TextStyle(font: serif, fontSize: 5.4, color: ink)),
+                  ),
+              ]),
+          ]),
+        ),
+        // title block
+        pw.Positioned(
+          left: mm(256),
+          top: mm(pageH - 90),
+          child: pw.Column(children: [
+            pw.Row(children: [
+              for (final h in ['REV', 'DATE', 'DESCRIPTION'])
+                pw.Container(
+                  width: h == 'REV' ? mm(16) : (h == 'DATE' ? mm(34) : mm(96)),
+                  height: mm(6),
+                  padding: const pw.EdgeInsets.all(1),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  child: pw.Text(h, style: pw.TextStyle(font: serif, fontSize: 5.2, color: grey)),
+                ),
+            ]),
+            for (var i = 0; i < 2; i++)
+              pw.Row(children: [
+                for (final w in [16.0, 34.0, 96.0])
+                  pw.Container(
+                    width: mm(w),
+                    height: mm(5),
+                    decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  ),
+              ]),
+            cell('المشروع', 'PROJECT', projectName.isEmpty ? '-' : projectName, w: 146),
+            cell('العميل', 'CLIENT', '-', w: 146),
+            cell('اسم اللوحة', 'DRAWING TITLE', 'FRAMING PLAN', w: 146),
+            pw.Row(children: [
+              cell('رُسم بواسطة', 'DRAWN BY', '-', w: 73),
+              cell('روجع بواسطة', 'CHECKED BY', '-', w: 73),
+            ]),
+            pw.Row(children: [
+              cell('التاريخ', 'DATE', fileDate.isEmpty ? 'NOT IN FILE' : fileDate, w: 73),
+              cell('المقياس', 'SCALE', '1:${denom.round()}', w: 73),
+            ]),
+            pw.Row(children: [
+              cell('المساحة من المحاور', 'AREA FROM AXES', '${area.toStringAsFixed(1)} M2', w: 73),
+              cell('اللوحة', 'SHEET', '1 OF 1', w: 73),
+            ]),
+          ]),
+        ),
+        // the footnote under the plan
+        pw.Positioned(
+          left: mm(70),
+          top: mm(pageH - 62),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('الحوائط والفتحات غير موجودة في الملف المصدر، فاللوحة تعرض التوزيع الإنشائي فقط.',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 6.0, color: grey)),
+            pw.Text('Walls and openings are not present in the source file; this sheet shows the structural layout only.',
+                style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
+          ]),
         ),
       ]);
     },
@@ -7525,5 +7606,938 @@ Future<Uint8List> buildSheetsPdf(DxfOut out) async {
       },
     ));
   }
+  return doc.save();
+}
+
+// ============================================================================
+// Architectural plan taken from a DWG export: walls as face pairs, columns,
+// stairs, axis bubbles, and room areas closed only for measurement.
+// ============================================================================
+
+List<DxfEnt> dxfEntities(String raw) {
+  final lines = raw.split(RegExp(r'\r?\n'));
+  final pairs = <List<String>>[];
+  for (var i = 0; i + 1 < lines.length; i += 2) {
+    pairs.add([lines[i].trim(), lines[i + 1].trim()]);
+  }
+  var insunits = -1;
+  for (var i = 0; i < pairs.length; i++) {
+    if (pairs[i][0] == '9' && pairs[i][1] == r'$INSUNITS') {
+      for (var j = i + 1; j < math.min(i + 6, pairs.length); j++) {
+        if (pairs[j][0] == '70') {
+          insunits = int.tryParse(pairs[j][1]) ?? -1;
+          break;
+        }
+      }
+    }
+  }
+  var inEntities = false;
+  Map<int, List<String>>? cur;
+  final ents = <Map<int, List<String>>>[];
+  final types = <String>[];
+  for (var i = 0; i < pairs.length; i++) {
+    final code = int.tryParse(pairs[i][0]) ?? -1;
+    final val = pairs[i][1];
+    if (code == 0 && val == 'SECTION') {
+      inEntities = i + 1 < pairs.length && pairs[i + 1][1] == 'ENTITIES';
+      cur = null;
+      continue;
+    }
+    if (code == 0 && val == 'ENDSEC') {
+      if (cur != null) {
+        ents.add(cur);
+        cur = null;
+      }
+      inEntities = false;
+      continue;
+    }
+    if (!inEntities) continue;
+    if (code == 0) {
+      if (cur != null) ents.add(cur);
+      cur = <int, List<String>>{};
+      types.add(val);
+    } else if (cur != null) {
+      cur.putIfAbsent(code, () => []).add(val);
+    }
+  }
+  if (cur != null) ents.add(cur);
+
+  double numAt(Map<int, List<String>> e, int code, [int idx = 0]) {
+    final v = e[code];
+    if (v == null || v.length <= idx) return 0;
+    return double.tryParse(v[idx]) ?? 0;
+  }
+
+  String txtAt(Map<int, List<String>> e, int code) {
+    final v = e[code];
+    return (v == null || v.isEmpty) ? '' : v.first;
+  }
+
+  var scale = 1.0;
+  if (insunits == 1) {
+    scale = 0.0254;
+  } else if (insunits == 4) {
+    scale = 0.001;
+  } else if (insunits == 5) {
+    scale = 0.01;
+  }
+  final parsed = <DxfEnt>[];
+  for (var k = 0; k < ents.length; k++) {
+    final e = ents[k];
+    final t = types[k];
+    final layer = txtAt(e, 8);
+    if (t == 'LINE') {
+      parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale, numAt(e, 11) * scale],
+          [numAt(e, 20) * scale, numAt(e, 21) * scale], false, ''));
+    } else if (t == 'LWPOLYLINE') {
+      final xs = (e[10] ?? []).map((v) => (double.tryParse(v) ?? 0) * scale).toList();
+      final ys = (e[20] ?? []).map((v) => (double.tryParse(v) ?? 0) * scale).toList();
+      if (xs.length < 2) continue;
+      final flag = int.tryParse(txtAt(e, 70)) ?? 0;
+      parsed.add(DxfEnt(t, layer, xs, ys, flag & 1 == 1, ''));
+    } else if (t == 'TEXT' || t == 'MTEXT') {
+      parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], false,
+          txtAt(e, 1)));
+    } else if (t == 'CIRCLE') {
+      parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], true,
+          (numAt(e, 40) * scale).toString()));
+    }
+  }
+  return parsed;
+}
+
+/// The horizontal bands of floor plans on a sheet, from the wall lines' own
+/// y spread. Nothing is assumed about how many there are.
+List<List<double>> dxfPlanBands(List<DxfEnt> ents) {
+  final ys = <double>[];
+  for (final e in ents) {
+    if (e.type == 'LINE' && RegExp(r'wall', caseSensitive: false).hasMatch(e.layer)) {
+      ys.add((e.ys[0] + e.ys[1]) / 2);
+    }
+  }
+  if (ys.isEmpty) return const [];
+  ys.sort();
+  final bands = <List<double>>[];
+  for (final y in ys) {
+    if (bands.isNotEmpty && y - bands.last[1] < 8) {
+      bands.last[1] = y;
+    } else {
+      bands.add([y, y]);
+    }
+  }
+  return bands;
+}
+
+class ArchWallPair {
+  final int a, b;
+  final double thick;
+  const ArchWallPair(this.a, this.b, this.thick);
+}
+
+class ArchRoom {
+  final double area, cx, cy, w, h;
+  const ArchRoom(this.area, this.cx, this.cy, this.w, this.h);
+}
+
+class ArchPlan {
+  final List<DxfEnt> faces; // WALL line entities, the two faces as drawn
+  final List<ArchWallPair> pairs;
+  final List<DxfEnt> columns;
+  final List<DxfEnt> stairs;
+  final List<DxfEnt> axisTexts;
+  final List<ArchRoom> rooms;
+  final List<double> xAxes, yAxes;
+  final List<String> xNames, yNames;
+  final double minX, minY, maxX, maxY;
+  final int bridges;
+  ArchPlan(this.faces, this.pairs, this.columns, this.stairs, this.axisTexts, this.rooms,
+      this.xAxes, this.yAxes, this.xNames, this.yNames, this.minX, this.minY, this.maxX,
+      this.maxY, this.bridges);
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+  double get wallLength {
+    var t = 0.0;
+    for (final f in faces) {
+      t += math.sqrt(math.pow(f.xs[1] - f.xs[0], 2) + math.pow(f.ys[1] - f.ys[0], 2));
+    }
+    return t;
+  }
+}
+
+List<double> _cluster(List<double> vals, double tol) {
+  final v = [...vals]..sort();
+  final out = <List<double>>[];
+  for (final x in v) {
+    if (out.isNotEmpty && x - out.last.last < tol) {
+      out.last.add(x);
+    } else {
+      out.add([x]);
+    }
+  }
+  return [for (final g in out) g.reduce((a, b) => a + b) / g.length];
+}
+
+/// Rooms closed for measurement only: gaps up to [bridge] metres between two
+/// free wall-face ends that run on the same line are closed in the fill mask,
+/// never in the drawing.
+List<ArchRoom> archRooms(List<DxfEnt> faces, {double cell = 0.05, double bridge = 2.0}) {
+  if (faces.isEmpty) return const [];
+  final ends = <List<double>>[]; // x, y, faceIndex, otherX, otherY
+  for (var i = 0; i < faces.length; i++) {
+    final f = faces[i];
+    ends.add([f.xs[0], f.ys[0], i.toDouble(), f.xs[1], f.ys[1]]);
+    ends.add([f.xs[1], f.ys[1], i.toDouble(), f.xs[0], f.ys[0]]);
+  }
+  final deg = <String, int>{};
+  String k(double x, double y) => '${(x * 100).round()}:${(y * 100).round()}';
+  for (final e in ends) {
+    deg[k(e[0], e[1])] = (deg[k(e[0], e[1])] ?? 0) + 1;
+  }
+
+  double segDist(double px, double py, DxfEnt f) {
+    final ax = f.xs[0], ay = f.ys[0], bx = f.xs[1], by = f.ys[1];
+    final dx = bx - ax, dy = by - ay;
+    final l2 = dx * dx + dy * dy;
+    if (l2 < 1e-9) return math.sqrt(math.pow(px - ax, 2) + math.pow(py - ay, 2));
+    var t = ((px - ax) * dx + (py - ay) * dy) / l2;
+    t = t.clamp(0.0, 1.0);
+    return math.sqrt(math.pow(px - (ax + dx * t), 2) + math.pow(py - (ay + dy * t), 2));
+  }
+
+  // an end is only free when no other face runs through or ends on it
+  final free = <List<double>>[];
+  for (final e in ends) {
+    if ((deg[k(e[0], e[1])] ?? 0) > 1) continue;
+    var touching = false;
+    for (var i = 0; i < faces.length; i++) {
+      if (i.toDouble() == e[2]) continue;
+      if (segDist(e[0], e[1], faces[i]) < 0.12) {
+        touching = true;
+        break;
+      }
+    }
+    if (!touching) free.add(e);
+  }
+
+  final links = <List<double>>[];
+  for (var i = 0; i < free.length; i++) {
+    final p = free[i];
+    final pdx = p[0] - p[3], pdy = p[1] - p[4];
+    final pl = math.sqrt(pdx * pdx + pdy * pdy);
+    if (pl < 1e-6) continue;
+    for (var j = i + 1; j < free.length; j++) {
+      final q = free[j];
+      if (p[2] == q[2]) continue;
+      final dx = q[0] - p[0], dy = q[1] - p[1];
+      final d = math.sqrt(dx * dx + dy * dy);
+      if (d < 0.05) continue;
+      // a corner: two faces stop just short of each other
+      if (d <= 0.60) {
+        links.add([p[0], p[1], q[0], q[1]]);
+        continue;
+      }
+      if (d > bridge) continue;
+      // an opening: the two ends run on the same wall line
+      final qdx = q[0] - q[3], qdy = q[1] - q[4];
+      final ql = math.sqrt(qdx * qdx + qdy * qdy);
+      if (ql < 1e-6) continue;
+      final c1 = (pdx * dx + pdy * dy).abs() / (pl * d);
+      final c2 = (qdx * dx + qdy * dy).abs() / (ql * d);
+      if (c1 > 0.985 && c2 > 0.985) links.add([p[0], p[1], q[0], q[1]]);
+    }
+  }
+
+  var x0 = double.infinity, y0 = double.infinity, x1 = -double.infinity, y1 = -double.infinity;
+  for (final f in faces) {
+    x0 = math.min(x0, f.minX);
+    y0 = math.min(y0, f.minY);
+    x1 = math.max(x1, f.maxX);
+    y1 = math.max(y1, f.maxY);
+  }
+  x0 -= 1.5;
+  y0 -= 1.5;
+  x1 += 1.5;
+  y1 += 1.5;
+  final nx = ((x1 - x0) / cell).ceil() + 1;
+  final ny = ((y1 - y0) / cell).ceil() + 1;
+  final grid = List.generate(ny, (_) => List<int>.filled(nx, 0));
+  void stamp(double ax, double ay, double bx, double by) {
+    final len = math.sqrt(math.pow(bx - ax, 2) + math.pow(by - ay, 2));
+    final n = math.max(2, (len / cell * 2).ceil());
+    for (var s = 0; s <= n; s++) {
+      final t = s / n;
+      final px = ax + (bx - ax) * t, py = ay + (by - ay) * t;
+      final i = ((px - x0) / cell).floor(), j = ((py - y0) / cell).floor();
+      for (var dj = -1; dj <= 1; dj++) {
+        for (var di = -1; di <= 1; di++) {
+          final ii = i + di, jj = j + dj;
+          if (ii >= 0 && ii < nx && jj >= 0 && jj < ny) grid[jj][ii] = 1;
+        }
+      }
+    }
+  }
+
+  for (final f in faces) {
+    stamp(f.xs[0], f.ys[0], f.xs[1], f.ys[1]);
+  }
+  for (final l in links) {
+    stamp(l[0], l[1], l[2], l[3]);
+  }
+  final seen = List.generate(ny, (_) => List<bool>.filled(nx, false));
+  final dq = <List<int>>[];
+  void push(int i, int j) {
+    if (i < 0 || i >= nx || j < 0 || j >= ny) return;
+    if (seen[j][i] || grid[j][i] == 1) return;
+    seen[j][i] = true;
+    dq.add([i, j]);
+  }
+
+  for (var i = 0; i < nx; i++) {
+    push(i, 0);
+    push(i, ny - 1);
+  }
+  for (var j = 0; j < ny; j++) {
+    push(0, j);
+    push(nx - 1, j);
+  }
+  while (dq.isNotEmpty) {
+    final c = dq.removeLast();
+    push(c[0] + 1, c[1]);
+    push(c[0] - 1, c[1]);
+    push(c[0], c[1] + 1);
+    push(c[0], c[1] - 1);
+  }
+  final rooms = <ArchRoom>[];
+  for (var j = 0; j < ny; j++) {
+    for (var i = 0; i < nx; i++) {
+      if (grid[j][i] == 1 || seen[j][i]) continue;
+      var n = 0;
+      var sx = 0.0, sy = 0.0;
+      var rx0 = double.infinity, ry0 = double.infinity, rx1 = -double.infinity, ry1 = -double.infinity;
+      final q = <List<int>>[
+        [i, j]
+      ];
+      seen[j][i] = true;
+      while (q.isNotEmpty) {
+        final c = q.removeLast();
+        n++;
+        final px = x0 + (c[0] + 0.5) * cell, py = y0 + (c[1] + 0.5) * cell;
+        sx += px;
+        sy += py;
+        rx0 = math.min(rx0, px);
+        rx1 = math.max(rx1, px);
+        ry0 = math.min(ry0, py);
+        ry1 = math.max(ry1, py);
+        for (final d in const [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1]
+        ]) {
+          final ii = c[0] + d[0], jj = c[1] + d[1];
+          if (ii < 0 || ii >= nx || jj < 0 || jj >= ny) continue;
+          if (seen[jj][ii] || grid[jj][ii] == 1) continue;
+          seen[jj][ii] = true;
+          q.add([ii, jj]);
+        }
+      }
+      final area = n * cell * cell;
+      if (area >= 1.0) rooms.add(ArchRoom(area, sx / n, sy / n, rx1 - rx0, ry1 - ry0));
+    }
+  }
+  rooms.sort((a, b) => b.area.compareTo(a.area));
+  return rooms;
+}
+
+/// One floor band of a DWG export, read as an architectural plan.
+ArchPlan readArchPlan(List<DxfEnt> all, List<double> band) {
+  bool inBand(DxfEnt e) {
+    final c = e.cy;
+    return c >= band[0] - 3 && c <= band[1] + 3;
+  }
+
+  final faces = [
+    for (final e in all)
+      if (e.type == 'LINE' &&
+          RegExp(r'^wall$', caseSensitive: false).hasMatch(e.layer.trim()) &&
+          inBand(e))
+        e
+  ];
+  final columns = [
+    for (final e in all)
+      if (e.type == 'LWPOLYLINE' && e.layer.trim().toUpperCase() == 'COL' && inBand(e)) e
+  ];
+  final stairs = [
+    for (final e in all)
+      if (RegExp(r'^stair$', caseSensitive: false).hasMatch(e.layer.trim()) && inBand(e)) e
+  ];
+  bool nearBand(DxfEnt e) => e.cy >= band[0] - 10 && e.cy <= band[1] + 10;
+  final axisTexts = [
+    for (final e in all)
+      if ((e.type == 'TEXT' || e.type == 'CIRCLE') &&
+          RegExp(r'^(t|cir)$', caseSensitive: false).hasMatch(e.layer.trim()) &&
+          nearBand(e))
+        e
+  ];
+
+  final pairs = <ArchWallPair>[];
+  final used = <int>{};
+  for (var i = 0; i < faces.length; i++) {
+    final a = faces[i];
+    final ax = a.xs[1] - a.xs[0], ay = a.ys[1] - a.ys[0];
+    final al = math.sqrt(ax * ax + ay * ay);
+    if (al < 1e-6) continue;
+    for (var j = i + 1; j < faces.length; j++) {
+      if (used.contains(j)) continue;
+      final b = faces[j];
+      final bx = b.xs[1] - b.xs[0], by = b.ys[1] - b.ys[0];
+      final bl = math.sqrt(bx * bx + by * by);
+      if (bl < 1e-6) continue;
+      final cosang = (ax * bx + ay * by).abs() / (al * bl);
+      if (cosang < 0.999) continue;
+      final mx = (b.xs[0] + b.xs[1]) / 2, my = (b.ys[0] + b.ys[1]) / 2;
+      final d = ((mx - a.xs[0]) * ay - (my - a.ys[0]) * ax).abs() / al;
+      if (d < 0.06 || d > 0.45) continue;
+      final t0 = ((b.xs[0] - a.xs[0]) * ax + (b.ys[0] - a.ys[0]) * ay) / (al * al);
+      final t1 = ((b.xs[1] - a.xs[0]) * ax + (b.ys[1] - a.ys[0]) * ay) / (al * al);
+      final lo = math.min(t0, t1), hi = math.max(t0, t1);
+      if (hi < 0.05 || lo > 0.95) continue;
+      pairs.add(ArchWallPair(i, j, d));
+      used.add(i);
+      used.add(j);
+      break;
+    }
+  }
+
+  // plan extent, before the axes are placed
+  var minX = double.infinity, minY = double.infinity, maxX = -double.infinity, maxY = -double.infinity;
+  for (final e in [...faces, ...columns]) {
+    if (e.xs.isEmpty) continue;
+    minX = math.min(minX, e.minX);
+    maxX = math.max(maxX, e.maxX);
+    minY = math.min(minY, e.minY);
+    maxY = math.max(maxY, e.maxY);
+  }
+
+  // axis bubbles: a circle on the axis layer with its name written in it. A bubble
+  // beside the plan names a horizontal axis, one above or below names a vertical one.
+  final circles = [
+    for (final e in axisTexts)
+      if (e.type == 'CIRCLE') e
+  ];
+  final texts = [
+    for (final e in axisTexts)
+      if (e.type == 'TEXT' && e.text.trim().isNotEmpty && e.text.trim().length <= 3) e
+  ];
+  final xAxisVals = <double>[];
+  final yAxisVals = <double>[];
+  final xNames = <String>[];
+  final yNames = <String>[];
+  for (final c in circles) {
+    DxfEnt? hit;
+    var best = 0.35;
+    for (final t in texts) {
+      final d = math.sqrt(math.pow(t.cx - c.cx, 2) + math.pow(t.cy - c.cy, 2));
+      if (d < best) {
+        best = d;
+        hit = t;
+      }
+    }
+    if (hit == null) continue;
+    final name = hit.text.trim();
+    if (c.cx < minX - 0.2 || c.cx > maxX + 0.2) {
+      if (yAxisVals.any((v) => (v - c.cy).abs() < 0.35)) continue;
+      yAxisVals.add(c.cy);
+      yNames.add(name);
+    } else if (c.cy < minY - 0.2 || c.cy > maxY + 0.2) {
+      if (xAxisVals.any((v) => (v - c.cx).abs() < 0.35)) continue;
+      xAxisVals.add(c.cx);
+      xNames.add(name);
+    }
+  }
+  final xMerged = <double>[];
+  final xNamesS = <String>[];
+  {
+    final idx = List.generate(xAxisVals.length, (i) => i)
+      ..sort((a, b) => xAxisVals[a].compareTo(xAxisVals[b]));
+    for (final i in idx) {
+      if (xMerged.isNotEmpty && (xAxisVals[i] - xMerged.last).abs() < 0.8) continue;
+      if (xNamesS.contains(xNames[i])) continue;
+      xMerged.add(xAxisVals[i]);
+      xNamesS.add(xNames[i]);
+    }
+  }
+  final yMerged = <double>[];
+  final yNamesS = <String>[];
+  {
+    final idx = List.generate(yAxisVals.length, (i) => i)
+      ..sort((a, b) => yAxisVals[a].compareTo(yAxisVals[b]));
+    for (final i in idx) {
+      if (yMerged.isNotEmpty && (yAxisVals[i] - yMerged.last).abs() < 0.8) continue;
+      if (yNamesS.contains(yNames[i])) continue;
+      yMerged.add(yAxisVals[i]);
+      yNamesS.add(yNames[i]);
+    }
+  }
+  final xAxes = xMerged;
+  final yAxes = yMerged;
+
+  final rooms = archRooms(faces);
+  return ArchPlan(faces, pairs, columns, stairs, axisTexts, rooms, xAxes, yAxes, xNamesS,
+      yNamesS, minX, minY, maxX, maxY, 0);
+}
+
+/// One floor of the architectural drawing he loaded: walls as their own faces
+/// with poche between the pairs, columns, stairs, the file's axis names, and a
+/// room-area table closed for measurement only.
+Future<Uint8List> buildArchPlanSheetPdf(ArchPlan plan,
+    {String projectName = '',
+    String fileDate = '',
+    String planLabel = 'PLAN 1',
+    int sheetNo = 1,
+    int sheetCount = 1}) async {
+  final data = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
+  final serif = pw.Font.ttf(data);
+  final doc = pw.Document();
+
+  const mmPt = 2.83465;
+  double mm(double v) => v * mmPt;
+  const pageW = 420.0, pageH = 297.0;
+  final ink = PdfColor.fromInt(0xFF1A1A1A);
+  final grey = PdfColor.fromInt(0xFF5F5F5F);
+  final light = PdfColor.fromInt(0xFFBFBFBF);
+
+  const bx0 = 26.0, bx1 = 248.0, by0 = 60.0, by1 = 279.0;
+  // fill the drawing band edge to edge; the scale is whatever that gives
+  final availW = (bx1 - bx0) - 30.0;
+  final availH = (by1 - by0) - 34.0;
+  final denomD = math.max(plan.width * 1000 / availW, plan.height * 1000 / availH);
+  final denom = denomD.ceilToDouble();
+  final sc = (1000.0 / denom) * mmPt;
+  final ox = mm(bx0) + mm(26) + ((bx1 - bx0 - 30) * mmPt - plan.width * sc) / 2;
+  final oy = mm(by0) + mm(18) + ((by1 - by0 - 34) * mmPt - plan.height * sc) / 2;
+  double gx(double x) => ox + (x - plan.minX) * sc;
+  double gy(double y) => oy + (y - plan.minY) * sc;
+
+  pw.Widget cell(String ar, String en, String value, {double w = 146, bool red = false}) =>
+      pw.Container(
+        width: mm(w),
+        padding: pw.EdgeInsets.symmetric(horizontal: mm(1.6), vertical: mm(1.0)),
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+        child: pw.Row(children: [
+          pw.Expanded(
+            child: pw.Text(value,
+                style: pw.TextStyle(
+                    font: serif, fontSize: 6.4, color: red ? PdfColor.fromInt(0xFFB03A2E) : ink)),
+          ),
+          pw.SizedBox(width: mm(1.4)),
+          pw.Text('$ar / $en',
+              textAlign: pw.TextAlign.right,
+              textDirection: pw.TextDirection.rtl,
+              style: pw.TextStyle(font: serif, fontSize: 4.4, color: grey)),
+        ]),
+      );
+
+  final totalArea = plan.rooms.fold<double>(0, (a, r) => a + r.area);
+  // the file's own letters are legacy SHX bytes, never printable as they are
+  final yDisplay = <String>[
+    for (var i = 0; i < plan.yAxes.length; i++) String.fromCharCode(65 + i)
+  ];
+  const yRaw = true;
+
+  doc.addPage(pw.Page(
+    pageFormat: PdfPageFormat.a3.landscape,
+    margin: pw.EdgeInsets.zero,
+    build: (ctx) {
+      final pf = serif.getFont(ctx);
+      return pw.Stack(children: [
+        pw.CustomPaint(
+          size: PdfPoint(mm(pageW), mm(pageH)),
+          painter: (c, _) {
+            c.setColor(light);
+            c.setLineWidth(0.8);
+            c.drawRect(mm(10), mm(10), mm(pageW - 20), mm(pageH - 20));
+            c.drawRect(mm(18), mm(18), mm(pageW - 36), mm(pageH - 36));
+            c.strokePath();
+          },
+        ),
+        pw.CustomPaint(
+          size: PdfPoint(mm(pageW), mm(pageH)),
+          painter: (c, _) {
+            // axes, from the names the file carries
+            c.setColor(PdfColors.grey400);
+            c.setLineWidth(0.35);
+            for (final x in plan.xAxes) {
+              c.drawLine(gx(x), gy(plan.minY) - mm(2), gx(x), gy(plan.maxY) + mm(2));
+            }
+            for (final y in plan.yAxes) {
+              c.drawLine(gx(plan.minX) - mm(2), gy(y), gx(plan.maxX) + mm(2), gy(y));
+            }
+            c.strokePath();
+
+            // wall poche: the fill between the two faces of a wall
+            for (final p in plan.pairs) {
+              final a = plan.faces[p.a], b = plan.faces[p.b];
+              final shade = p.thick >= 0.18 ? 0.55 : 0.78;
+              c.setFillColor(PdfColor(shade, shade, shade));
+              c.moveTo(gx(a.xs[0]), gy(a.ys[0]));
+              c.lineTo(gx(a.xs[1]), gy(a.ys[1]));
+              c.lineTo(gx(b.xs[1]), gy(b.ys[1]));
+              c.lineTo(gx(b.xs[0]), gy(b.ys[0]));
+              c.closePath();
+              c.fillPath();
+            }
+
+            // the faces themselves, drawn where the file draws them
+            c.setColor(ink);
+            c.setLineWidth(0.45);
+            for (final f in plan.faces) {
+              c.drawLine(gx(f.xs[0]), gy(f.ys[0]), gx(f.xs[1]), gy(f.ys[1]));
+            }
+            c.strokePath();
+
+            // columns, a lighter fill so they read apart from the walls
+            for (final col in plan.columns) {
+              c.setFillColor(PdfColor.fromInt(0xFFDCDCDC));
+              final pts = List.generate(col.xs.length, (i) => [gx(col.xs[i]), gy(col.ys[i])]);
+              if (pts.length < 3) continue;
+              c.moveTo(pts[0][0], pts[0][1]);
+              for (var i = 1; i < pts.length; i++) {
+                c.lineTo(pts[i][0], pts[i][1]);
+              }
+              c.closePath();
+              c.fillPath();
+              c.setColor(PdfColors.grey700);
+              c.setLineWidth(0.4);
+              c.moveTo(pts[0][0], pts[0][1]);
+              for (var i = 1; i < pts.length; i++) {
+                c.lineTo(pts[i][0], pts[i][1]);
+              }
+              c.closePath();
+              c.strokePath();
+            }
+
+            // stairs as the file draws them
+            c.setColor(PdfColors.grey700);
+            c.setLineWidth(0.45);
+            for (final s in plan.stairs) {
+              if (s.type == 'LINE') {
+                c.drawLine(gx(s.xs[0]), gy(s.ys[0]), gx(s.xs[1]), gy(s.ys[1]));
+              } else {
+                for (var i = 0; i + 1 < s.xs.length; i++) {
+                  c.drawLine(gx(s.xs[i]), gy(s.ys[i]), gx(s.xs[i + 1]), gy(s.ys[i + 1]));
+                }
+              }
+            }
+            c.strokePath();
+
+            // axis bubbles: numbers under the plan, letters at its left
+            final r = mm(2.2);
+            void bubble(double cx, double cy, String name) {
+              c.setFillColor(PdfColors.white);
+              c.drawEllipse(cx - r, cy - r, r * 2, r * 2);
+              c.fillPath();
+              c.setColor(ink);
+              c.setLineWidth(0.5);
+              c.drawEllipse(cx - r, cy - r, r * 2, r * 2);
+              c.strokePath();
+              if (name.isEmpty) return;
+              final tw = name.length * 2.2;
+              c.setColor(ink);
+              c.setFillColor(ink);
+              c.drawString(pf, 5.4, name, cx - tw / 2, cy - 1.8);
+            }
+
+            for (var i = 0; i < plan.xAxes.length; i++) {
+              bubble(gx(plan.xAxes[i]), gy(plan.minY) - mm(21),
+                  i < plan.xNames.length ? plan.xNames[i] : '');
+            }
+            for (var i = 0; i < plan.yAxes.length; i++) {
+              bubble(gx(plan.minX) - mm(21), gy(plan.yAxes[i]), yDisplay[i]);
+            }
+
+            // dimension chains outside the plan
+            c.setColor(grey);
+            c.setLineWidth(0.4);
+            final chainY = gy(plan.minY) - mm(9);
+            final overallY = chainY - mm(5);
+            final xs = plan.xAxes;
+            if (xs.length > 1) {
+              c.drawLine(gx(xs.first), chainY, gx(xs.last), chainY);
+              for (final x in xs) {
+                c.drawLine(gx(x), chainY - 2, gx(x), chainY + 2);
+              }
+              for (var i = 1; i < xs.length; i++) {
+                final t = ((xs[i] - xs[i - 1]) * 1000).round().toString();
+                c.drawString(pf, 4.4, t, (gx(xs[i - 1]) + gx(xs[i])) / 2 - t.length * 1.2,
+                    chainY + 2.4);
+              }
+              final tot = ((xs.last - xs.first) * 1000).round().toString();
+              c.drawLine(gx(xs.first), overallY, gx(xs.last), overallY);
+              c.drawLine(gx(xs.first), overallY - 2, gx(xs.first), overallY + 2);
+              c.drawLine(gx(xs.last), overallY - 2, gx(xs.last), overallY + 2);
+              c.drawString(pf, 4.8, tot, (gx(xs.first) + gx(xs.last)) / 2 - tot.length * 1.3,
+                  overallY + 2.6);
+            }
+            final ys = plan.yAxes;
+            if (ys.length > 1) {
+              final chainX = gx(plan.minX) - mm(9);
+              final overallX = chainX - mm(5);
+              c.drawLine(chainX, gy(ys.first), chainX, gy(ys.last));
+              for (final y in ys) {
+                c.drawLine(chainX - 2, gy(y), chainX + 2, gy(y));
+              }
+              for (var i = 1; i < ys.length; i++) {
+                final t = ((ys[i] - ys[i - 1]) * 1000).round().toString();
+                c.drawString(pf, 4.4, t, chainX - 4 - t.length * 1.2,
+                    (gy(ys[i - 1]) + gy(ys[i])) / 2);
+              }
+              final tot = ((ys.last - ys.first) * 1000).round().toString();
+              c.drawLine(overallX, gy(ys.first), overallX, gy(ys.last));
+              c.drawLine(overallX - 2, gy(ys.first), overallX + 2, gy(ys.first));
+              c.drawLine(overallX - 2, gy(ys.last), overallX + 2, gy(ys.last));
+              c.drawString(pf, 4.8, tot, overallX - 4 - tot.length * 1.3,
+                  (gy(ys.first) + gy(ys.last)) / 2);
+            }
+            c.strokePath();
+
+            // north arrow and scale bar
+            final nx = mm(30), ny = mm(52);
+            c.setColor(ink);
+            c.setLineWidth(0.8);
+            c.drawLine(nx, ny, nx, ny + mm(14));
+            c.drawLine(nx, ny + mm(14), nx - mm(3), ny + mm(8));
+            c.drawLine(nx, ny + mm(14), nx + mm(3), ny + mm(8));
+            c.strokePath();
+            c.drawString(pf, 7, 'N', nx - 2.5, ny + mm(15));
+
+            final sbx = mm(20), sby = mm(26);
+            final blockMm = 1000 / denom;
+            for (var i = 0; i < 5; i++) {
+              final x0 = sbx + i * mm(blockMm);
+              c.setFillColor(i.isEven ? ink : PdfColors.white);
+              c.drawRect(x0, sby, mm(blockMm), mm(2.4));
+              c.fillPath();
+              c.setColor(ink);
+              c.drawRect(x0, sby, mm(blockMm), mm(2.4));
+            }
+            c.strokePath();
+            for (var i = 0; i <= 5; i++) {
+              c.setColor(grey);
+              c.drawString(pf, 4.2, '$i', sbx + i * mm(blockMm) - (i == 5 ? 3 : 1), sby - mm(3.4));
+            }
+            c.drawString(pf, 4.6, 'SCALE 1:${denom.round()}   (0-5 M)', sbx, sby - mm(7));
+          },
+        ),
+        // legend
+        pw.Positioned(
+          left: mm(256),
+          top: mm(18),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('المفتاح / LEGEND',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(
+                width: mm(146),
+                height: 0.6,
+                color: light,
+                margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            for (final row in [
+              ['حائط خارجي / EXTERNAL WALL', 0.55, 4.0],
+              ['حائط داخلي / INTERNAL WALL', 0.78, 2.0],
+              ['عمود / COLUMN', 0.86, 0],
+              ['محور / AXIS', 0.0, 0],
+            ])
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 1.6),
+                child: pw.Row(children: [
+                  pw.SizedBox(
+                    width: mm(10),
+                    height: mm(3),
+                    child: row[1] == 0.0 && row[2] == 0.0
+                        ? pw.Container(
+                            decoration: pw.BoxDecoration(
+                                border: pw.Border(bottom: pw.BorderSide(color: grey, width: 0.4))))
+                        : pw.Container(color: PdfColor(row[1] as double, row[1] as double, row[1] as double)),
+                  ),
+                  pw.SizedBox(width: mm(2)),
+                  pw.Text(row[0] as String,
+                      textDirection: pw.TextDirection.rtl,
+                      style: pw.TextStyle(font: serif, fontSize: 5.0, color: grey)),
+                ]),
+              ),
+            pw.SizedBox(height: 1),
+            pw.Text('الفتحات مرسومة كفراغات في الجدار / openings are drawn as gaps in the wall',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 5.0, color: grey)),
+          ]),
+        ),
+        // what the file holds
+        pw.Positioned(
+          left: mm(256),
+          top: mm(66),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('من الملف / FROM THE FILE',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(
+                width: mm(146),
+                height: 0.6,
+                color: light,
+                margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            for (final row in [
+              ['الجدران / WALL FACES', '${plan.faces.length}  (${plan.wallLength.toStringAsFixed(1)} M)'],
+              ['سماكة الجدران / WALL THICKNESS', plan.pairs.isEmpty
+                  ? '-'
+                  : '${plan.pairs.map((p) => (p.thick * 100).round()).toSet().toList()..sort()} CM'],
+              ['الأعمدة / COLUMNS', '${plan.columns.length}'],
+              ['السلالم / STAIR ITEMS', '${plan.stairs.length}'],
+              ['المحاور / AXES', '${plan.xAxes.length} x ${plan.yAxes.length}'],
+              ['الامتداد / SPAN', '${plan.width.toStringAsFixed(2)} x ${plan.height.toStringAsFixed(2)} M'],
+            ])
+              pw.Container(
+                width: mm(146),
+                padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 1.2),
+                decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.4)),
+                child: pw.Row(children: [
+                  pw.SizedBox(
+                    width: mm(46),
+                    child: pw.Text(row[1],
+                        style: pw.TextStyle(font: serif, fontSize: 5.4, color: ink)),
+                  ),
+                  pw.Expanded(
+                    child: pw.Text(row[0],
+                        textAlign: pw.TextAlign.right,
+                        textDirection: pw.TextDirection.rtl,
+                        style: pw.TextStyle(font: serif, fontSize: 5.0, color: grey)),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        // room areas, closed for measurement only
+        pw.Positioned(
+          left: mm(256),
+          top: mm(122),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('مساحات الغرف / ROOM AREAS',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 7.5, color: ink, letterSpacing: 0.6)),
+            pw.Container(
+                width: mm(146),
+                height: 0.6,
+                color: light,
+                margin: const pw.EdgeInsets.symmetric(vertical: 2)),
+            pw.Row(children: [
+              for (final c in [[22.0, 'NO'], [84.0, 'AREA (M2)'], [40.0, 'SHAPE (M)']])
+                pw.Container(
+                  width: mm(c[0] as double),
+                  padding: const pw.EdgeInsets.all(1.2),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  child: pw.Text(c[1] as String,
+                      style: pw.TextStyle(font: serif, fontSize: 4.8, color: grey)),
+                ),
+            ]),
+            for (var i = 0; i < plan.rooms.length && i < 16; i++)
+              pw.Row(children: [
+                for (final c in [
+                  [22.0, '${i + 1}'],
+                  [84.0, plan.rooms[i].area.toStringAsFixed(1)],
+                  [40.0, '${plan.rooms[i].w.toStringAsFixed(1)} x ${plan.rooms[i].h.toStringAsFixed(1)}']
+                ])
+                  pw.Container(
+                    width: mm(c[0] as double),
+                    padding: const pw.EdgeInsets.all(1.2),
+                    decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.4)),
+                    child: pw.Text(c[1] as String,
+                        style: pw.TextStyle(font: serif, fontSize: 5.2, color: ink)),
+                  ),
+              ]),
+            pw.Row(children: [
+              for (final c in [
+                [22.0, ''],
+                [84.0, totalArea.toStringAsFixed(1)],
+                [40.0, '${plan.rooms.length} R']
+              ])
+                pw.Container(
+                  width: mm(c[0] as double),
+                  padding: const pw.EdgeInsets.all(1.2),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  child: pw.Text(c[1] as String,
+                      style: pw.TextStyle(font: serif, fontSize: 5.4, color: ink)),
+                ),
+            ]),
+            pw.SizedBox(height: 2),
+            pw.Text('المساحات مغلقة للقياس فقط، الفتحات حتى 2.00 م',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 4.8, color: grey)),
+            pw.Text('areas closed for measurement only, gaps up to 2.00 m',
+                style: pw.TextStyle(font: serif, fontSize: 4.4, color: grey)),
+          ]),
+        ),
+        // title block
+        pw.Positioned(
+          left: mm(256),
+          top: mm(pageH - 90),
+          child: pw.Column(children: [
+            pw.Row(children: [
+              for (final h in ['REV', 'DATE', 'DESCRIPTION'])
+                pw.Container(
+                  width: h == 'REV' ? mm(16) : (h == 'DATE' ? mm(34) : mm(96)),
+                  height: mm(6),
+                  padding: const pw.EdgeInsets.all(1),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  child: pw.Text(h, style: pw.TextStyle(font: serif, fontSize: 5.2, color: grey)),
+                ),
+            ]),
+            for (var i = 0; i < 2; i++)
+              pw.Row(children: [
+                for (final w in [16.0, 34.0, 96.0])
+                  pw.Container(
+                    width: mm(w),
+                    height: mm(5),
+                    decoration: pw.BoxDecoration(border: pw.Border.all(color: light, width: 0.5)),
+                  ),
+              ]),
+            cell('المشروع', 'PROJECT', projectName.isEmpty ? '-' : projectName),
+            cell('العميل', 'CLIENT', '-'),
+            cell('اسم اللوحة', 'DRAWING TITLE', '$planLabel  -  ARCHITECTURAL PLAN'),
+            pw.Row(children: [
+              cell('رُسم بواسطة', 'DRAWN BY', '-', w: 73),
+              cell('روجع بواسطة', 'CHECKED BY', '-', w: 73),
+            ]),
+            pw.Row(children: [
+              cell('التاريخ', 'DATE', fileDate.isEmpty ? 'NOT IN FILE' : fileDate, w: 73),
+              cell('المقياس', 'SCALE', '1:${denom.round()}', w: 73),
+            ]),
+            pw.Row(children: [
+              cell('المساحة المغلقة', 'CLOSED AREA', '${totalArea.toStringAsFixed(1)} M2', w: 73),
+              cell('اللوحة', 'SHEET', '$sheetNo OF $sheetCount', w: 73),
+            ]),
+          ]),
+        ),
+        // footnotes under the plan
+        pw.Positioned(
+          left: mm(70),
+          top: mm(pageH - 56),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('أسماء الأدوار غير مقروءة من الملف المصدر، فاللوحة مرقمة بترتيبها على الشيت.',
+                textDirection: pw.TextDirection.rtl,
+                style: pw.TextStyle(font: serif, fontSize: 5.8, color: grey)),
+            pw.Text('Floor names are not readable from the source file; the floors are named by their order on the file.',
+                style: pw.TextStyle(font: serif, fontSize: 5.2, color: grey)),
+            if (yRaw) ...[
+              pw.SizedBox(height: mm(1.2)),
+              pw.Text('أسماء المحاور غير مقروءة من الملف، فالمحاور الرأسية مرقمة A إلى I بالترتيب.',
+                  textDirection: pw.TextDirection.rtl,
+                  style: pw.TextStyle(font: serif, fontSize: 5.8, color: grey)),
+              pw.Text('Axis names are not readable from the source file, so the left axes are lettered A to I in order.',
+                  style: pw.TextStyle(font: serif, fontSize: 5.2, color: grey)),
+            ],
+          ]),
+        ),
+      ]);
+    },
+  ));
   return doc.save();
 }
