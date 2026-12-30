@@ -781,6 +781,13 @@ class _CalcPageState extends State<CalcPage> {
       animation: app,
       builder: (context, _) {
         final r = app.result;
+        // with a file loaded the two boxes show the file's own span, so pressing
+        // "احسب" cannot quietly replace his geometry with an old default
+        if (app.dxf != null) {
+          final l = dec(app.length), w = dec(app.width);
+          if (_len.text != l) _len.text = l;
+          if (_wid.text != w) _wid.text = w;
+        }
         return Scaffold(
           backgroundColor: kBg,
           body: SafeArea(
@@ -1062,8 +1069,16 @@ class _CalcPageState extends State<CalcPage> {
           content: Text('أدخل الطول والعرض وعدد أدوار صحيحين')));
       return;
     }
-    app.length = l;
-    app.width = w;
+    if (app.dxf != null) {
+      // the area is the file's; the boxes are only a mirror of it
+      app.length = double.parse(app.dxf!.spanX.toStringAsFixed(2));
+      app.width = double.parse(app.dxf!.spanY.toStringAsFixed(2));
+      _len.text = dec(app.length);
+      _wid.text = dec(app.width);
+    } else {
+      app.length = l;
+      app.width = w;
+    }
     app.floors = f;
     app.adminPct = double.tryParse(_admin.text.trim()) ?? 5;
     app.contPct = double.tryParse(_cont.text.trim()) ?? 7;
