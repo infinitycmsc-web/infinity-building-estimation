@@ -51,17 +51,74 @@ jobs:
             grep -n 'compileSdkVersion' android/app/build.gradle
           fi
 
-      - name: Use the fixed signing key
+      - name: Sign the release with the upload key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          mkdir -p "$HOME/.android"
-          cp debug.keystore "$HOME/.android/debug.keystore"
-          ls -l "$HOME/.android/debug.keystore"
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then echo "ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; fi
+          if [ -z "${KEYSTORE_PASSWORD:-}" ]; then echo "ANDROID_KEYSTORE_PASSWORD secret is missing"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+          rm -f android/key.properties
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEYSTORE_PASSWORD
+          keyAlias=upload
+          storeFile=$RUNNER_TEMP/upload-keystore.jks
+          EOF
+          python3 - <<'PYEOF'
+          import pathlib, sys
+          p = pathlib.Path('android/app/build.gradle.kts')
+          if not p.exists():
+              sys.exit('no android/app/build.gradle.kts to patch')
+          s = p.read_text()
+          cfg = '''
+              signingConfigs {
+                  create("release") {
+                      val props = java.util.Properties()
+                      val f = rootProject.file("key.properties")
+                      if (!f.exists()) throw GradleException("key.properties is missing")
+                      f.inputStream().use { props.load(it) }
+                      storeFile = file(props["storeFile"] as String)
+                      storePassword = props["storePassword"] as String
+                      keyAlias = props["keyAlias"] as String
+                      keyPassword = props["keyPassword"] as String
+                  }
+              }
+          '''
+          anchor = '    buildTypes {'
+          if anchor not in s:
+              sys.exit('buildTypes block not found')
+          s = s.replace(anchor, cfg + anchor, 1)
+          if 'signingConfigs.getByName("debug")' not in s:
+              sys.exit('release buildType is not on the debug signing config; template changed')
+          s = s.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("release")')
+          p.write_text(s)
+          print('patched', p)
+          PYEOF
+          grep -n "signingConfig" android/app/build.gradle.kts
+
+      - name: Verify the release APK is signed with the upload key
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          SIGNER=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | tail -1)apksigner
+          "$SIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          grep -qi "A5:D8:B0:65:FC:C2:BD:82:B1:63:49:B7:F7:68:91:17:13:77:39:AB:58:7A:8A:2F:80:89:C9:32:7B:15:DC:BF" /tmp/certs.txt \
+            || { echo "APK is not signed with the INFINITY upload key"; exit 1; }
 
       - name: Build
         run: |
           flutter --version
           flutter pub get
           flutter build apk --release
+
+      - name: Reader and seven-sheet tests
+        run: |
+          mkdir -p lib
+          cp main.dart lib/main.dart
+          flutter test sheets_test.dart --reporter expanded
 
       - uses: actions/upload-artifact@v4
         with:
