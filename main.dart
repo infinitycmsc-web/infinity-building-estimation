@@ -5556,6 +5556,303 @@ class DxfOut {
   }
 }
 
+/// English label for a room, the way his reference names them.
+String enRoom(String kind) {
+  switch (kind) {
+    case 'reception':
+      return 'RECEPTION';
+    case 'master':
+      return 'MASTER BEDROOM';
+    case 'bed':
+      return 'BEDROOM';
+    case 'kitchen':
+      return 'KITCHEN';
+    case 'bath':
+      return 'BATHROOM';
+    case 'store':
+      return 'STORE';
+    case 'corridor':
+      return 'CORRIDOR';
+    case 'stairs':
+      return 'STAIRS';
+    case 'hall':
+      return 'HALL';
+    default:
+      return kind.toUpperCase();
+  }
+}
+
+/// The architectural shop sheet, laid out like his reference: a thin double
+/// border, the plan centre-left filling the drawing band, a titled panel down
+/// the right side, the caption bottom right and the area block with the total
+/// in red. Every number on it comes from the drawing he loaded.
+Future<Uint8List> buildArchSheetPdf(DxfReport rep, FloorPlan fp) async {
+  final data = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
+  final serif = pw.Font.ttf(data);
+  final doc = pw.Document();
+  const W = 1191.0, H = 842.0;
+  final red = PdfColor.fromInt(0xFFC0392B);
+  final grey = PdfColor.fromInt(0xFF6E6E6E);
+  final hair = PdfColor.fromInt(0xFFBFBFBF);
+  final ink = PdfColor.fromInt(0xFF4A4A4A);
+
+  pw.Widget frame() => pw.CustomPaint(
+        size: const PdfPoint(W, H),
+        painter: (c, _) {
+          c.setColor(hair);
+          c.setLineWidth(0.7);
+          c.drawRect(14, 14, W - 28, H - 28);
+          c.drawRect(26, 26, W - 52, H - 52);
+          c.strokePath();
+        });
+
+  // cover: the floor name alone, the way his cover reads
+  doc.addPage(pw.Page(
+    pageFormat: PdfPageFormat.a3.landscape,
+    margin: pw.EdgeInsets.zero,
+    build: (ctx) => pw.Stack(children: [
+      frame(),
+      pw.Positioned(
+        left: 0,
+        top: H / 2 - 70,
+        child: pw.SizedBox(
+          width: W,
+          child: pw.Text('GROUND FLOOR',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: serif, fontSize: 52, letterSpacing: 7)),
+        ),
+      ),
+      pw.Positioned(
+        left: 46,
+        top: H - 74,
+        child: pw.Text("Shopdrawing's",
+            style: pw.TextStyle(font: serif, fontSize: 13, color: grey, letterSpacing: 1.2)),
+      ),
+    ]),
+  ));
+
+  // the plan keeps his orientation: the long side runs up the sheet
+  final planW = fp.length, planH = fp.width;
+  const bx0 = 60.0, bx1 = 950.0, by0 = 66.0, by1 = 772.0;
+  final sc = math.min((bx1 - bx0) / planW, (by1 - by0) / planH);
+  final ox = bx0 + ((bx1 - bx0) - planW * sc) / 2;
+  final oy = by0 + ((by1 - by0) - planH * sc) / 2;
+  double gx(double x) => ox + x * sc;
+  double gy(double y) => oy + (planH - y) * sc;
+
+  final indoor = fp.builtArea;
+  const panelX = 972.0;
+  const panelW = 170.0;
+
+  final xs = [for (final x in rep.xAxes) x - rep.xAxes.first];
+  final ys = [for (final y in rep.yAxes) y - rep.yAxes.first];
+
+  doc.addPage(pw.Page(
+    pageFormat: PdfPageFormat.a3.landscape,
+    margin: pw.EdgeInsets.zero,
+    build: (ctx) {
+      final pf = serif.getFont(ctx);
+      return pw.Stack(children: [
+        frame(),
+        pw.CustomPaint(
+          size: const PdfPoint(W, H),
+          painter: (c, _) {
+            const t = 0.12; // wall thickness read off his drawing
+
+            // walls: a filled band between the two faces, so the wall reads solid
+            for (final r in fp.rooms) {
+              c.setColor(PdfColors.grey300);
+              c.drawRect(gx(r.x), gy(r.y2), r.w * sc, r.h * sc);
+              c.fillPath();
+              c.setColor(PdfColors.white);
+              c.drawRect(gx(r.x + t), gy(r.y2 - t), (r.w - 2 * t) * sc, (r.h - 2 * t) * sc);
+              c.fillPath();
+            }
+            // wall faces: interior partitions thin, the outer wall heavy
+            c.setColor(ink);
+            c.setLineWidth(0.9);
+            for (final r in fp.rooms) {
+              c.drawRect(gx(r.x), gy(r.y2), r.w * sc, r.h * sc);
+            }
+            c.strokePath();
+            c.setColor(PdfColors.black);
+            c.setLineWidth(1.9);
+            c.drawRect(gx(0), gy(planH), planW * sc, planH * sc);
+            c.strokePath();
+
+            // doors: an opening cut in the wall with the leaf swung open
+            c.setColor(PdfColors.white);
+            c.setLineWidth(2.2);
+            for (final r in fp.rooms) {
+              final wDoor = math.min(0.9, r.w * 0.5);
+              final dx1 = r.x + math.min(0.35, r.w * 0.2);
+              final dx2 = dx1 + wDoor;
+              final wy = r.y;
+              c.drawLine(gx(dx1), gy(wy), gx(dx2), gy(wy));
+            }
+            c.strokePath();
+            c.setColor(PdfColors.grey700);
+            c.setLineWidth(0.6);
+            for (final r in fp.rooms) {
+              final wDoor = math.min(0.9, r.w * 0.5);
+              final dx1 = r.x + math.min(0.35, r.w * 0.2);
+              final cx = gx(dx1), cy = gy(r.y);
+              // the leaf, standing open square to the wall it hangs in
+              c.drawLine(cx, cy, cx, gy(r.y + wDoor));
+              c.strokePath();
+              c.setColor(PdfColors.grey700);
+              c.setLineWidth(0.6);
+              var prevX = cx + wDoor * sc, prevY = cy;
+              for (var k = 1; k <= 12; k++) {
+                final ang = k * math.pi / 24;
+                final nx = cx + wDoor * sc * math.cos(ang);
+                final ny = cy - wDoor * sc * math.sin(ang);
+                c.drawLine(prevX, prevY, nx, ny);
+                prevX = nx;
+                prevY = ny;
+              }
+            }
+            c.strokePath();
+
+            // his stair flights, treads and the way up
+            c.setColor(PdfColors.grey700);
+            c.setLineWidth(0.7);
+            for (final f in rep.stairs) {
+              final x0 = f.x0 - rep.xAxes.first, y0 = f.y0 - rep.yAxes.first;
+              final x1 = f.x1 - rep.xAxes.first, y1 = f.y1 - rep.yAxes.first;
+              final rx = math.min(gx(x0), gx(x1)), ry = math.min(gy(y0), gy(y1));
+              final rw = (gx(x0) - gx(x1)).abs(), rh = (gy(y0) - gy(y1)).abs();
+              c.drawRect(rx, ry, rw, rh);
+              for (var i = 1; i < f.treads; i++) {
+                final yy = ry + rh * i / f.treads;
+                c.drawLine(rx, yy, rx + rw, yy);
+              }
+              c.drawLine(rx + rw / 2, ry + rh * 0.15, rx + rw / 2, ry + rh * 0.85);
+            }
+            c.strokePath();
+
+            // his columns: part of the poche, outlined and lightly hatched,
+            // never a black block
+            for (final col in rep.columns) {
+              final ax = col.minX - rep.xAxes.first, ay = col.minY - rep.yAxes.first;
+              final bx = col.maxX - rep.xAxes.first, by = col.maxY - rep.yAxes.first;
+              final x0 = math.min(gx(ax), gx(bx)), y0 = math.min(gy(ay), gy(by));
+              final cw = (gx(ax) - gx(bx)).abs(), ch = (gy(ay) - gy(by)).abs();
+              c.setColor(PdfColors.grey200);
+              c.drawRect(x0, y0, cw, ch);
+              c.fillPath();
+              // the hatch runs across the column at the same tone as the walls
+              c.setColor(PdfColors.grey500);
+              c.setLineWidth(0.4);
+              for (var d = 2.0; d < cw + ch; d += 2.6) {
+                final hx0 = x0 + math.max(0.0, d - ch);
+                final hy0 = y0 + math.min(d, ch);
+                final hx1 = x0 + math.min(d, cw);
+                final hy1 = y0 + math.max(0.0, d - cw);
+                c.drawLine(hx0, hy0, hx1, hy1);
+              }
+              c.strokePath();
+              c.setColor(ink);
+              c.setLineWidth(0.8);
+              c.drawRect(x0, y0, cw, ch);
+              c.strokePath();
+            }
+
+            // room names, small caps centred in the room
+            c.setColor(ink);
+            bool underStairs(Room r) {
+              for (final f in rep.stairs) {
+                final sx0 = f.x0 - rep.xAxes.first, sy0 = f.y0 - rep.yAxes.first;
+                final sx1 = f.x1 - rep.xAxes.first, sy1 = f.y1 - rep.yAxes.first;
+                final mx = (sx0 + sx1) / 2, my = (sy0 + sy1) / 2;
+                if (mx > r.x && mx < r.x2 && my > r.y && my < r.y2) return true;
+              }
+              return false;
+            }
+            for (final r in fp.rooms) {
+              if (r.kind == 'store') continue; // a leftover bay is not a room
+              if (underStairs(r)) continue; // his stair owns that space
+              final label = enRoom(r.kind);
+              final cx = gx(r.x + r.w / 2);
+              final cy = gy(r.y + r.h / 2);
+              const size = 6.2;
+              final tw = label.length * size * 0.52;
+              c.drawString(pf, size, label, cx - tw / 2, cy - size * 0.35);
+            }
+
+            // dimension chains: a tick at every axis he drew, then the overall
+            c.setColor(PdfColors.grey600);
+            c.setLineWidth(0.5);
+            final chainY = gy(0) + 14;
+            final overallY = chainY + 20;
+            c.drawLine(gx(xs.first), chainY, gx(xs.last), chainY);
+            for (final x in xs) {
+              c.drawLine(gx(x), chainY - 3, gx(x), chainY + 3);
+            }
+            for (var i = 1; i < xs.length; i++) {
+              final mm = ((xs[i] - xs[i - 1]) * 1000).round().toString();
+              c.drawString(pf, 5.6, mm, (gx(xs[i - 1]) + gx(xs[i])) / 2 - mm.length * 1.5, chainY + 5);
+            }
+            final totalW = ((xs.last - xs.first) * 1000).round().toString();
+            c.drawLine(gx(xs.first), overallY, gx(xs.last), overallY);
+            c.drawLine(gx(xs.first), overallY - 3, gx(xs.first), overallY + 3);
+            c.drawLine(gx(xs.last), overallY - 3, gx(xs.last), overallY + 3);
+            c.drawString(pf, 6.4, totalW, (gx(xs.first) + gx(xs.last)) / 2 - totalW.length * 1.7, overallY + 6);
+
+            final chainX = gx(0) - 14;
+            final overallX = chainX - 20;
+            c.drawLine(chainX, gy(ys.first), chainX, gy(ys.last));
+            for (final y in ys) {
+              c.drawLine(chainX - 3, gy(y), chainX + 3, gy(y));
+            }
+            for (var i = 1; i < ys.length; i++) {
+              final mm = ((ys[i] - ys[i - 1]) * 1000).round().toString();
+              c.drawString(pf, 5.6, mm, chainX - 6 - mm.length * 1.5,
+                  (gy(ys[i - 1]) + gy(ys[i])) / 2);
+            }
+            final totalH = ((ys.last - ys.first) * 1000).round().toString();
+            c.drawLine(overallX, gy(ys.first), overallX, gy(ys.last));
+            c.drawLine(overallX - 3, gy(ys.first), overallX + 3, gy(ys.first));
+            c.drawLine(overallX - 3, gy(ys.last), overallX + 3, gy(ys.last));
+            c.drawString(pf, 6.4, totalH, overallX - 8 - totalH.length * 1.7,
+                (gy(ys.first) + gy(ys.last)) / 2);
+            c.strokePath();
+          },
+        ),
+        // the titled panel on the right
+        pw.Positioned(
+          left: panelX,
+          top: 90,
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('DETAILS',
+                style: pw.TextStyle(font: serif, fontSize: 15, letterSpacing: 1.6)),
+            pw.Container(
+                width: panelW,
+                height: 0.6,
+                color: hair,
+                margin: const pw.EdgeInsets.only(top: 6, bottom: 10)),
+            pw.Text('INDOOR AREA = ${indoor.round()} M\u00B2',
+                style: pw.TextStyle(font: serif, fontSize: 9, color: grey, letterSpacing: 0.8)),
+            pw.SizedBox(height: 4),
+            pw.Text('OUTDOOR AREA = 0 M\u00B2 (NOT IN THE FILE)',
+                style: pw.TextStyle(font: serif, fontSize: 9, color: grey, letterSpacing: 0.8)),
+            pw.SizedBox(height: 6),
+            pw.Text('TOTAL AREA = ${indoor.round()} M\u00B2',
+                style: pw.TextStyle(font: serif, fontSize: 9.5, color: red, letterSpacing: 0.8)),
+          ]),
+        ),
+        pw.Positioned(
+          left: panelX,
+          top: H - 92,
+          child: pw.Text('GROUND FLOOR SPACE',
+              style: pw.TextStyle(font: serif, fontSize: 12, letterSpacing: 1.4)),
+        ),
+      ]);
+    },
+  ));
+  return doc.save();
+}
+
 String enName(String s) {
   var t = s.replaceAll(RegExp(r'قاعدة [^—]*—'), 'قاعدة —');
   const map = {
