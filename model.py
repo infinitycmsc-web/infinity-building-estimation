@@ -8,6 +8,33 @@ def _thk(layer, prefix):
     m = re.search(prefix + r'(\d{2})', layer, re.I)
     return int(m.group(1))/100.0 if m else None
 
+def dedupe_by_coord(items, tol=0.02):
+    """Office plans draw the same element twice at the same place. Keep one."""
+    out, dropped = [], 0
+    for it in items:
+        if any(abs(o['x']-it['x']) <= tol and abs(o['y']-it['y']) <= tol for o in out):
+            dropped += 1
+        else:
+            out.append(it)
+    return out, dropped
+
+def align(reference_columns, target_columns):
+    """Translation that puts the reference file's columns onto the target file's.
+    Scale is assumed 1 (both files are drawn in metres); the residual is returned so
+    the caller can judge whether the two files really are the same building."""
+    def box(ps):
+        xs = [p[0] for p in ps]; ys = [p[1] for p in ps]
+        return min(xs), min(ys), max(xs), max(ys)
+    rb = box(reference_columns); tb = box(target_columns)
+    dx, dy = tb[0]-rb[0], tb[1]-rb[1]
+    res = []
+    for (x, y) in reference_columns:
+        d = min(((x+dx)-tx)**2 + ((y+dy)-ty)**2 for (tx, ty) in target_columns) ** 0.5
+        res.append(d)
+    res.sort()
+    return dict(dx=round(dx,3), dy=round(dy,3), n_ref=len(reference_columns), n_target=len(target_columns),
+                median=round(res[len(res)//2],3), p90=round(res[int(len(res)*0.9)],3), max=round(res[-1],3))
+
 def build(path):
     units, ents, _ = D.parse(path)
     lines, polys = [], []
@@ -87,9 +114,12 @@ def build(path):
     # ---- beams ----
     beams = []
     for l in lines:
-        m = re.search(r'b(\d{2})', l['layer'], re.I)
-        if not m: continue
-        beams.append(dict(layer=l['layer'], w=int(m.group(1))/100.0,
+        lay = l['layer']
+        m = re.search(r'b(\d{2})', lay, re.I)
+        generic = re.search(r'beam|كمر', lay, re.I) is not None
+        if not m and not generic: continue
+        w = int(m.group(1))/100.0 if m else 0.25
+        beams.append(dict(layer=lay, w=w, w_known=bool(m),
                           x1=l['x1'], y1=l['y1'], x2=l['x2'], y2=l['y2'],
                           length=((l['x2']-l['x1'])**2 + (l['y2']-l['y1'])**2)**0.5))
     walls = [l for l in lines if re.search(r'wall|حائط', l['layer'], re.I)]
@@ -106,7 +136,18 @@ def build(path):
             perimeter = dict(layer=p['layer'], pts=pts, closed_by_engine=not p['closed'],
                              n=len(pts))
             break
-    return dict(units=units, blocks=locals().get('blocks'), perimeter=perimeter, columns=cols, axes_x=ax_x, axes_y=ax_y,
+    cols, col_dups = dedupe_by_coord(cols)
+    # a closed polyline on the column layer that is longer than 2 m in one direction is
+    # a wall or a shear wall, not a column: keep it, but count it separately
+    shear = [c for c in cols if max(c['w'], c['h']) > 2.0]
+    cols = [c for c in cols if max(c['w'], c['h']) <= 2.0]
+    try:
+        import stairs as _st
+        flights = _st.detect_stairs(ents)
+    except Exception:
+        flights = []
+    return dict(units=units, blocks=locals().get('blocks'), perimeter=perimeter, columns=cols,
+                column_duplicates_dropped=col_dups, shear_walls=shear, stairs=flights, axes_x=ax_x, axes_y=ax_y,
                 slabs=slabs, voids=voids, beams=beams, walls=walls, entities=len(ents))
 
 if __name__ == '__main__':
