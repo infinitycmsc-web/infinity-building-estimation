@@ -3689,6 +3689,39 @@ class DxfReport {
   double get spanY => yAxes.length < 2 ? 0 : yAxes.last - yAxes.first;
 }
 
+/// Sides of the smallest rectangle that holds the polyline, at any angle.
+/// A column drawn at an angle has a big axis-aligned box, so the box cannot be
+/// used to decide what it is; its own sides can.
+List<double> minAreaRect(DxfEnt p) {
+  var best = double.infinity;
+  var bw = 0.0, bh = 0.0;
+  for (var i = 0; i < p.xs.length; i++) {
+    final j = (i + 1) % p.xs.length;
+    final dx = p.xs[j] - p.xs[i], dy = p.ys[j] - p.ys[i];
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 1e-9) continue;
+    final ux = dx / len, uy = dy / len;
+    var minU = double.infinity, maxU = -double.infinity;
+    var minV = double.infinity, maxV = -double.infinity;
+    for (var k = 0; k < p.xs.length; k++) {
+      final u = p.xs[k] * ux + p.ys[k] * uy;
+      final v = -p.xs[k] * uy + p.ys[k] * ux;
+      minU = math.min(minU, u);
+      maxU = math.max(maxU, u);
+      minV = math.min(minV, v);
+      maxV = math.max(maxV, v);
+    }
+    final a = (maxU - minU) * (maxV - minV);
+    if (a < best) {
+      best = a;
+      bw = maxU - minU;
+      bh = maxV - minV;
+    }
+  }
+  if (best == double.infinity) return [p.w, p.h];
+  return [bw, bh];
+}
+
 bool _isColLayer(String l) =>
     RegExp(r'col|عمود|كولوم', caseSensitive: false).hasMatch(l);
 bool _isVoidLayer(String l) =>
@@ -3851,15 +3884,17 @@ DxfReport analyseDxf(String raw) {
   // slab layer 0S20, so a layer test alone loses it: a closed polyline that is
   // column-sized is a column wherever it is drawn.
   bool colShaped(DxfEnt p) {
-    if (p.type != 'LWPOLYLINE' || !p.closed) return false;
-    final big = math.max(p.w, p.h), small = math.min(p.w, p.h);
+    if (p.type != 'LWPOLYLINE' || p.xs.length < 4) return false;
+    final r = minAreaRect(p);
+    final big = math.max(r[0], r[1]), small = math.min(r[0], r[1]);
     if (small < 0.10 || big < 0.15 || big > 1.60) return false;
     return big / small <= 9.0;
   }
 
   bool wallShaped(DxfEnt p) {
     if (p.type != 'LWPOLYLINE' || !p.closed) return false;
-    final big = math.max(p.w, p.h), small = math.min(p.w, p.h);
+    final r = minAreaRect(p);
+    final big = math.max(r[0], r[1]), small = math.min(r[0], r[1]);
     return small >= 0.08 && small <= 0.45 && big > 1.60 && big <= 9.0;
   }
 
@@ -3875,11 +3910,11 @@ DxfReport analyseDxf(String raw) {
     }
   }
 
+  // the office plan draws the same element twice at the same node; one is kept
   List<DxfEnt> dedupe(List<DxfEnt> items) => <DxfEnt>[
         for (var i = 0; i < items.length; i++)
-          if (!items
-              .take(i)
-              .any((k) => (k.cx - items[i].cx).abs() <= 0.02 && (k.cy - items[i].cy).abs() <= 0.02))
+          if (!items.take(i).any((k) =>
+              (k.cx - items[i].cx).abs() <= 0.02 && (k.cy - items[i].cy).abs() <= 0.02))
             items[i]
       ];
 
@@ -3953,9 +3988,17 @@ DxfReport analyseDxf(String raw) {
       if (!inBlock(p)) continue;
       final bw = _beamWidth(p.layer);
       final w = bw > 0 ? bw : 0.25;
-      final len = p.type == 'LINE'
-          ? math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2))
-          : math.max(p.w, p.h);
+      // a beam drawn as a polyline is measured along its path, not by its box
+      var len = 0.0;
+      if (p.type == 'LINE') {
+        len = math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2));
+      } else {
+        for (var i = 1; i < p.xs.length; i++) {
+          len += math.sqrt(
+              math.pow(p.xs[i] - p.xs[i - 1], 2) + math.pow(p.ys[i] - p.ys[i - 1], 2));
+        }
+        if (len == 0) len = math.max(p.w, p.h);
+      }
       if (p.type == 'LINE' && p.xs.length > 1) {
         beams.add(DxfBeamInfo(p.layer, w, len, p.xs[0], p.ys[0], p.xs[1], p.ys[1]));
       } else {
@@ -4038,7 +4081,11 @@ int countTreads(List<DxfEnt> ents, double x0, double y0, double x1, double y1) {
     if (list.length < 4) return;
     final rad = a * math.pi / 180;
     final nx = -math.sin(rad), ny = math.cos(rad);
-    final ds = list.map((s) => s.cx * nx + s.cy * ny).toList()..sort();
+    final raw = list.map((s) => s.cx * nx + s.cy * ny).toList()..sort();
+    final ds = <double>[];
+    for (final d in raw) {
+      if (ds.isEmpty || d - ds.last > 0.05) ds.add(d);
+    }
     var run = 1;
     for (var i = 1; i < ds.length; i++) {
       final d = ds[i] - ds[i - 1];
@@ -4066,7 +4113,7 @@ List<StairFlight> findTreadFlights(List<DxfEnt> ents) {
     byAngle.putIfAbsent(ang.round(), () => []).add(p);
   }
   byAngle.forEach((a, list) {
-    if (list.length < 6) return;
+    if (list.length < 4) return;
     final rad = a * math.pi / 180;
     final nx = -math.sin(rad), ny = math.cos(rad);
     final sorted = list.toList()
@@ -4074,7 +4121,7 @@ List<StairFlight> findTreadFlights(List<DxfEnt> ents) {
           (p.cx * nx + p.cy * ny).compareTo(q.cx * nx + q.cy * ny));
     var run = <DxfEnt>[sorted.first];
     void closeRun() {
-      if (run.length < 6) return;
+      if (run.length < 4) return;
       var x0 = run.first.minX, x1 = run.first.maxX;
       var y0 = run.first.minY, y1 = run.first.maxY;
       for (final s in run) {
@@ -4089,6 +4136,9 @@ List<StairFlight> findTreadFlights(List<DxfEnt> ents) {
     for (var i = 1; i < sorted.length; i++) {
       final d = (sorted[i].cx * nx + sorted[i].cy * ny) -
           (sorted[i - 1].cx * nx + sorted[i - 1].cy * ny);
+      if (d < 0.05) {
+        continue; // the same tread drawn twice
+      }
       if (d >= 0.18 && d <= 0.40) {
         run.add(sorted[i]);
       } else {
@@ -4447,8 +4497,10 @@ class SheetPreviewPainter extends CustomPainter {
     for (final e in out.ents.where((e) => e['s'] == sheet)) {
       final t = e['t'];
       if (t == 'L') {
-        canvas.drawLine(tx(e['x1'] as double), ty(e['y1'] as double),
-            tx(e['x2'] as double), ty(e['y2'] as double), stroke);
+        canvas.drawLine(
+            Offset(tx(e['x1'] as double), ty(e['y1'] as double)),
+            Offset(tx(e['x2'] as double), ty(e['y2'] as double)),
+            stroke);
       } else if (t == 'P') {
         final pts = (e['pts'] as List).cast<List>();
         final path = Path();
@@ -4464,7 +4516,7 @@ class SheetPreviewPainter extends CustomPainter {
         for (var k = 1; k <= 16; k++) {
           final ang = k * math.pi / 8;
           final nx = cx + r * math.cos(ang), ny = cy + r * math.sin(ang);
-          canvas.drawLine(tx(prevX), ty(prevY), tx(nx), ty(ny), stroke);
+          canvas.drawLine(Offset(tx(prevX), ty(prevY)), Offset(tx(nx), ty(ny)), stroke);
           prevX = nx;
           prevY = ny;
         }
@@ -6031,7 +6083,15 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
       w.line('0b25', px(b.x1), py(b.y1), px(b.x2), py(b.y2));
     }
     for (final c in rep.columns) {
-      w.rect('0cols', px(c.minX), py(c.minY), px(c.maxX), py(c.maxY));
+      final pts = <List<double>>[];
+      for (var i = 0; i < c.xs.length; i++) {
+        pts.add([px(c.xs[i]), py(c.ys[i])]);
+      }
+      if (pts.length >= 3) {
+        w.poly('0cols', pts);
+      } else {
+        w.rect('0cols', px(c.minX), py(c.minY), px(c.maxX), py(c.maxY));
+      }
     }
     // shear walls and stairs: drawn because they are in his file
     for (final sw in rep.shearWalls) {
