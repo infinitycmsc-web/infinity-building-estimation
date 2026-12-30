@@ -14,6 +14,13 @@ Building estimation for the Egyptian market: web calculator + Android app (Flutt
 - Load/analysis engine started (`struct/analysis.py`): dead load (self weight + finishes 1.5 + partitions 1.0 + ceiling 0.3), live load by use type (residential 2.00 / administrative 2.50 / commercial 3.00, editable), wind parameter, seven ECP/ACI combinations, governing = 1.4D+1.6L, and reinforcement designed from moments (K, z, As, minimum steel, bar spacing).
 - Model extractor for his real file (`dxf/model.py`): 29 columns with drawn sizes, slabs, beams, voids, walls, block splitting.
 
+## Correctness fixes applied to the analysis engine (2026-12-30, after review)
+- `design_steel` no longer caps K. Above K = 0.156 it returns `inadequate=True`, `As=None` and `d_required`, so the caller must raise the depth or add compression steel. The app must show this as a warning, never as a number.
+- `beam_moments` takes the span's end condition: interior (+wL2/16, -wL2/12), end_span (+wL2/14, -wL2/10), simply (+wL2/8, no support moment), cantilever (-wL2/2). `beam_condition()` infers interior/end_span/simply from whether another beam meets each end; cantilevers are never inferred. Anything unclassified is designed as end_span and listed in `unclassified`.
+- `panel_moments` takes the panel position: interior 0.75/1.00, edge 0.85/0.75, corner 1.00/0.50 of the simple-span moment, and returns the factors used.
+- Every PDF sheet ends with the single Arabic line: النتائج مبدئية وللمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي, with the assumptions beside it. Every DXF sheet carries the same line in English, because R12 DXF cannot carry Arabic; the Arabic stays in the PDF set.
+- The app itself shows only the inadequate-section warnings, no disclaimers.
+
 ## Half-built / known broken
 - **Panels from the beam grid is broken**: `grid_from_beams()` returns 0 cells on his file. His beams are not on a clean orthogonal grid and the four-sided coverage test is too strict. This is the first thing to fix; until it works, slab analysis runs on the 0s12/0s14 polygons, which are reinforcement patches (1.0x1.2 m), not structural panels.
 - Beam tributary width is a placeholder (3.0 m) instead of half the adjacent panel spans.

@@ -47,40 +47,118 @@ def governing(D, L, W=0.0):
     return max(cs, key=lambda c: abs(c['value']))
 
 # ---------------- slab analysis (per panel, two-way) ----------------
-def panel_moments(lx, ly, w):
+PANEL_COEF = {
+    # position: (midspan factor on the simple-span moment, support factor)
+    'interior': (0.75, 1.00),
+    'edge':     (0.85, 0.75),
+    'corner':   (1.00, 0.50),
+}
+
+def panel_position(cells, i, tol=0.05):
+    """Interior when all four sides have a neighbouring panel, edge when one side
+    is open, corner when two adjacent sides are open."""
+    c = cells[i]
+    def has(x0, y0, x1, y1):
+        for j, o in enumerate(cells):
+            if j == i: continue
+            if abs(o['x0']-x0) < tol and abs(o['x1']-x1) < tol and abs(o['y0']-y0) < tol and abs(o['y1']-y1) < tol:
+                return True
+        return False
+    open_sides = 0
+    if not has(c['x0']-1e9, c['y0'], c['x1']-1e9, c['y1']): pass
+    # neighbour across each side
+    left  = any(abs(o['x1']-c['x0']) < tol and not (o['y1'] <= c['y0'] or o['y0'] >= c['y1']) for j, o in enumerate(cells) if j != i)
+    right = any(abs(o['x0']-c['x1']) < tol and not (o['y1'] <= c['y0'] or o['y0'] >= c['y1']) for j, o in enumerate(cells) if j != i)
+    below = any(abs(o['y1']-c['y0']) < tol and not (o['x1'] <= c['x0'] or o['x0'] >= c['x1']) for j, o in enumerate(cells) if j != i)
+    above = any(abs(o['y0']-c['y1']) < tol and not (o['x1'] <= c['x0'] or o['x0'] >= c['x1']) for j, o in enumerate(cells) if j != i)
+    open_sides = sum(1 for s2 in (left, right, below, above) if not s2)
+    if open_sides == 0: return 'interior'
+    if open_sides == 1: return 'edge'
+    return 'corner'
+
+def panel_moments(lx, ly, w, position='interior'):
     """Two-way panel, load shared by Grashoff: wx = w*ly^4/(lx^4+ly^4).
-    Simple-span moments per metre width, then continuity factors for an
-    interior panel: midspan 0.8 of simple, support -1.0 of simple (ECP-style
-    continuity allowance, stated so it can be changed)."""
+    Simple-span moment per metre width, then continuity factors that depend on the
+    panel's position (interior / edge / corner). The factors used are returned with
+    the result so the sheet can print them next to the number."""
     a, b = min(lx, ly), max(lx, ly)
     wx = w * b**4 / (a**4 + b**4)
     wy = w - wx
     mx_simple = wx * a**2 / 8.0
     my_simple = wy * b**2 / 8.0
-    return dict(lx=a, ly=b, ratio=b/a, wx=wx, wy=wy,
-                mx_pos=0.8*mx_simple, mx_neg=1.0*mx_simple,
-                my_pos=0.8*my_simple, my_neg=1.0*my_simple,
-                method='Grashoff load share, simple span moment, interior continuity 0.8 / 1.0')
+    fpos, fneg = PANEL_COEF[position]
+    return dict(lx=a, ly=b, ratio=b/a, wx=wx, wy=wy, position=position,
+                fpos=fpos, fneg=fneg,
+                mx_pos=fpos*mx_simple, mx_neg=fneg*mx_simple,
+                my_pos=fpos*my_simple, my_neg=fneg*my_simple,
+                method=f'Grashoff load share; {position} panel factors {fpos}/{fneg} of simple span moment')
 
 # ---------------- beam analysis ----------------
-def beam_moments(span, w_line):
-    """Continuous beam, interior span coefficients: +wL2/16, -wL2/12, V=wL/2."""
-    return dict(pos=w_line*span**2/16.0, neg=-w_line*span**2/12.0, shear=w_line*span/2.0)
+BEAM_COEF = {
+    # name: (midspan coefficient of wL2, support coefficient of wL2 at the left/right ends)
+    'interior':      dict(pos=1/16.0, neg_left=1/12.0, neg_right=1/12.0),
+    'end_span':      dict(pos=1/14.0, neg_left=1/10.0, neg_right=0.0),
+    'simply':        dict(pos=1/8.0,  neg_left=0.0,    neg_right=0.0),
+    'cantilever':    dict(pos=0.0,    neg_left=1/2.0,  neg_right=None),
+}
+
+def beam_moments(span, w_line, condition='interior'):
+    """Moments from the span's actual end conditions.
+    interior: continuous both ends (+wL2/16, -wL2/12)
+    end_span: continuous one end only (+wL2/14, -wL2/10 at the continuous support, 0 at the simple end)
+    simply:   simply supported both ends (+wL2/8, no support moment)
+    cantilever: -wL2/2 at the fixed end, no midspan moment (needs the free end flagged)
+    A span whose condition cannot be established must not be designed with interior coefficients."""
+    if condition not in BEAM_COEF:
+        raise ValueError(f'unknown beam end condition: {condition}')
+    c = BEAM_COEF[condition]
+    W = w_line * span**2
+    neg_right = c['neg_right']
+    return dict(condition=condition, pos=c['pos']*W,
+                neg_left=-c['neg_left']*W,
+                neg_right=None if neg_right is None else -neg_right*W,
+                neg=max(-c['neg_left']*W, 0.0 if neg_right is None else -neg_right*W),
+                shear=w_line*span/2.0,
+                coef=dict(pos=round(c['pos'], 4), neg_left=round(c['neg_left'], 4),
+                          neg_right=None if neg_right is None else round(neg_right, 4)))
+
+def beam_condition(beam, beams, tol=0.35):
+    """Guess the end condition from whether another beam meets each end.
+    Both ends met -> interior; one end met -> end_span; neither -> simply.
+    Cantilevers are never inferred: they must be flagged by the user."""
+    def met(x, y):
+        for b in beams:
+            if b is beam: continue
+            for (px, py) in ((b['x1'], b['y1']), (b['x2'], b['y2'])):
+                if abs(px-x) <= tol and abs(py-y) <= tol: return True
+        return False
+    a = met(beam['x1'], beam['y1'])
+    b2 = met(beam['x2'], beam['y2'])
+    if a and b2: return 'interior'
+    if a or b2: return 'end_span'
+    return 'simply'
 
 # ---------------- reinforcement design ----------------
-def design_steel(M_kNm, b_mm, d_mm, fcu=25.0, fy=400.0, min_pct=0.0013):
-    """ECP 203 rectangular section, singly reinforced, no compression steel.
-    Returns As required in mm2 and the section's moment capacity ratio."""
+def design_steel(M_kNm, b_mm, d_mm, fcu=25.0, fy=400.0, min_pct=0.0013, K_lim=0.156):
+    """ECP 203 singly reinforced rectangular section.
+    If K exceeds K_lim the section is inadequate: we do NOT cap K and design on.
+    We return inadequate=True with the depth the section would need, so the caller
+    must either increase the depth or provide compression steel."""
     M = abs(M_kNm) * 1e6          # N.mm
     K = M / (fcu * b_mm * d_mm**2)
-    if K > 0.156:                  # compression steel would be needed
-        K = 0.156
+    if K > K_lim:
+        d_req = math.sqrt(M / (K_lim * fcu * b_mm))
+        return dict(inadequate=True, As=None, As_calc=None, As_min=None,
+                    K=round(K, 4), K_lim=K_lim, d=round(d_mm, 1),
+                    d_required=round(d_req, 1), z=None,
+                    governed_by='section inadequate - increase depth or add compression steel')
     z = d_mm * (0.5 + math.sqrt(max(0.25 - K/0.9, 0.0)))
     z = min(z, 0.95*d_mm)
     As = M / (0.87 * fy * z) if z > 0 else 0.0
     As_min = min_pct * b_mm * d_mm
-    return dict(As=round(max(As, As_min), 0), As_calc=round(As, 0),
-                As_min=round(As_min, 0), K=round(K, 4), z=round(z, 1),
+    return dict(inadequate=False, As=round(max(As, As_min), 0), As_calc=round(As, 0),
+                As_min=round(As_min, 0), K=round(K, 4), K_lim=K_lim, z=round(z, 1),
+                d=round(d_mm, 1), d_required=None,
                 governed_by='min' if As < As_min else 'moment')
 
 def bar_spacing(As_req, bar_dia, width_mm=1000):
@@ -89,77 +167,61 @@ def bar_spacing(As_req, bar_dia, width_mm=1000):
     s = min(300.0, math.floor(s/25.0)*25.0)
     return max(75.0, s)
 
-def analyse_panels(panels, slab_t, params=None):
+def analyse_panels(panels, slab_t, params=None, cover=25.0):
     p = {**DEFAULTS, **(params or {})}
     D = total_dead(slab_t, p)
     L = p['live']; W = p['wind']
     g = governing(D, L, W)
     w = g['value']
-    out = []
+    d = slab_t*1000 - cover - 6
+    out, inadequate = [], []
     for i, pn in enumerate(panels):
         lx = pn['x1'] - pn['x0']; ly = pn['y1'] - pn['y0']
         if lx <= 0.3 or ly <= 0.3: continue
-        m = panel_moments(lx, ly, w)
-        d = slab_t*1000 - p.get('cover_slab', 25) - 6
+        pos = panel_position(panels, i)
+        m = panel_moments(lx, ly, w, pos)
         m['asx'] = design_steel(m['mx_pos'], 1000, d)
         m['asy'] = design_steel(m['my_pos'], 1000, d)
         m['panel'] = i + 1
-        m['layer'] = pn['layer']
+        m['layer'] = pn.get('layer', '')
         m['area'] = round(pn['area'], 2)
+        if m['asx']['inadequate'] or m['asy']['inadequate']:
+            inadequate.append(dict(panel=i+1, d=round(d,1),
+                                   d_required=max(m['asx']['d_required'] or 0, m['asy']['d_required'] or 0)))
         out.append(m)
-    return dict(D=D, L=L, W=W, governing=g, w=w, panels=out)
+    return dict(D=D, L=L, W=W, governing=g, w=w, panels=out, inadequate=inadequate,
+                method=f'slab {slab_t*100:.0f} cm, d={d:.0f} mm, cover {cover:.0f} mm')
 
-def analyse_beams(beams, slab_t, spacing_guess, params=None):
+def analyse_beams(beams, slab_t, tributary_of=None, beam_h=0.60, params=None,
+                  conditions=None, cover=40.0):
+    """Beam design from moments. tributary_of(beam) must return the tributary width;
+    pass None only when you accept a stated placeholder. conditions maps beam index
+    to 'interior'/'end_span'/'simply'/'cantilever'; anything unclassified is designed
+    as 'end_span' and labelled, never as interior."""
     p = {**DEFAULTS, **(params or {})}
-    D = total_dead(slab_t, p) + 0.25*0.6*p['concrete_unit']   # beam self weight placeholder
+    D = total_dead(slab_t, p) + 0.25*beam_h*p['concrete_unit']
     L = p['live']
     g = governing(D, L, 0.0)
     w = g['value']
-    out = []
+    out, inadequate, unclassified = [], [], []
+    d = beam_h*1000 - cover - 10 - 8
     for i, b in enumerate(beams):
-        trib = spacing_guess
-        w_line = w * trib
-        m = beam_moments(b['length'], w_line)
-        d = 600 - 40 - 8 - 8
+        trib = tributary_of(b) if tributary_of else 3.0
+        cond = (conditions or {}).get(i)
+        if cond is None:
+            cond = beam_condition(b, beams)
+            if cond == 'interior': cond = 'end_span'
+            unclassified.append(i + 1)
+        m = beam_moments(b['length'], w*trib, cond)
         m['as_bottom'] = design_steel(m['pos'], b['w']*1000, d)
-        m['as_top'] = design_steel(m['neg'], b['w']*1000, d)
+        m['as_top'] = design_steel(max(abs(m['neg_left']), abs(m['neg_right'] or 0.0)), b['w']*1000, d)
         m['beam'] = i + 1
         m['layer'] = b['layer']
         m['length'] = round(b['length'], 2)
         m['tributary'] = round(trib, 2)
+        if m['as_bottom']['inadequate'] or m['as_top']['inadequate']:
+            inadequate.append(dict(beam=i+1, d=round(d,1), d_required=beam_h*1000))
         out.append(m)
-    return dict(D=D, L=L, w=w, governing=g, beams=out)
-
-# ---------------- panels from the beam grid ----------------
-def grid_from_beams(beams, tol=0.35, min_area=4.0):
-    """Cells bounded by the beam lines. Axis-aligned beams only; a cell is kept
-    when it has a beam on all four sides (within tol), which is what makes it a
-    slab panel rather than a hole."""
-    vert, horiz = [], []
-    for b in beams:
-        if abs(b['x1']-b['x2']) < 0.05: vert.append(b)
-        elif abs(b['y1']-b['y2']) < 0.05: horiz.append(b)
-    def dedupe(v):
-        out = []
-        for x in sorted(v):
-            if not out or x-out[-1] > tol: out.append(x)
-        return out
-    xs = dedupe([b['x1'] for b in vert])
-    ys = dedupe([b['y1'] for b in horiz])
-    def covered(seg, at, lo, hi):
-        for b in seg:
-            a, c = sorted((b['x1'], b['x2'])) if seg is horiz else sorted((b['y1'], b['y2']))
-            pos = b['y1'] if seg is horiz else b['x1']
-            if abs(pos-at) <= tol and a <= lo+tol and c >= hi-tol: return True
-        return False
-    cells = []
-    for i in range(len(xs)-1):
-        for j in range(len(ys)-1):
-            x0, x1, y0, y1 = xs[i], xs[i+1], ys[j], ys[j+1]
-            area = (x1-x0)*(y1-y0)
-            if area < min_area: continue
-            if (covered(horiz, y0, x0, x1) and covered(horiz, y1, x0, x1)
-                    and covered(vert, x0, y0, y1) and covered(vert, x1, y0, y1)):
-                cells.append(dict(x0=x0, x1=x1, y0=y0, y1=y1, area=area,
-                                  lx=round(x1-x0,2), ly=round(y1-y0,2)))
-    return cells
+    return dict(D=D, L=L, w=w, governing=g, beams=out, inadequate=inadequate,
+                unclassified=unclassified, beam_h=beam_h,
+                method=f'beam {beam_h*100:.0f} cm deep, d={d:.0f} mm, cover {cover:.0f} mm')
