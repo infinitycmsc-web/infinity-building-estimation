@@ -3968,26 +3968,50 @@ class _DxfPageState extends State<DxfPage> {
   String _name = '';
   String _error = '';
 
+  void _fail(String m) => setState(() {
+        _error = m;
+        _rep = null;
+        _name = '';
+      });
+
   Future<void> _pick() async {
     setState(() => _error = '');
     try {
+      // no picker filter: some Android builds reject a custom extension filter outright,
+      // so pick anything and check the file itself here
       final res = await FilePicker.platform.pickFiles(
-          type: FileType.custom, allowedExtensions: ['dxf'], withData: true);
+          type: FileType.any, withData: true);
       if (res == null || res.files.isEmpty) return;
       final f = res.files.first;
       final bytes = f.bytes;
       if (bytes == null) {
-        setState(() => _error = 'تعذّر قراءة الملف.');
+        _fail('تعذّر قراءة الملف.');
+        return;
+      }
+      final name = f.name;
+      final head = String.fromCharCodes(bytes.take(64));
+      final lower = name.toLowerCase();
+      // a DWG renamed to .dxf still carries the AutoCAD version stamp at byte 0
+      if (head.startsWith('AC10') || lower.endsWith('.dwg')) {
+        _fail('هذا ملف DWG وليس DXF. افتحه في أوتوكاد ثم Save As واختر DXF، وبعدها اختر الملف الجديد.');
+        return;
+      }
+      if (head.startsWith('AutoCAD Binary')) {
+        _fail('هذا ملف DXF بصيغة ثنائية. أعد تصديره من أوتوكاد كـ ASCII DXF.');
         return;
       }
       final text = String.fromCharCodes(bytes);
+      if (!text.contains('SECTION')) {
+        _fail('هذا الملف ليس رسم DXF. صدّر الرسم من أوتوكاد بصيغة DXF ثم أعد المحاولة.');
+        return;
+      }
       final rep = analyseDxf(text);
       setState(() {
         _rep = rep;
-        _name = f.name;
+        _name = name;
       });
     } catch (e) {
-      setState(() => _error = 'تعذّر قراءة الملف: $e');
+      _fail('تعذّر قراءة الملف: $e');
     }
   }
 
