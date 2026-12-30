@@ -6141,7 +6141,9 @@ List<DriftCheck> driftChecks(DxfReport rep, PlanAnalysis plan, double fb,
     double storeyHeight, int floors, double fcu, double r, {double limit = 0.010}) {
   final e = 4400 * math.sqrt(fcu) * 1000; // kN/m2, ECP 203
   final g = 0.4 * e;
-  final h = floors * storeyHeight;
+  // inter-storey drift: the element is taken between two floors, so the height in
+  // the stiffness is the storey height, not the whole building
+  final h = storeyHeight;
 
   var wallKx = 0.0, wallKy = 0.0;
   var wallNx = 0, wallNy = 0;
@@ -6185,7 +6187,7 @@ List<DriftCheck> driftChecks(DxfReport rep, PlanAnalysis plan, double fb,
     } else if (wn == 0) {
       notes.add('الحوائط القصية في الملف تعمل في الاتجاه الآخر فقط.');
     }
-    notes.add('الافتراض: أعمدة بنصف عزمها (تشقق) وكمرات غير محسوبة، فالإطار أطرى من الحقيقة ونصيب الحوائط لا يقل عن هذا.');
+    notes.add('الافتراض: الحوائط كابولي بين طابقين، وأعمدة بنصف عزمها (تشقق)، والكمرات غير محسوبة — فالإطار أطرى من الحقيقة ونصيب الحوائط لا يقل عن هذا.');
     return DriftCheck(dir, wk, fk, share, 1 - share, wn, rep.columns.length, fb,
         dEl * 1000, dDe * 1000, ratio, limit, notes);
   }
@@ -6401,6 +6403,17 @@ class _LateralPageState extends State<LateralPage> {
               ])
             else
               _card('الزلزال', ['لم يُشغّل: $_floors دور، والقاعدة أن الزلزال يدخل تلقائيًا فوق 9 أدوار فقط.']),
+            if (seis != null)
+              for (final d in driftChecks(widget.rep, plan, seis.fb, _storey, _floors, 25.0, _r))
+                _card('توزيع القص والزيارة النسبية — اتجاه ${d.direction}', [
+                  'صلابة الحوائط ${qty(d.wallK)} كN/م (${n(d.wallCount)} حائط) — صلابة الإطار ${qty(d.frameK)} كN/م (${n(d.columnCount)} عمود)',
+                  'نصيب الحوائط من القص ${(d.wallShare * 100).toStringAsFixed(1)}% — الإطار ${(d.frameShare * 100).toStringAsFixed(1)}%',
+                  'القص عند القاعدة ${qty(d.vBase)} كN',
+                  'الزيارة النسبية المرنة ${dec(d.dElastic)} مم — بعد ضربها في R = ${_r.toStringAsFixed(1)}: ${dec(d.dDesign)} مم',
+                  'النسبة ${(d.ratio * 100).toStringAsFixed(3)}% من ارتفاع الدور ${dec(_storey)} م — '
+                      'الحد ${(d.limit * 100).toStringAsFixed(2)}% ${d.passes ? '✓ مقبول' : '✗ غير مقبول'}',
+                  ...d.notes,
+                ]),
             if (forces.isNotEmpty)
               _card('توزيع القوى على الأدوار', [
                 for (final f in forces.reversed.take(6))
@@ -6415,8 +6428,8 @@ class _LateralPageState extends State<LateralPage> {
             ]),
             _card('افتراضات', [
               'المنطقة $_zone (a_g = ${params.ag}g)، التربة $_soil (S = ${params.soilProps.s}، T_C = ${params.soilProps.tC} ث)، R = ${_r.toStringAsFixed(1)} — كلها قابلة للتعديل، والافتراضي القاهرة.',
-              'R يعتمد على النظام الإنشائي؛ الحوائط الخارقة تُحسب لاحقًا وتُعرض نسبتها من القص.',
-              'الحوائط الخارقة تُقرأ في محرك بايثون؛ لم تُضف بعد إلى محرك التطبيق ولذلك نسبتها من القص غير محسوبة هنا.',
+              'R يعتمد على النظام الإنشائي؛ نسبته من القص محسوبة أعلاه من صلابة الحوائط والإطار، وR نفسه يبقى قرارك.',
+              'حد الزيارة النسبية ${(0.010 * 100).toStringAsFixed(2)}% قيمة مبدئية للعرض فقط، ويعتمد على العناصر غير الإنشائية والكود الذي تعتمده: عدّله قبل الاعتماد.',
             ]),
           ],
         ),
