@@ -465,3 +465,37 @@ def tributary_widths(beams, bays, tol=0.35, cap=None):
             missing.append(i + 1)
         out[i] = round(total, 2) if (cap is None or total <= cap) else cap
     return out, missing
+
+# ---------------- one entry point: the whole chain on a parsed model ----------------
+def analyse_plan(model, slab_t=0.14, use='residential', live=None, wind=0.0,
+                 concrete='C25', steel='B400', perimeter=None, cover_slab=25.0,
+                 beam_h=None, extras=None):
+    """Slabs and beams from the parsed model, end to end.
+    perimeter: list of (x,y) for the real boundary, or a 4-tuple box, or None to use
+    the column outline (stated in the result as a guess).
+    Returns everything a screen or a sheet needs, including every assumption."""
+    params = {**DEFAULTS, 'live': live if live is not None else USE.get(use, 2.0),
+              'wind': wind, 'use': use, **(extras or {})}
+    cols = model['columns']
+    if perimeter is None:
+        perimeter = (min(c['x'] for c in cols)-0.3, min(c['y'] for c in cols)-0.3,
+                     max(c['x'] for c in cols)+0.3, max(c['y'] for c in cols)+0.3)
+        perimeter_source = 'column outline (GUESS - the file has no closed building boundary)'
+    elif isinstance(perimeter, (list, tuple)) and len(perimeter) == 4 and all(isinstance(v, (int, float)) for v in perimeter):
+        perimeter_source = 'bounding box supplied by the caller'
+    else:
+        perimeter_source = 'polygon supplied by the caller'
+    bays = bays_from_beams(model['beams'], model.get('voids', []), outline=perimeter)
+    tw, tw_missing = tributary_widths(model['beams'], bays)
+    beams = model['beams']
+    slab = analyse_panels(bays, slab_t, params, cover=cover_slab)
+    beam = analyse_beams(beams, slab_t, tributary_of=lambda b: tw.get(beams.index(b), 0.0),
+                         beam_h=beam_h, params=params, concrete=concrete, steel=steel)
+    bay_area = sum(b['area'] for b in bays)
+    return dict(perimeter_source=perimeter_source, bays=bays, bay_area=round(bay_area, 1),
+                tributary=tw, tributary_missing=tw_missing,
+                loads=dict(D=slab['D'], L=slab['L'], W=slab['W'], governing=slab['governing']),
+                slab=slab, beam=beam,
+                assumptions=dict(use=use, live=params['live'], wind=wind, concrete=concrete,
+                                 steel=steel, slab_t=slab_t, slab_method=slab['method'],
+                                 beam_method=beam['method'], perimeter=perimeter_source))
