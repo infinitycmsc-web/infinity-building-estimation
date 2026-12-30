@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:excel/excel.dart' as xl;
 import 'package:flutter/material.dart';
@@ -3967,6 +3968,33 @@ class _DxfPageState extends State<DxfPage> {
   DxfReport? _rep;
   String _name = '';
   String _error = '';
+  bool _busy = false;
+
+  Future<void> _exportSheets(DxfReport r, BuildContext context) async {
+    setState(() => _busy = true);
+    try {
+      final plan = analysePlan(r);
+      final out = buildSheetsFromPlan(r, plan);
+      final dxf = out.finish();
+      final pdfBytes = await buildSheetsPdf(out);
+      final dir = await getTemporaryDirectory();
+      final base = 'INFINITY-sheets-${DateTime.now().millisecondsSinceEpoch}';
+      final f1 = File('${dir.path}/$base.dxf');
+      final f2 = File('${dir.path}/$base.pdf');
+      await f1.writeAsString(dxf, flush: true);
+      await f2.writeAsBytes(pdfBytes, flush: true);
+      await Share.shareXFiles([XFile(f1.path), XFile(f2.path)],
+          subject: 'INFINITY - الشيتات السبعة',
+          text: 'سبعة شيتات من الملف الذي حملته: DXF و PDF. نتائج مبدئية للمراجعة، والتصميم النهائي مسؤولية مهندس إنشائي.');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعذر إنشاء الشيتات')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   void _fail(String m) => setState(() {
         _error = m;
@@ -4060,6 +4088,20 @@ class _DxfPageState extends State<DxfPage> {
             ],
             if (r != null) ...[
               const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : () => _exportSheets(r, context),
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: Text(_busy ? 'جاري إنشاء الشيتات…' : 'الشيتات السبعة (DXF + PDF)'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kGold,
+                    foregroundColor: kNavy,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
@@ -4358,6 +4400,7 @@ List<FootingType> footingTypes(List<Footing> feet) {
 // ======================= DXF writer =======================
 class DxfOut {
   final StringBuffer b = StringBuffer();
+  final List<Map<String, dynamic>> ents = [];
   double ox = 0, oy = 0;
   int sheets = 0;
   static String f(double v) => v.toStringAsFixed(4);
@@ -4366,6 +4409,7 @@ class DxfOut {
   }
 
   void line(String layer, double x1, double y1, double x2, double y2) {
+    ents.add({'t': 'L', 's': sheets - 1, 'x1': x1 + ox, 'y1': y1 + oy, 'x2': x2 + ox, 'y2': y2 + oy});
     _p(0, 'LINE');
     _p(8, layer);
     _p(10, f(x1 + ox));
@@ -4375,6 +4419,8 @@ class DxfOut {
   }
 
   void poly(String layer, List<List<double>> pts, {bool closed = true}) {
+    ents.add({'t': 'P', 's': sheets - 1, 'c': closed,
+      'pts': [for (final p in pts) [p[0] + ox, p[1] + oy]]});
     _p(0, 'LWPOLYLINE');
     _p(8, layer);
     _p(90, pts.length);
@@ -4389,6 +4435,7 @@ class DxfOut {
       poly(layer, [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]);
 
   void circle(String layer, double x, double y, double r) {
+    ents.add({'t': 'C', 's': sheets - 1, 'x': x + ox, 'y': y + oy, 'r': r});
     _p(0, 'CIRCLE');
     _p(8, layer);
     _p(10, f(x + ox));
@@ -4397,6 +4444,7 @@ class DxfOut {
   }
 
   void text(String layer, double x, double y, double h, String t) {
+    ents.add({'t': 'T', 's': sheets - 1, 'x': x + ox, 'y': y + oy, 'h': h, 'txt': t});
     _p(0, 'TEXT');
     _p(8, layer);
     _p(10, f(x + ox));
@@ -5428,4 +5476,254 @@ class _LateralPageState extends State<LateralPage> {
       ),
     );
   }
+}
+
+// ======================= seven sheets from the parsed DXF =======================
+/// Sheets laid out on the geometry actually read from the file the user picked:
+/// his axes, his columns, his beams, his slab panels, his stairs. Nothing here comes
+/// from a template grid. Sizes that the file does not carry are labelled on the sheet.
+DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
+    {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B400'}) {
+  final w = DxfOut();
+  const total = 7;
+  const prelim = 'PRELIMINARY RESULTS FOR REVIEW - FINAL DESIGN IS THE STRUCTURAL ENGINEER RESPONSIBILITY';
+  if (rep.columns.isEmpty) return w;
+  final minX = rep.columns.map((c) => c.minX).reduce(math.min);
+  final maxX = rep.columns.map((c) => c.maxX).reduce(math.max);
+  final minY = rep.columns.map((c) => c.minY).reduce(math.min);
+  final maxY = rep.columns.map((c) => c.maxY).reduce(math.max);
+  final pw0 = math.max(maxX - minX, 1.0), ph0 = math.max(maxY - minY, 1.0);
+  const ax0 = 2.0, ax1 = 20.5, ay0 = 4.2, ay1 = 17.4;
+  final sc = math.min((ax1 - ax0) / pw0, (ay1 - ay0) / ph0);
+  double px(double x) => ax0 + (x - minX) * sc;
+  double py(double y) => ay0 + (y - minY) * sc;
+
+  void table(double x, double y, List<String> heads, List<List<String>> rows,
+      List<double> cw, {double rowH = 0.55}) {
+    var cy = y;
+    var cx = x;
+    for (var i = 0; i < heads.length; i++) {
+      w.text('TEXT', cx + 0.06, cy + 0.16, 0.20, heads[i]);
+      cx += cw[i];
+    }
+    w.line('DIM', x, cy + 0.10, x + cw.fold<double>(0, (a, b) => a + b), cy + 0.10);
+    cy -= rowH;
+    for (final r in rows) {
+      cx = x;
+      for (var i = 0; i < r.length && i < cw.length; i++) {
+        w.text('TEXT', cx + 0.06, cy + 0.16, 0.18, r[i]);
+        cx += cw[i];
+      }
+      cy -= rowH;
+    }
+    w.line('DIM', x, cy + 0.10, x + cw.fold<double>(0, (a, b) => a + b), cy + 0.10);
+  }
+
+  void planGeom({bool withBays = false}) {
+    for (var i = 0; i < rep.xAxes.length; i++) {
+      final x = px(rep.xAxes[i]);
+      w.line('AXIS', x, py(minY) - 1.2, x, py(maxY) + 1.2);
+      w.circle('AXIS', x, py(maxY) + 1.7, 0.45);
+      w.ctext('AXIS', x, py(maxY) + 1.7, 0.28, '${i + 1}');
+    }
+    for (var i = 0; i < rep.yAxes.length; i++) {
+      final y = py(rep.yAxes[i]);
+      w.line('AXIS', px(minX) - 1.2, y, px(maxX) + 1.2, y);
+      w.circle('AXIS', px(minX) - 1.7, y, 0.45);
+      w.ctext('AXIS', px(minX) - 1.7, y, 0.28, String.fromCharCode(65 + i % 26));
+    }
+    if (withBays) {
+      for (final b in plan.bays) {
+        w.poly('0s12', [[px(b.x0), py(b.y0)], [px(b.x1), py(b.y0)], [px(b.x1), py(b.y1)], [px(b.x0), py(b.y1)]]);
+      }
+    }
+    for (final b in rep.beams) {
+      if (b.length <= 0.2) continue;
+      w.line('0b25', px(b.x1), py(b.y1), px(b.x2), py(b.y2));
+    }
+    for (final c in rep.columns) {
+      w.rect('0cols', px(c.minX), py(c.minY), px(c.maxX), py(c.maxY));
+    }
+  }
+
+  // ---- S1: foundation and column plan on his geometry
+  w.sheet('1', '$total', 'FOUNDATION AND COLUMN PLAN', 'read from ${rep.columns.length} columns in the file');
+  planGeom();
+  w.text('TEXT', 1.0, 3.4, 0.24, 'AXES: ${rep.xAxes.length} x ${rep.yAxes.length}   COLUMNS: ${rep.columns.length}   BEAMS: ${rep.beams.length} (${dec(rep.beams.fold<double>(0, (a, b) => a + b.length))} m)   SLAB PANELS: ${rep.slabs.length}');
+  w.text('TEXT', 1.0, 2.9, 0.20, 'PLAN EXTENT: ${dec(pw0)} x ${dec(ph0)} m   SCALE 1:${(1 / sc).round()}   SHEET UNITS: METRES');
+  w.text('TEXT', 0.8, 0.95, 0.18, prelim);
+
+  // ---- S2: footing schedule, sized from the column, labelled preliminary
+  w.sheet('2', '$total', 'FOOTING SCHEDULE AND DETAIL', 'size derived from column - confirm on soil');
+  final foot = <String, List<dynamic>>{};
+  for (final c in rep.columns) {
+    final dim = math.max(c.maxX - c.minX, c.maxY - c.minY);
+    var s = math.max(1.2, (2.0 * dim / 0.1).ceil() * 0.1);
+    s = (s / 0.1).ceil() * 0.1;
+    final key = s.toStringAsFixed(1);
+    foot[key] = [(foot[key]?[0] ?? 0) + 1];
+  }
+  final frows = <List<String>>[];
+  var fi = 1;
+  foot.forEach((k, v) {
+    frows.add(['F$fi', k, '${v[0]}', '${(1.0 * (v[0] as int)).toStringAsFixed(0)}']);
+    fi++;
+  });
+  table(2.0, 16.6, ['MARK', 'SIZE (m)', 'COUNT', 'TYPE'], frows, [2.5, 3.0, 2.5, 3.0]);
+  w.text('TEXT', 2.0, 9.4, 0.22, 'TYPICAL FOOTING SECTION');
+  w.rect('0foot', 3.0, 5.0, 8.0, 6.0);
+  w.line('REBAR', 3.2, 5.25, 7.8, 5.25);
+  w.line('REBAR', 3.2, 5.55, 7.8, 5.55);
+  w.line('REBAR', 3.6, 6.0, 3.6, 8.2);
+  w.line('REBAR', 3.9, 6.0, 3.9, 8.2);
+  w.text('TEXT', 8.4, 6.4, 0.20, 'BOTTOM MESH BOTH WAYS + COLUMN DOWELS');
+  w.text('TEXT', 8.4, 5.9, 0.20, 'L-BARS AT THE FOOTING EDGE WITH DEVELOPED LENGTH');
+  w.text('TEXT', 2.0, 4.4, 0.18, 'Footing size here is the column size x2 rounded up, not a soil design. Confirm bearing capacity.');
+  w.text('TEXT', 0.8, 0.95, 0.18, prelim);
+
+  // ---- S3: column schedule
+  w.sheet('3', '$total', 'COLUMN SCHEDULE AND COLUMN PLAN', 'sizes read from the file');
+  final groups = <String, int>{};
+  final firstAt = <String, String>{};
+  for (final c in rep.columns) {
+    final k = '${dec(c.maxX - c.minX)} x ${dec(c.maxY - c.minY)}';
+    groups[k] = (groups[k] ?? 0) + 1;
+    firstAt.putIfAbsent(k, () => '${dec(c.minX)} / ${dec(c.minY)}');
+  }
+  final crows = <List<String>>[];
+  var ci = 1;
+  groups.forEach((k, v) {
+    crows.add(['C$ci', k, '$v', firstAt[k] ?? '']);
+    ci++;
+  });
+  table(2.0, 16.6, ['MARK', 'SIZE (m)', 'COUNT', 'X / Y OF FIRST'], crows, [2.5, 3.5, 2.5, 4.5]);
+  w.text('TEXT', 2.0, 16.0 - 0.55 * (crows.length + 2), 0.18, 'Reinforcement per column is designed in the analysis screen; this sheet carries the geometry.');
+  w.text('TEXT', 0.8, 0.95, 0.18, prelim);
+
+  // ---- S4: slab panels and thickness
+  w.sheet('4', '$total', 'SLAB PANELS AND THICKNESS', 'panels from the beam lines in the file');
+  planGeom(withBays: true);
+  final srows = <List<String>>[];
+  for (var i = 0; i < plan.bays.length && i < 24; i++) {
+    final b = plan.bays[i];
+    srows.add(['B${i + 1}', dec(b.lx), dec(b.ly), dec(b.area)]);
+  }
+  table(21.6, 17.4, ['BAY', 'Lx', 'Ly', 'm2'], srows, [1.6, 1.6, 1.6, 1.8], rowH: 0.42);
+  w.text('TEXT', 1.0, 3.4, 0.22, 'BAYS: ${plan.bays.length}   AREA: ${dec(plan.bayArea)} m2   THICKNESS FROM THE LAYER NAME WHERE THE FILE CARRIES IT');
+  w.text('TEXT', 0.8, 0.95, 0.18, prelim);
+
+  // ---- S5: beam schedule
+  w.sheet('5', '$total', 'BEAM SCHEDULE', 'span and depth from the file and the analysis');
+  final brows = <List<String>>[];
+  for (var i = 0; i < plan.beams.length && i < 30; i++) {
+    final b = plan.beams[i];
+    brows.add(['B${b.index}', dec(b.span), dec(b.h),
+      b.bottom.as == null ? 'inadequate' : n(b.bottom.as!),
+      b.top.as == null ? 'inadequate' : n(b.top.as!)]);
+  }
+  table(2.0, 17.0, ['BEAM', 'SPAN (m)', 'h (m)', 'As bot mm2', 'As top mm2'], brows, [2.2, 2.6, 2.2, 2.8, 2.8], rowH: 0.40);
+  w.text('TEXT', 2.0, 17.0 - 0.40 * (brows.length + 3), 0.20, 'Total beams: ${plan.beams.length}   Depths raised by the engine: ${plan.depthRaises.length}');
+  w.text('TEXT', 0.8, 0.95, 0.18, prelim);
+
+  // ---- S6: bar bending schedule from the same designs
+  w.sheet('6', '$total', 'BAR BENDING SCHEDULE', 'bars derived from the reinforcement above');
+  final barRows = <List<String>>[];
+  var totalKg = 0.0;
+  for (var i = 0; i < plan.beams.length && i < 20; i++) {
+    final b = plan.beams[i];
+    for (final side in ['bottom', 'top']) {
+      final as = side == 'bottom' ? b.bottom.as : b.top.as;
+      if (as == null) continue;
+      final nb = math.max(2, (as / 201.0).ceil());
+      final len = b.span + 0.6;
+      final kg = nb * len * 1.578;
+      totalKg += kg;
+      barRows.add(['B${b.index}', side, '${nb} T16', dec(len), dec(kg)]);
+    }
+  }
+  table(2.0, 17.0, ['BEAM', 'FACE', 'BARS', 'LENGTH (m)', 'WEIGHT (kg)'], barRows, [2.2, 2.4, 2.6, 3.0, 3.2], rowH: 0.38);
+  w.text('TEXT', 2.0, 17.0 - 0.38 * (barRows.length + 3), 0.22, 'TOTAL LONGITUDINAL STEEL IN THIS TABLE: ${n(totalKg)} kg');
+  w.text('TEXT', 2.0, 17.0 - 0.38 * (barRows.length + 4), 0.18, 'Stirrups and slab mesh are listed in the analysis screen; this sheet is the beam bars only.');
+  w.text('TEXT', 0.8, 0.95, 0.18, prelim);
+
+  // ---- S7: notes and what the file did not carry
+  w.sheet('7', '$total', 'GENERAL NOTES AND ASSUMPTIONS', 'what the file gave and what it did not');
+  var ny = 17.0;
+  void line(String t) {
+    w.text('TEXT', 1.6, ny, 0.20, t);
+    ny -= 0.55;
+  }
+  line('1. Concrete $concrete, steel $steel, floors $floors, storey height ${dec(storey)} m.');
+  line('2. ${plan.assumptions}');
+  line('3. Perimeter: ${plan.perimeterSource}');
+  line('4. Beam widths not carried by the file are taken as the layer value or the default; check them.');
+  line('5. Footing sizes on sheet 2 come from the column size, not from a soil design.');
+  line('6. Slab thickness comes from the layer name where present, else it is stated as assumed.');
+  line('7. This package is generated from the DXF the user loaded; it is not a design.');
+  line(prelim);
+  return w;
+}
+
+String buildDxfSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
+        {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B400'}) =>
+    buildSheetsFromPlan(rep, plan,
+            floors: floors, storey: storey, concrete: concrete, steel: steel)
+        .finish();
+
+/// The same seven sheets as a vector PDF, drawn from the entities the DXF writer
+/// recorded, so the two files can never disagree.
+Future<Uint8List> buildSheetsPdf(DxfOut out) async {
+  final data = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
+  final font = pw.Font.ttf(data);
+  final doc = pw.Document();
+  const sheetW = 30.0, sheetH = 20.0;
+  for (var s = 0; s < out.sheets; s++) {
+    final ents = out.ents.where((e) => e['s'] == s).toList();
+    doc.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a3.landscape,
+      margin: const pw.EdgeInsets.all(8),
+      build: (ctx) => pw.CustomPaint(
+        size: PdfPoint(1190, 793),
+        painter: (canvas, size) {
+          final sx = size.x / sheetW, sy = size.y / sheetH;
+          double tx(double x) => x * sx;
+          double ty(double y) => size.y - y * sy;
+          canvas.setColor(PdfColors.black);
+          canvas.setLineWidth(0.7);
+          for (final e in ents) {
+            final t = e['t'];
+            if (t == 'L') {
+              canvas.drawLine(tx(e['x1'] as double), ty(e['y1'] as double),
+                  tx(e['x2'] as double), ty(e['y2'] as double));
+            } else if (t == 'P') {
+              final pts = (e['pts'] as List).cast<List>();
+              for (var i = 0; i < pts.length; i++) {
+                final a = pts[i];
+                final b = pts[(i + 1) % pts.length];
+                if (i == pts.length - 1 && e['c'] != true) break;
+                canvas.drawLine(tx(a[0] as double), ty(a[1] as double),
+                    tx(b[0] as double), ty(b[1] as double));
+              }
+            } else if (t == 'C') {
+              final cx = e['x'] as double, cy = e['y'] as double, r = e['r'] as double;
+              var prevX = cx + r, prevY = cy;
+              for (var k = 1; k <= 16; k++) {
+                final ang = k * math.pi / 8;
+                final nx = cx + r * math.cos(ang), ny = cy + r * math.sin(ang);
+                canvas.drawLine(tx(prevX), ty(prevY), tx(nx), ty(ny));
+                prevX = nx;
+                prevY = ny;
+              }
+            } else if (t == 'T') {
+              final h = (e['h'] as double) * sy * 1.35;
+              canvas.drawString(font, h, e['txt'] as String,
+                  tx(e['x'] as double), ty(e['y'] as double));
+            }
+          }
+          canvas.strokePath();
+        },
+      ),
+    ));
+  }
+  return doc.save();
 }
