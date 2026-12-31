@@ -107,3 +107,18 @@ analysis by default on `structural (1).dxf`, then rebuild the seven sheets on th
 - Detailing follows plan-details.dxf: bar marks as count-diameter-element-mark (2 13 -BM-B1), curtailment zones A/B/C at 0.05L, 0.125L, 0.40L, top bar band L/6 to L/4, lap greater of 12 db or 25 cm, top steel not less than 8 percent, spacing not more than 30 cm, 10 percent of bottom steel over the span.
 - Outstanding: column detail sheet in the same convention (sections, splice at 50 percent, column schedule), footing details PDF, slab sections behind the structural type switch (solid first, waffle from his file), reinforcement plan.
 - Two golden tests in settings_screen_test.dart fail only because no golden files are stored; they write /tmp/settings-screen*.png for inspection.
+
+## DXF round trip (approved order, next runs)
+Step 1 READER: per-member case assignment - endpoints, columns on the line, spans, and the
+cantilever test (an end running past the last support). Report the count per case for his 131
+beams before anything else. Where the file does not settle the case, say so and stop; never pick.
+Step 2 DETAILING ENGINE: bars as data (mark, diameter, count, extent, lap, cut point) plus the
+case rule values from the real Ln. Sheets and the writer both consume this.
+Step 3 DXF WRITER: never modify his plan-details.dxf; write a NEW file beside it. Append only -
+no renumbering, reordering, purging or rewriting of his entities, no change to the header or his
+layers. New steel goes on his layers: BEAM, BOT-RFT, RIENF, RT, RFT, REINF, TEXT/TXT-MAIN, DIM.
+Proof before reporting: reopen the written file, confirm his entity count and a sample of his
+text are unchanged and our entities are present on the right layers. Report the numbers.
+Also: his file already carries steel on BOT-RFT, RT and RIENF in places. Do not overwrite it
+silently - list the members that already have steel and let him decide.
+Step 4 SHEETS from the same data, case grammar, Arabic.
