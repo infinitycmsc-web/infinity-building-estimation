@@ -11856,6 +11856,88 @@ List<SectionScheduleRow> scheduleBySection(List<GroupColumnRow> rows) {
   return out;
 }
 
+
+// The section of a column is the shape he drew, not the box around it. A
+// rotated rectangle gets its own minimum-area rectangle; a stepped or L shape is
+// not a rectangle at all and is reported as such, with its own dimensions. The
+// axis-aligned box is never a section.
+class ColumnSection {
+  final double b, h; // metres, in the shape's own frame (b along the long side)
+  final double angleDeg; // the rotation of the long side from the x axis
+  final String kind; // 'square' | 'rotated' | 'stepped'
+  final double area;
+  const ColumnSection(this.b, this.h, this.angleDeg, this.kind, this.area);
+  String get label => '${(b * 100).round()}x${(h * 100).round()}';
+}
+
+/// Convex hull, Andrew's monotone chain.
+List<List<double>> _hull(List<List<double>> p) {
+  final pts = [...p]..sort((a, b) => a[0] == b[0] ? a[1].compareTo(b[1]) : a[0].compareTo(b[0]));
+  double cross(List<double> o, List<double> a, List<double> b) =>
+      (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  final lower = <List<double>>[];
+  for (final q in pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower.last, q) <= 0) {
+      lower.removeLast();
+    }
+    lower.add(q);
+  }
+  final upper = <List<double>>[];
+  for (final q in pts.reversed) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper.last, q) <= 0) {
+      upper.removeLast();
+    }
+    upper.add(q);
+  }
+  lower.removeLast();
+  upper.removeLast();
+  return [...lower, ...upper];
+}
+
+ColumnSection columnSectionOf(DxfEnt e) {
+  final pts = <List<double>>[];
+  for (var i = 0; i < e.xs.length && i < e.ys.length; i++) {
+    pts.add([e.xs[i], e.ys[i]]);
+  }
+  if (pts.length < 3) {
+    return ColumnSection(e.w, e.h, 0, 'not a closed shape', e.w * e.h);
+  }
+  final hull = _hull(pts);
+  var bestArea = double.infinity;
+  var bw = 0.0, bh = 0.0, bang = 0.0;
+  for (var i = 0; i < hull.length; i++) {
+    final a = hull[i], b = hull[(i + 1) % hull.length];
+    final dx = b[0] - a[0], dy = b[1] - a[1];
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 1e-9) continue;
+    final ux = dx / len, uy = dy / len;
+    var minU = double.infinity, maxU = -double.infinity;
+    var minV = double.infinity, maxV = -double.infinity;
+    for (final q in hull) {
+      final u = q[0] * ux + q[1] * uy;
+      final v = -q[0] * uy + q[1] * ux;
+      minU = math.min(minU, u);
+      maxU = math.max(maxU, u);
+      minV = math.min(minV, v);
+      maxV = math.max(maxV, v);
+    }
+    final area = (maxU - minU) * (maxV - minV);
+    if (area < bestArea) {
+      bestArea = area;
+      bw = maxU - minU;
+      bh = maxV - minV;
+      bang = math.atan2(uy, ux) * 180 / math.pi;
+    }
+  }
+  final polygonArea = e.area;
+  final boxArea = bw * bh;
+  final isRect = polygonArea > 0 && (boxArea - polygonArea).abs() / polygonArea < 0.02;
+  final rotated = bang.abs() > 1.5 && (180 - bang.abs()) > 1.5;
+  final long = math.max(bw, bh), short = math.min(bw, bh);
+  final kind = !isRect ? 'stepped' : (rotated ? 'rotated' : 'square');
+  return ColumnSection(long, short, bang, kind, polygonArea);
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
