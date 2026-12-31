@@ -10983,6 +10983,45 @@ List<DdmCondition> flatSlabApplicability(FlatSlabInput inp, {double lineTol = 0.
   return out;
 }
 
+/// The floor area that actually reaches each column: every point of the live
+/// floor belongs to the column nearest it, which is the perpendicular bisector
+/// between neighbours, and a point outside his outline or inside an opening
+/// belongs to nobody. Computed by quadrature on a fine grid so that the areas
+/// sum to the live area exactly - that sum is the gate, and it cannot be closed
+/// by tuning because every point is counted once or not at all.
+List<double> tributaryAreas(FlatSlabInput inp, {double step = 0.08}) {
+  final areas = List<double>.filled(inp.columns.length, 0.0);
+  final cell = step * step;
+  var live = 0.0;
+  for (var y = inp.minY; y < inp.maxY; y += step) {
+    for (var x = inp.minX; x < inp.maxX; x += step) {
+      final px = x + step / 2, py = y + step / 2;
+      if (!inp.inside(px, py)) continue;
+      var inOpening = false;
+      for (final o in inp.openings) {
+        if (px > o.minX && px < o.maxX && py > o.minY && py < o.maxY) {
+          inOpening = true;
+          break;
+        }
+      }
+      if (inOpening) continue;
+      var best = double.infinity;
+      var k = 0;
+      for (var i = 0; i < inp.columns.length; i++) {
+        final c = inp.columns[i];
+        final d = (c.cx - px) * (c.cx - px) + (c.cy - py) * (c.cy - py);
+        if (d < best) {
+          best = d;
+          k = i;
+        }
+      }
+      areas[k] += cell;
+      live += cell;
+    }
+  }
+  return areas;
+}
+
 class PunchingCheck {
   final int index;
   final double cx, cy, a, b, d, uFull, uUsed, n, beta, q, qCap;
@@ -11005,9 +11044,11 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
     double gammaC = 1.5,
     double cover = 20,
     double barDia = 16,
-    double beta = 1.15}) {
+    double beta = 1.15,
+    bool assignAreas = true}) {
   final d = inp.thickness * 1000 - cover - barDia / 2;
   final qCap = 0.316 * math.sqrt(fcu / gammaC);
+  final areas = assignAreas ? tributaryAreas(inp) : null;
   final out = <PunchingCheck>[];
   for (var i = 0; i < inp.columns.length; i++) {
     final c = inp.columns[i];
@@ -11056,7 +11097,7 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
     final by = nearestBelow(c.cy, false), ay = nearestAbove(c.cy, false);
     final tx = ((bx > 0 ? bx : edgeGap(c.cx, true, -1)) + (ax > 0 ? ax : edgeGap(c.cx, true, 1))) / 2;
     final ty = ((by > 0 ? by : edgeGap(c.cy, false, -1)) + (ay > 0 ? ay : edgeGap(c.cy, false, 1))) / 2;
-    final trib = tx * ty;
+    final trib = areas == null ? tx * ty : areas[i];
     final n = wu * trib;
     final uFull = 2 * (a + b) + math.pi * d;
     // an opening that cuts the critical perimeter takes its length off it
@@ -11080,7 +11121,7 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
     final uUsed = math.max(uFull - cut, uFull * 0.25);
     final q = beta * n * 1000 / (uUsed * d);
     final notes = <String>[
-      'tributary ${tx.toStringAsFixed(2)} x ${ty.toStringAsFixed(2)} = ${trib.toStringAsFixed(2)} m2',
+      'tributary ${trib.toStringAsFixed(2)} m2 (nearest-column area; half-bay ${tx.toStringAsFixed(2)} x ${ty.toStringAsFixed(2)})',
       if (cut > 0) 'an opening cuts ${cut.round()} mm off the perimeter',
     ];
     out.add(PunchingCheck(i + 1, c.cx, c.cy, a / 1000, b / 1000, d, uFull, uUsed, n, beta,
