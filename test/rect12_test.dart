@@ -271,7 +271,9 @@ void main() {
       print('h $h  nodes $liveCount  elements ${el.length}  area ${area.toStringAsFixed(2)} m2  '
           'load ${(q * area / 1000).toStringAsFixed(0)} kN  reaction ${(res[1] / 1000).toStringAsFixed(0)} kN  '
           'ratio ${(res[1] / (q * area)).toStringAsFixed(4)}  wmax ${(res[0] * 1000).toStringAsFixed(2)} mm  '
-          'it ${res[2].toInt()}  covered/floor ${(el.length * dx * dy / (inp.width * inp.height) * 100).toStringAsFixed(0)} %');
+          'it ${res[2].toInt()}  covered ${(el.length * dx * dy / (inp.width * inp.height) * 100).toStringAsFixed(0)} % of box  '
+          'Mx max ${res[3].toStringAsFixed(2)}  My max ${res[4].toStringAsFixed(2)} kN.m/m  '
+          '(coefficient check: q L^2/8 at L 3.2 m = ${(10.9 * 3.2 * 3.2 / 8).toStringAsFixed(2)})');
     }
   }, timeout: const Timeout(Duration(minutes: 8)));
 }
@@ -369,5 +371,20 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
   for (var n = 0; n < nd; n++) { if (u[n * 3].abs() > wm) wm = u[n * 3].abs(); }
   // reaction = load applied at the support minus the internal force delivered
   // there, so it is already positive upward and is returned as it is
-  return [wm, reaction, it.toDouble()];
+  // moments at element centres: kappa = B u_e, M = Db kappa in N.m/m, /1000 for kN.m/m
+  var mxMax = 0.0, myMax = 0.0;
+  for (final nodes in el) {
+    final map = <int>[];
+    for (final n in nodes) { map.addAll([n * 3, n * 3 + 1, n * 3 + 2]); }
+    final ue = [for (final m in map) u[m]];
+    final Nv = acm(D2(0, 1, 0), D2(0, 0, 1), a, b);
+    final B = [for (final n in Nv) [n.xx / (a * a), n.yy / (b * b), 2 * n.xy / (a * b)]];
+    var kx = 0.0, ky = 0.0;
+    for (var i = 0; i < 12; i++) { kx += B[i][0] * ue[i]; ky += B[i][1] * ue[i]; }
+    final mx = (d * (kx + nu * ky)).abs() / 1000;
+    final my = (d * (ky + nu * kx)).abs() / 1000;
+    if (mx > mxMax) mxMax = mx;
+    if (my > myMax) myMax = my;
+  }
+  return [wm, reaction, it.toDouble(), mxMax, myMax];
 }
