@@ -196,3 +196,27 @@ holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the 
 - One layer for every member at 40 mm cover needs 200 mm of width.
 - `docs/BAR_FIT.md` holds the tables. The delivered sheet and drawing are unchanged;
   `designBeamsFromCases` defaults still reproduce 0.84 t exactly.
+
+## Grid, dimensions and depth on the drawing
+- `buildModelDxf` now writes AXIS (dashed, cyan) and DIM (magenta) layers: a line through
+  each axis position and a measured chain of distances along the bottom and up the left
+  side, with the overall one chain further out. On plan3: 3.00/3.16/1.14/1.55/1.05/2.80 =
+  12.70 across and 0.91/1.07/1.43/1.57/2.45/0.90/1.65/3.86/2.94/5.28 = 22.07 up.
+- **plan3 carries no axis names at all**: the file has no TEXT and no CIRCLE entity, so
+  there are no bubbles to read. The grid lines are drawn where his columns sit and are
+  left unnamed, and the notes say so. `structural (1).dxf` does have bubbles, but it is a
+  different drawing (columns at 21.98-34.98 x 7.31-30.31 against plan3's 25.13-38.13 x
+  5.40-28.35) and its horizontal names are SHX bytes that read as [ ] , ' ; > - only the
+  numbers 2 to 14 read. Naming plan3's grid needs a clean file or his word for 1..7 / A..K.
+- `beamClearance` and `maxBeamDepth` check a beam's depth against a floor-to-floor: h is
+  the whole depth from the top of the slab, so clear = floor-to-floor - h, before finishes.
+  His file carries no levels, so the check is a function of a number only he has.
+- `tool/render_dxf.py` draws the emitted DXF with matplotlib at the text's own height, so a
+  preview shows what AutoCAD will show. (ezdxf's own renderer inflates text; use it only
+  for the audit, not for judging legibility.)
+
+## Clear height under the beams
+- Depths on plan3 are 400 to 500 mm. At a 2.80 m floor-to-floor the clear under the deepest
+  is 2.30 m; at 3.00 it is 2.50 m. The 450 mm beam (B6 in the 120 case) stops leaving 2.20 m
+  clear below a 2.65 m floor-to-floor, and a 500 mm member below 2.70 m.
+- Nothing in his file contradicts the depths: it draws no ceiling, no levels and no depths.
