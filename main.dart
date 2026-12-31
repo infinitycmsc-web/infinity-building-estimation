@@ -14363,3 +14363,49 @@ double governingMinSteel(MinSteelRule rule, double bMm, double dMm, double asFro
   final byMoment = 1.3 * asFromMoment;
   return byRatio > byMoment ? byRatio : byMoment;
 }
+
+// ------------------------------------------------------------- beam shear design
+// v = V / (b d), compared with the concrete capacity; where the concrete alone is
+// not enough the stirrups carry the difference and their spacing comes out of
+// As/s. Every quantity is a field so a row can print it and a reader can redo it.
+class BeamShearDesign {
+  final double vu; // kN
+  final double v; // N/mm2
+  final double vc; // N/mm2
+  final double asPerS; // mm2/mm
+  final int dia, legs;
+  final double spacing; // mm
+  final double maxSpacing; // mm
+  final String note;
+  const BeamShearDesign(this.vu, this.v, this.vc, this.asPerS, this.dia, this.legs,
+      this.spacing, this.maxSpacing, this.note);
+}
+
+/// [fcu] and [fy] in N/mm2, [b] and [d] in mm. The concrete capacity uses
+/// vc = 0.16 sqrt(fcu), which is the usual Egyptian form; the clause is not
+/// confirmed against his copy, so the value is printed and the clause withheld.
+BeamShearDesign designBeamShear({
+  required double vu,
+  required double b,
+  required double d,
+  double fcu = 25,
+  double fy = 350,
+  int dia = 10,
+  int legs = 2,
+}) {
+  final v = vu * 1000 / (b * d);
+  final vc = 0.16 * math.sqrt(fcu);
+  final ab = 3.141592653589793 / 4 * dia * dia * legs; // mm2 per stirrup
+  final maxSpacing = math.min(0.75 * d, 300.0);
+  if (v <= vc / 2) {
+    final s = (maxSpacing / 25).floor() * 25.0;
+    return BeamShearDesign(vu, v, vc, 0, dia, legs, s, maxSpacing,
+        'concrete alone is enough: minimum stirrups at the maximum spacing');
+  }
+  final need = b * (v - vc) / (0.87 * fy); // mm2 per mm
+  var s = need <= 0 ? maxSpacing : ab / need;
+  if (s > maxSpacing) s = maxSpacing;
+  final spacing = (s / 25).floor() * 25.0;
+  return BeamShearDesign(vu, v, vc, need, dia, legs, spacing, maxSpacing,
+      'stirrups carry the difference: As/s ${need.toStringAsFixed(3)} mm2/mm');
+}
