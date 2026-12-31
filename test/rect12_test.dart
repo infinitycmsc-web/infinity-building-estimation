@@ -266,7 +266,8 @@ void main() {
           el.add([a, b, c, d2]);
         }
       }
-      final res = solveMesh(el, nd, nx, dx, dy, q, inp.thickness, e, nu, fixed);
+      final moments = <List<double>>[];
+      final res = solveMesh(el, nd, nx, dx, dy, q, inp.thickness, e, nu, fixed, moments, inp.minX, inp.minY);
       final area = el.length * dx * dy;
       print('h $h  nodes $liveCount  elements ${el.length}  area ${area.toStringAsFixed(2)} m2  '
           'load ${(q * area / 1000).toStringAsFixed(0)} kN  reaction ${(res[1] / 1000).toStringAsFixed(0)} kN  '
@@ -274,13 +275,24 @@ void main() {
           'it ${res[2].toInt()}  covered ${(el.length * dx * dy / (inp.width * inp.height) * 100).toStringAsFixed(0)} % of box  '
           'Mx max ${res[3].toStringAsFixed(2)}  My max ${res[4].toStringAsFixed(2)} kN.m/m  '
           '(coefficient check: q L^2/8 at L 3.2 m = ${(10.9 * 3.2 * 3.2 / 8).toStringAsFixed(2)})');
+      // average each element moment over the nearest column footprint
+      for (final c in inp.columns.take(6)) {
+        final inside = moments.where((m) => m[0] > c.minX - dx && m[0] < c.maxX + dx && m[1] > c.minY - dy && m[1] < c.maxY + dy).toList();
+        if (inside.isEmpty) continue;
+        final ax = inside.map((m) => m[2]).reduce((p, q2) => p + q2) / inside.length;
+        final ay = inside.map((m) => m[3]).reduce((p, q2) => p + q2) / inside.length;
+        final peak = inside.map((m) => m[2] > m[3] ? m[2] : m[3]).reduce((p, q2) => p > q2 ? p : q2);
+        print('   column ${c.minX.toStringAsFixed(1)},${c.minY.toStringAsFixed(1)}: ${inside.length} elements  '
+            'averaged Mx ${ax.toStringAsFixed(2)}  My ${ay.toStringAsFixed(2)}  peak ${peak.toStringAsFixed(2)} kN.m/m');
+      }
     }
   }, timeout: const Timeout(Duration(minutes: 8)));
 }
 
 /// returns [wmax, totalReaction(N), iterations]
 List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
-    double q, double t, double eMod, double nu, Set<int> fixed) {
+    double q, double t, double eMod, double nu, Set<int> fixed,
+    List<List<double>> momentOut, double x0, double y0) {
   final d = eMod * t * t * t / (12 * (1 - nu * nu));
   final a = a2 / 2, b = b2 / 2;
   final dof = nd * 3;
@@ -385,6 +397,9 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
     final my = (d * (ky + nu * kx)).abs() / 1000;
     if (mx > mxMax) mxMax = mx;
     if (my > myMax) myMax = my;
+    // remember where each element moment sits, so it can be averaged over a column
+    final ci = nodes[0] % (nx + 1), cj = nodes[0] ~/ (nx + 1);
+    momentOut.add([x0 + (ci + 0.5) * a2, y0 + (cj + 0.5) * b2, mx, my]);
   }
   return [wm, reaction, it.toDouble(), mxMax, myMax];
 }
