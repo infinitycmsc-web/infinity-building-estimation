@@ -10124,6 +10124,144 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
 }
 
 
+
+// ------------------------------------------------------------- plate solver
+// Kirchhoff thin plate on a regular mesh, solved by finite differences with
+// successive over-relaxation. The stencil is the 13-point biharmonic one, and a
+// simply supported edge is imposed with w = 0 and a mirrored ghost row, which is
+// the boundary condition w_xx = 0 (zero normal moment) expressed in the mesh.
+// Nothing here is a coefficient from a table: the field is solved, and the
+// moments are differentiated out of it.
+class PlateField {
+  final int nx, ny; // cells along x and y
+  final double h, a, b;
+  final double t, eMod, nu, q; // m, m, m, m, kPa, -, kPa
+  final List<double> w; // (nx+1)*(ny+1)
+  final int iterations;
+  final double residual;
+  const PlateField(this.nx, this.ny, this.h, this.a, this.b, this.t, this.eMod,
+      this.nu, this.q, this.w, this.iterations, this.residual);
+  double get d => eMod * t * t * t / (12 * (1 - nu * nu));
+  int idx(int i, int j) => j * (nx + 1) + i;
+  /// w with a simply supported edge imposed: the ghost row outside the plate is
+  /// the negative of the first row inside it.
+  double at(int i, int j) {
+    if (i < 0) return -w[idx(-i, j)];
+    if (i > nx) return -w[idx(2 * nx - i, j)];
+    if (j < 0) return -w[idx(i, -j)];
+    if (j > ny) return -w[idx(i, 2 * ny - j)];
+    return w[idx(i, j)];
+  }
+
+  double get wMax {
+    var m = 0.0;
+    for (final v in w) {
+      if (v.abs() > m.abs()) m = v;
+    }
+    return m;
+  }
+
+  /// Mx, My and Mxy at a node, in kN.m per m, positive sagging.
+  List<double> moments(int i, int j) {
+    final h2 = h * h;
+    final wxx = (at(i - 1, j) - 2 * at(i, j) + at(i + 1, j)) / h2;
+    final wyy = (at(i, j - 1) - 2 * at(i, j) + at(i, j + 1)) / h2;
+    final wxy = (at(i + 1, j + 1) - at(i + 1, j - 1) - at(i - 1, j + 1) + at(i - 1, j - 1)) / (4 * h2);
+    final mx = -d * (wxx + nu * wyy);
+    final my = -d * (wyy + nu * wxx);
+    final mxy = -d * (1 - nu) * wxy;
+    return [mx, my, mxy];
+  }
+}
+
+PlateField solvePlate({
+  required double a,
+  required double b,
+  double h = 0.5,
+  double t = 0.12,
+  double eMod = 22000e3, // kN/m2, ECP 203 short-term modulus for fcu 250
+  double nu = 0.2, // ECP 203 Poisson ratio for concrete
+  double q = 10.90, // kN/m2, factored
+  int maxIter = 400000,
+  double tol = 1e-12,
+}) {
+  final nx = math.max(2, (a / h).round());
+  final ny = math.max(2, (b / h).round());
+  final hx = a / nx, hy = b / ny;
+  if ((hx - hy).abs() > 1e-9) {
+    // a regular mesh needs equal spacing; take the finer of the two
+    return solvePlate(a: a, b: b, h: math.min(hx, hy), t: t, eMod: eMod, nu: nu, q: q,
+        maxIter: maxIter, tol: tol);
+  }
+  final hh = hx;
+  final n1 = nx + 1;
+  final w = List<double>.filled(n1 * (ny + 1), 0.0);
+  final dPlate = eMod * t * t * t / (12 * (1 - nu * nu));
+  final rhs = q * math.pow(hh, 4) / dPlate;
+  int idx(int i, int j) => j * n1 + i;
+  double at(int i, int j) {
+    if (i < 0) return -w[idx(-i, j)];
+    if (i > nx) return -w[idx(2 * nx - i, j)];
+    if (j < 0) return -w[idx(i, -j)];
+    if (j > ny) return -w[idx(i, 2 * ny - j)];
+    return w[idx(i, j)];
+  }
+
+  final omega = 1.72;
+  var iter = 0;
+  var res = 1.0;
+  while (iter < maxIter) {
+    res = 0.0;
+    for (var j = 1; j < ny; j++) {
+      for (var i = 1; i < nx; i++) {
+        final cross = at(i - 1, j - 1) + at(i - 1, j + 1) + at(i + 1, j - 1) + at(i + 1, j + 1);
+        final near = at(i - 1, j) + at(i + 1, j) + at(i, j - 1) + at(i, j + 1);
+        final far = at(i - 2, j) + at(i + 2, j) + at(i, j - 2) + at(i, j + 2);
+        final target = (rhs + 8 * near - 2 * cross - far) / 20;
+        final cur = w[idx(i, j)];
+        final next = cur + omega * (target - cur);
+        final delta = (next - cur).abs();
+        if (delta > res) res = delta;
+        w[idx(i, j)] = next;
+      }
+    }
+    iter++;
+    if (res < tol) break;
+  }
+  return PlateField(nx, ny, hh, a, b, t, eMod, nu, q, w, iter, res);
+}
+
+/// Navier's closed-form solution for a simply supported rectangular plate under
+/// a uniform load, summed directly. This is the reference the finite difference
+/// field is checked against; it is computed, not recalled from a table.
+List<double> navierSimplySupported({
+  required double a,
+  required double b,
+  required double t,
+  required double eMod,
+  required double nu,
+  required double q,
+  required double x,
+  required double y,
+  int terms = 99,
+}) {
+  final dPlate = eMod * t * t * t / (12 * (1 - nu * nu));
+  var w = 0.0, mx = 0.0, my = 0.0;
+  for (var m = 1; m <= terms; m += 2) {
+    for (var n = 1; n <= terms; n += 2) {
+      final m2a = (m / a) * (m / a), n2b = (n / b) * (n / b);
+      final den = m * n * math.pow(m2a + n2b, 2);
+      final s = math.sin(m * math.pi * x / a) * math.sin(n * math.pi * y / b);
+      w += s / den;
+      mx += s * (m2a + nu * n2b) / den;
+      my += s * (n2b + nu * m2a) / den;
+    }
+  }
+  final k = 16 * q / (math.pow(math.pi, 6) * dPlate);
+  final km = 16 * q / math.pow(math.pi, 4);
+  return [k * w, km * mx, km * my];
+}
+
 // ------------------------------------------------------------- slab analysis
 // Loads, moments and shear for one panel, every input kept so the sheet can
 // print it. Nothing here is hidden inside a result: the thickness, the finishes,
