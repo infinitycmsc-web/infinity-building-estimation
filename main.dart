@@ -11134,6 +11134,165 @@ List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> 
   return out;
 }
 
+
+// ------------------------------------------------------- equivalent frame
+// The frame is the line of columns his drawing puts in a row, and the slab
+// strip that runs with it. Moments are solved with the three-moment theorem on
+// that strip, which is exact for a continuous beam of uniform section under a
+// uniform load, and the column takes its share of the beam moment by relative
+// stiffness at the joint. The frame moments are ONE floor's; the storey count
+// does not multiply them.
+class FrameLine {
+  final bool alongX;
+  final double at; // the y of an x-running frame, the x of a y-running frame
+  final List<int> columnIndices; // into the input's column list, in order
+  final List<double> spans;
+  final double q; // kN/m on the strip
+  const FrameLine(this.alongX, this.at, this.columnIndices, this.spans, this.q);
+  int get count => columnIndices.length;
+}
+
+/// Moments at the supports of a continuous beam by the three-moment theorem.
+/// Supports are numbered 0..n; an end support is a simple support, M = 0.
+List<double> threeMoment(List<double> spans, double q) {
+  final n = spans.length; // number of spans
+  if (n == 0) return const [0];
+  if (n == 1) return const [0, 0];
+  final m = List<double>.filled(n + 1, 0.0);
+  // unknowns are M1..M(n-1); ends are zero
+  final k = n - 1;
+  final a = List<double>.filled(k, 0.0);
+  final b = List<double>.filled(k, 0.0);
+  final c = List<double>.filled(k, 0.0);
+  final d = List<double>.filled(k, 0.0);
+  for (var i = 0; i < k; i++) {
+    final l1 = spans[i], l2 = spans[i + 1];
+    a[i] = i == 0 ? 0 : l1;
+    b[i] = 2 * (l1 + l2);
+    c[i] = i == k - 1 ? 0 : l2;
+    d[i] = -q * (l1 * l1 * l1 + l2 * l2 * l2) / 4;
+  }
+  // Thomas algorithm
+  for (var i = 1; i < k; i++) {
+    final f = a[i] / b[i - 1];
+    b[i] -= f * c[i - 1];
+    d[i] -= f * d[i - 1];
+  }
+  final x = List<double>.filled(k, 0.0);
+  x[k - 1] = d[k - 1] / b[k - 1];
+  for (var i = k - 2; i >= 0; i--) {
+    x[i] = (d[i] - c[i] * x[i + 1]) / b[i];
+  }
+  for (var i = 0; i < k; i++) {
+    m[i + 1] = x[i];
+  }
+  return m;
+}
+
+/// Group the columns into frame lines in both directions.
+List<FrameLine> flatSlabFrames(FlatSlabInput inp, {double lineTol = 0.8, double wu = 10.90}) {
+  final out = <FrameLine>[];
+  for (final alongX in [true, false]) {
+    final values = <double>[for (final c in inp.columns) alongX ? c.cy : c.cx]..sort();
+    final lines = <double>[];
+    for (final v in values) {
+      if (lines.isEmpty || (v - lines.last).abs() > lineTol) {
+        lines.add(v);
+      }
+    }
+    for (final at in lines) {
+      final idx = <int>[];
+      for (var i = 0; i < inp.columns.length; i++) {
+        final c = inp.columns[i];
+        final v = alongX ? c.cy : c.cx;
+        if ((v - at).abs() <= lineTol) idx.add(i);
+      }
+      if (idx.length < 2) continue;
+      idx.sort((a, b) => (alongX ? inp.columns[a].cx : inp.columns[a].cy)
+          .compareTo(alongX ? inp.columns[b].cx : inp.columns[b].cy));
+      final spans = <double>[];
+      for (var i = 1; i < idx.length; i++) {
+        final a = inp.columns[idx[i - 1]], b = inp.columns[idx[i]];
+        final d = alongX ? (b.cx - a.cx) : (b.cy - a.cy);
+        if (d > 0.3) spans.add(d);
+      }
+      if (spans.isEmpty) continue;
+      // the strip width is the mean tributary width of the columns on the line
+      var tw = 0.0;
+      for (final i in idx) {
+        final c = inp.columns[i];
+        var below = 9.0, above = 9.0;
+        for (final o in inp.columns) {
+          if (identical(o, c)) continue;
+          final u = alongX ? (o.cy - c.cy).abs() : (o.cx - c.cx).abs();
+          final other = alongX ? (o.cx - c.cx).abs() : (o.cy - c.cy).abs();
+          if (other > 3.0) continue;
+          if (u < 0.05) continue;
+          if (u < below) below = u;
+          if (u < above) above = u;
+        }
+        tw += (below + above) / 2;
+      }
+      tw /= idx.length;
+      out.add(FrameLine(alongX, at, idx, spans, wu * tw));
+    }
+  }
+  return out;
+}
+
+/// The moment each column takes from its frames, and whether the section he
+/// drew carries it at the floor count he gave.
+class FrameColumnMoment {
+  final int index;
+  final double cx, cy, beamMoment, columnMoment, mCap, n, ratio;
+  final String frame;
+  const FrameColumnMoment(this.index, this.cx, this.cy, this.beamMoment, this.columnMoment,
+      this.mCap, this.n, this.ratio, this.frame);
+}
+
+List<FrameColumnMoment> flatSlabColumnMoments(FlatSlabInput inp, List<PunchingCheck> punch,
+    List<FrameLine> frames,
+    {double fcu = 25,
+    double fy = 350,
+    double cover = 40,
+    double storeyHeight = 3.0,
+    double steelRatio = 0.01}) {
+  final out = <FrameColumnMoment>[];
+  for (var i = 0; i < inp.columns.length; i++) {
+    final c = inp.columns[i];
+    var bestM = 0.0;
+    var frameText = '';
+    for (final f in frames) {
+      final pos = f.columnIndices.indexOf(i);
+      if (pos < 0) continue;
+      final m = threeMoment(f.spans, f.q);
+      final at = m[pos].abs();
+      if (at > bestM) {
+        bestM = at;
+        frameText = '${f.alongX ? "x" : "y"}-frame at ${f.at.toStringAsFixed(2)}, ${f.count} columns, '
+            'spans ${f.spans.map((e) => e.toStringAsFixed(2)).join("/")}, q ${f.q.toStringAsFixed(1)} kN/m';
+      }
+    }
+    // share at the joint by relative stiffness
+    final bw = c.maxY - c.minY, bh = c.maxX - c.minX;
+    final ib = 0.25 * math.pow(0.5, 3) / 12; // a 250 x 500 strip, stated
+    final ic = bh * math.pow(bw, 3) / 12;
+    final kBeam = ib / (inp.width / 4);
+    final kCol = 2 * ic / storeyHeight;
+    final share = kBeam + kCol <= 0 ? 0.0 : kCol / (kBeam + kCol);
+    final mCol = bestM * share;
+    final ac = bh * 1000 * bw * 1000;
+    final as = steelRatio * ac;
+    final d = bw * 1000 - cover;
+    final mCap = (as / 2) * fy * (d - cover) / 1e6;
+    final n = punch.firstWhere((p) => (p.cx - c.cx).abs() < 1e-6 && (p.cy - c.cy).abs() < 1e-6,
+        orElse: () => punch.first).n;
+    out.add(FrameColumnMoment(i + 1, c.cx, c.cy, bestM, mCol, mCap, n,
+        mCap <= 0 ? 0 : mCol / mCap, frameText));
+  }
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
