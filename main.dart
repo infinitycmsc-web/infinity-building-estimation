@@ -11074,6 +11074,53 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
   return out;
 }
 
+
+/// A column section derived from the load the floor puts on it, set beside the
+/// section his drawing carries. The capacity is the same expression the solid
+/// slab column sheet uses: N = 0.35 fcu (Ac - As) + 0.67 fy As with As taken as
+/// 1 % of the section. Only the axial load is in it for now; the frame moment is
+/// added when the equivalent frame is built, and the sheet says so.
+class FlatColumnResult {
+  final int index;
+  final double cx, cy;
+  final double drawnB, drawnH; // m
+  final double n; // kN
+  final double acReq; // mm2
+  final double derivedB, derivedH; // m, the drawn shape scaled to the load
+  final double utilDrawn, utilDerived;
+  final String note;
+  const FlatColumnResult(this.index, this.cx, this.cy, this.drawnB, this.drawnH, this.n,
+      this.acReq, this.derivedB, this.derivedH, this.utilDrawn, this.utilDerived, this.note);
+}
+
+List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> punch,
+    {double fcu = 25,
+    double fy = 350,
+    double steelRatio = 0.01,
+    double minSide = 0.25,
+    double rounding = 0.05}) {
+  final capPerMm2 = 0.35 * fcu * (1 - steelRatio) + 0.67 * fy * steelRatio; // N/mm2
+  final out = <FlatColumnResult>[];
+  for (final p in punch) {
+    final acReq = p.n * 1000 / capPerMm2;
+    final drawnArea = p.a * 1000 * p.b * 1000;
+    final ratio = p.b <= 0 ? 1.0 : p.a / p.b;
+    // keep the drawn shape and scale it until the area carries the load
+    var h = math.sqrt(acReq / ratio);
+    var b = ratio * h;
+    double up(double v) => math.max(minSide * 1000, (v / (rounding * 1000)).ceil() * rounding * 1000);
+    b = up(b);
+    h = up(h);
+    final derivedArea = b * h;
+    final utilDrawn = p.n * 1000 / (capPerMm2 * drawnArea);
+    final utilDerived = p.n * 1000 / (capPerMm2 * derivedArea);
+    out.add(FlatColumnResult(p.index, p.cx, p.cy, p.a, p.b, p.n, acReq, b / 1000, h / 1000,
+        utilDrawn, utilDerived,
+        'axial only; the frame moment is added when the equivalent frame is built'));
+  }
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
