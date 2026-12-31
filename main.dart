@@ -9921,8 +9921,12 @@ class SlabPanel {
   final double area;
   final double minX, maxX, minY, maxY;
   final int sides;
+  /// How many of this region's sides are closed by a beam, and how many only by
+  /// passing through a column with no beam on that side.
+  final int beamSides, columnSides, openSides;
   const SlabPanel(this.index, this.xs, this.ys, this.area, this.minX, this.maxX,
-      this.minY, this.maxY, this.sides);
+      this.minY, this.maxY, this.sides,
+      {this.beamSides = 0, this.columnSides = 0, this.openSides = 0});
   double get width => maxX - minX;
   double get height => maxY - minY;
   bool get rectangular => sides == 4 && (area - width * height).abs() < 0.02 * width * height;
@@ -9930,6 +9934,12 @@ class SlabPanel {
   double get longSpan => math.max(width, height);
   double get ratio => shortSpan <= 0 ? 0 : longSpan / shortSpan;
   String get kind {
+    if (openSides > 0) {
+      return 'not a panel: $openSides side(s) are closed by neither a beam nor a column';
+    }
+    if (columnSides > 0) {
+      return 'not settled: $columnSides side(s) closed only through a column, with no beam';
+    }
     if (!rectangular) return 'not settled: the boundary is not a rectangle';
     if (shortSpan < 1.0) return 'not settled: the short span is under 1.00 m';
     return ratio >= 2.0 ? 'one-way' : 'two-way';
@@ -9950,7 +9960,7 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
     for (var i = 0; i < rep.columns.length; i++) {
       final c = rep.columns[i];
       final d = math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2));
-      final reach = math.max(c.w, c.h) / 2 + 0.35;
+      final reach = math.max(c.w, c.h) / 2 + 0.55;
       if (d <= reach && d < bestD) {
         bestD = d;
         best = i;
@@ -10099,6 +10109,69 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
       minY = math.min(minY, p[1]);
       maxY = math.max(maxY, p[1]);
     }
+    // Each side of the region: how much of it is closed by a beam, how much by a
+    // column footprint, and how much by nothing at all. A side closed by neither
+    // means the region is open there and is not a panel.
+    var beamSides = 0, columnSides = 0;
+    var openSides = 0;
+    for (var k = 0; k < pts.length; k++) {
+      final p1 = pts[k], p2 = pts[(k + 1) % pts.length];
+      final ex = p2[0] - p1[0], ey = p2[1] - p1[1];
+      final elen = math.sqrt(ex * ex + ey * ey);
+      if (elen < 0.15) continue;
+      final ux = ex / elen, uy = ey / elen;
+      final nx2 = -uy, ny2 = ux;
+      // beams along the side
+      final beamIv = <List<double>>[];
+      for (final m in members) {
+        final dx = m.x2 - m.x1, dy = m.y2 - m.y1;
+        final mlen = math.sqrt(dx * dx + dy * dy);
+        if (mlen < 1e-6) continue;
+        final p1p = (m.x1 - p1[0]) * nx2 + (m.y1 - p1[1]) * ny2;
+        final p2p = (m.x2 - p1[0]) * nx2 + (m.y2 - p1[1]) * ny2;
+        if (p1p.abs() > 0.15 || p2p.abs() > 0.15) continue;
+        final a1 = (m.x1 - p1[0]) * ux + (m.y1 - p1[1]) * uy;
+        final a2 = (m.x2 - p1[0]) * ux + (m.y2 - p1[1]) * uy;
+        beamIv.add([math.max(0.0, math.min(a1, a2)), math.min(elen, math.max(a1, a2))]);
+      }
+      // column footprints along the side
+      final colIv = <List<double>>[];
+      if (rep != null) {
+        for (final c in rep.columns) {
+          final perp = (c.cx - p1[0]) * nx2 + (c.cy - p1[1]) * ny2;
+          final halfPerp = (c.w * uy.abs() + c.h * ux.abs()) / 2;
+          if (perp.abs() > halfPerp) continue;
+          final t = (c.cx - p1[0]) * ux + (c.cy - p1[1]) * uy;
+          final halfAlong = (c.w * ux.abs() + c.h * uy.abs()) / 2;
+          final lo = math.max(0.0, t - halfAlong), hi = math.min(elen, t + halfAlong);
+          if (hi > lo) colIv.add([lo, hi]);
+        }
+      }
+      double unionLen(List<List<double>> iv) {
+        if (iv.isEmpty) return 0;
+        iv.sort((a, b) => a[0].compareTo(b[0]));
+        var tot = 0.0, cs = iv.first[0], ce = iv.first[1];
+        for (final v in iv.skip(1)) {
+          if (v[0] <= ce) {
+            if (v[1] > ce) ce = v[1];
+          } else {
+            tot += ce - cs;
+            cs = v[0];
+            ce = v[1];
+          }
+        }
+        return tot + (ce - cs);
+      }
+      final bl = unionLen(beamIv);
+      final cl = unionLen(colIv);
+      if (bl >= 0.6 * elen) {
+        beamSides++;
+      } else if (bl + cl >= 0.9 * elen) {
+        columnSides++;
+      } else {
+        openSides++;
+      }
+    }
     var minX2 = double.infinity, maxX2 = -double.infinity;
     var minY2 = double.infinity, maxY2 = -double.infinity;
     for (final p in pts) {
@@ -10108,7 +10181,8 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
       maxY2 = math.max(maxY2, p[1]);
     }
     out.add(SlabPanel(++idx, [for (final p in pts) p[0]],
-        [for (final p in pts) p[1]], area, minX2, maxX2, minY2, maxY2, pts.length));
+        [for (final p in pts) p[1]], area, minX2, maxX2, minY2, maxY2, pts.length,
+        beamSides: beamSides, columnSides: columnSides, openSides: openSides));
   }
   // the outer face is the biggest one and is not a panel
   if (out.isNotEmpty) {
@@ -10117,7 +10191,8 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
     out.sort((a, b) => (b.minY - a.minY) != 0 ? (b.minY - a.minY).sign.toInt() : (a.minX - b.minX).sign.toInt());
     for (var i = 0; i < out.length; i++) {
       final p = out[i];
-      out[i] = SlabPanel(i + 1, p.xs, p.ys, p.area, p.minX, p.maxX, p.minY, p.maxY, p.sides);
+      out[i] = SlabPanel(i + 1, p.xs, p.ys, p.area, p.minX, p.maxX, p.minY, p.maxY,
+          p.sides, beamSides: p.beamSides, columnSides: p.columnSides, openSides: p.openSides);
     }
   }
   return out;
