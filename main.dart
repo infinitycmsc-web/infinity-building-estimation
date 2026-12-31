@@ -13976,6 +13976,8 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
     double cover = 20.0, int barDia = 12,
     SlabCoeffs coeffs = interiorCoeffs,
     SlabEdge edge = SlabEdge.interior,
+    bool freeEdgeX = false,
+    bool freeEdgeY = false,
     String support = ''}) {
   final t = p.thickness;
   final gOwn = gammaConc * t;
@@ -13997,10 +13999,19 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
         '${(100 * wx / wu).toStringAsFixed(0)} per cent to the short way';
   }
   final hasMoments = edge != SlabEdge.ambiguous;
-  final mxPos = hasMoments ? coeffs.pos * wx * lx * lx : 0.0;
-  final myPos = (hasMoments && r < 2.0) ? coeffs.pos * wy * ly * ly : 0.0;
-  final mxNeg = hasMoments ? coeffs.neg * wx * lx * lx : 0.0;
-  final myNeg = (hasMoments && r < 2.0) ? coeffs.neg * wy * ly * ly : 0.0;
+  // A free edge carries no support moment and the span across it behaves as
+  // simply supported: the positive coefficient is 1/8 in that direction and the
+  // negative moment at the free edge is zero. The other direction keeps the
+  // interior coefficients. No coefficient is invented for a partial edge; the
+  // row states which direction is treated as free and why.
+  final cxPos = freeEdgeX ? 1 / 8 : coeffs.pos;
+  final cxNeg = freeEdgeX ? 0.0 : coeffs.neg;
+  final cyPos = freeEdgeY ? 1 / 8 : coeffs.pos;
+  final cyNeg = freeEdgeY ? 0.0 : coeffs.neg;
+  final mxPos = hasMoments ? cxPos * wx * lx * lx : 0.0;
+  final myPos = (hasMoments && r < 2.0) ? cyPos * wy * ly * ly : 0.0;
+  final mxNeg = hasMoments ? cxNeg * wx * lx * lx : 0.0;
+  final myNeg = (hasMoments && r < 2.0) ? cyNeg * wy * ly * ly : 0.0;
   final vx = wx * lx / 2, vy = r >= 2.0 ? 0.0 : wy * ly / 2;
   final d = t * 1000 - cover - barDia / 2;
   final asMin = 0.0015 * 1000 * t * 1000;
@@ -14016,6 +14027,10 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
     mk('long, bottom', myPos),
     mk('long, top', myNeg),
   ];
+  final freeNote = [
+    if (freeEdgeX) 'free edge across x: Mx+ = 1/8, Mx- = 0',
+    if (freeEdgeY) 'free edge across y: My+ = 1/8, My- = 0',
+  ].join('; ');
   final edgeNote = switch (edge) {
     SlabEdge.interior => 'interior, continuous on four sides',
     SlabEdge.edge => 'edge panel: one discontinuous side, the interior coefficients do not apply',
@@ -14026,8 +14041,9 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
   return SlabPanelDesign(p, t, gOwn, finishes, partitions, live, wu, wx, wy,
       lx, ly, d, mxPos, myPos, mxNeg, myNeg, vx, vy, asMin, lines,
       support.isEmpty ? edgeNote : '$support ($edgeNote)',
-      '${coeffs.label}: ${coeffs.source}', splitNote, lx * 1000 / d,
-      hasMoments: hasMoments, coeffsLabel: coeffs.label);
+      '${coeffs.label}${freeNote.isEmpty ? '' : ' ($freeNote)'}: ${coeffs.source}', splitNote, lx * 1000 / d,
+      hasMoments: hasMoments,
+      coeffsLabel: '${coeffs.label}${freeNote.isEmpty ? '' : ' with $freeNote'}');
 }
 
 // --------------------------------------------------- what each panel side faces
