@@ -9448,6 +9448,179 @@ List<FootingDesign> designFootings(List<ColumnDesign> columns,
   return out;
 }
 
+/// Column detail sheet in his convention: the section per type with its bars
+/// marked, the tie callout on the cut, and his table row underneath.
+Future<Uint8List> buildColumnDetailSheetsPdf(List<ColumnDesign> columns,
+    {String projectName = '',
+    double coverCol = 50,
+    int perPage = 9,
+    String codeBasis = 'ECP 203'}) async {
+  final data = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
+  final serif = pw.Font.ttf(data);
+  final doc = pw.Document();
+  const mmPt = 2.83465;
+  double mm(double v) => v * mmPt;
+  const pageW = 420.0, pageH = 297.0;
+  final ink = PdfColor.fromInt(0xFF1A1A1A);
+  final grey = PdfColor.fromInt(0xFF5F5F5F);
+  final light = PdfColor.fromInt(0xFFBFBFBF);
+
+  final groups = <String, List<ColumnDesign>>{};
+  for (final c in columns) {
+    final key = '${c.b.round()}x${c.t.round()}|${c.bars?.label ?? "-"}|${c.ties.dia}@${c.ties.spacing.round()}|${c.ok}';
+    groups.putIfAbsent(key, () => []).add(c);
+  }
+  final keys = groups.keys.toList()
+    ..sort((a, b) => groups[b]!.length.compareTo(groups[a]!.length));
+  final pages = math.max(1, (keys.length / perPage).ceil());
+  const cols = <double>[30, 46, 60, 70, 46, 46, 42, 80];
+  const heads = <String>['Column', 'Size', 'Bars', 'Ties', 'N kN', 'M kNm', 'Check', 'Remarks'];
+
+  for (var p = 0; p < pages; p++) {
+    final slice = keys.skip(p * perPage).take(perPage).toList();
+    doc.addPage(pw.Page(
+      pageFormat: PdfPageFormat.a3.landscape,
+      margin: pw.EdgeInsets.zero,
+      build: (ctx) {
+        final pf = serif.getFont(ctx);
+        return pw.Stack(children: [
+          pw.CustomPaint(
+            size: PdfPoint(mm(pageW), mm(pageH)),
+            painter: (c, _) {
+              c.setColor(light);
+              c.setLineWidth(0.8);
+              c.drawRect(mm(10), mm(10), mm(pageW - 20), mm(pageH - 20));
+              c.drawRect(mm(18), mm(18), mm(pageW - 36), mm(pageH - 36));
+              c.strokePath();
+            },
+          ),
+          pw.CustomPaint(
+            size: PdfPoint(mm(pageW), mm(pageH)),
+            painter: (c, _) {
+              const x0 = 22.0, headTop = 256.0;
+              var hx = x0;
+              c.setColor(ink);
+              for (var k = 0; k < cols.length; k++) {
+                c.drawString(pf, 6.2, heads[k], mm(hx + 1.4), mm(headTop + 1.4));
+                hx += cols[k];
+              }
+              c.setLineWidth(0.5);
+              c.drawLine(mm(x0), mm(headTop), mm(hx), mm(headTop));
+              c.drawLine(mm(x0), mm(headTop + 4.4), mm(hx), mm(headTop + 4.4));
+              c.strokePath();
+
+              for (var ti = 0; ti < slice.length; ti++) {
+                final key = slice[ti];
+                final g = groups[key]!;
+                final c0 = g.first;
+                final rowTop = 242.0 - ti * 24.0;
+                // the cut
+                final sc = math.min(20.0 / c0.b, 14.0 / c0.t);
+                final sw = c0.b * sc, sh = c0.t * sc;
+                final sx = x0, sy = rowTop - sh;
+                c.setColor(ink);
+                c.setLineWidth(1.3);
+                c.drawRect(mm(sx), mm(sy), mm(sw), mm(sh));
+                c.strokePath();
+                final cv = coverCol * sc;
+                c.setColor(PdfColors.grey700);
+                c.setLineWidth(0.5);
+                c.drawRect(mm(sx + cv), mm(sy + cv), mm(sw - 2 * cv), mm(sh - 2 * cv));
+                c.strokePath();
+                final n = c0.bars?.count ?? 4;
+                final r = math.max(0.4, (c0.bars?.dia ?? 16) * sc / 2);
+                final pts = <List<double>>[];
+                for (var i = 0; i < n; i++) {
+                  final f = n == 1 ? 0.5 : i / (n - 1);
+                  if (i < n ~/ 2) {
+                    pts.add([sx + cv + r + f * (sw - 2 * cv - 2 * r), sy + cv + r]);
+                  } else {
+                    pts.add([sx + cv + r + (1 - f) * (sw - 2 * cv - 2 * r), sy + sh - cv - r]);
+                  }
+                }
+                for (final q in pts) {
+                  c.setColor(PdfColors.grey800);
+                  c.drawEllipse(mm(q[0] - r), mm(q[1] - r), mm(2 * r), mm(2 * r));
+                  c.fillPath();
+                }
+                c.setColor(ink);
+                c.drawString(pf, 5.0, 'C${c0.index}', mm(sx), mm(rowTop + 1.2));
+                c.setColor(grey);
+                c.drawString(pf, 4.6, '${c0.bars?.count ?? 0} ${c0.bars?.dia ?? 0} -COL-B1',
+                    mm(sx + sw + 2), mm(sy + 1.0));
+                c.drawString(pf, 4.6, 'T${c0.ties.dia} @ ${c0.ties.spacing.round()} -COL-S1',
+                    mm(sx + sw + 2), mm(sy + sh - 2.2));
+                c.drawString(pf, 4.4, 'SEC.(2-${ti + 1})', mm(sx), mm(sy - 2.6));
+
+                // his table row
+                final ty = rowTop - 22.0;
+                c.setColor(ti.isEven ? PdfColor.fromInt(0xFFF3F3F3) : PdfColors.white);
+                c.drawRect(mm(x0), mm(ty), mm(380), mm(7.0));
+                c.fillPath();
+                final ids = g.map((x) => 'C${x.index}').toList();
+                final idl = ids.length <= 4 ? ids.join(', ') : '${ids.take(4).join(", ")} +${ids.length - 4}';
+                final cells = <String>[
+                  idl,
+                  '${c0.b.round()} x ${c0.t.round()}',
+                  '${c0.bars?.count ?? 0} ${c0.bars?.dia ?? 0}',
+                  'T${c0.ties.dia} @ ${c0.ties.spacing.round()}',
+                  c0.axialKN.toStringAsFixed(0),
+                  c0.momentKNm.toStringAsFixed(1),
+                  c0.utilisation.toStringAsFixed(2),
+                  c0.ok
+                      ? '${g.length} column${g.length == 1 ? "" : "s"}'
+                      : '${g.length} column${g.length == 1 ? "" : "s"}, SHORT BY ${((c0.utilisation - 1) * 100).round()}%, NEEDS ${c0.needed}',
+                ];
+                var cx2 = x0;
+                for (var k = 0; k < cells.length; k++) {
+                  c.setColor(k == 0 ? ink : grey);
+                  c.drawString(pf, k == 0 ? 5.8 : 5.4, cells[k], mm(cx2 + 1.4), mm(ty + 2.2));
+                  cx2 += cols[k];
+                }
+                c.setColor(light);
+                c.setLineWidth(0.25);
+                c.drawLine(mm(x0), mm(ty), mm(x0 + 380), mm(ty));
+                var vx = x0;
+                for (final w in cols) {
+                  c.drawLine(mm(vx), mm(ty), mm(vx), mm(ty + 7.0));
+                  vx += w;
+                }
+                c.drawLine(mm(vx), mm(ty), mm(vx), mm(ty + 7.0));
+                c.strokePath();
+              }
+            },
+          ),
+          pw.Positioned(
+            left: mm(22),
+            top: mm(pageH - 26),
+            child: pw.SizedBox(
+              width: mm(320),
+              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text('NOTES  (his, carried across)',
+                    style: pw.TextStyle(font: serif, fontSize: 7.0, color: ink, letterSpacing: 0.8)),
+                pw.Text('Column splices: 50 percent of the bars lapped at one level and 50 percent at the next, lap the greater of 12 db or 25 cm. Ties not more than 30 cm apart, and one tie within 5 cm of the slab. Bars marked in his form: count, diameter, element, mark. The check printed is N/Nu + M/Mu, with N from the column tributary and M the unbalanced beam moment at the joint split between the column above and below. Code basis $codeBasis.',
+                    style: pw.TextStyle(font: serif, fontSize: 5.2, color: grey)),
+              ]),
+            ),
+          ),
+          pw.Positioned(
+            left: mm(pageW - 130),
+            top: mm(pageH - 26),
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+              pw.Text('COLUMN DETAILS', style: pw.TextStyle(font: serif, fontSize: 11, color: ink, letterSpacing: 1.0)),
+              pw.Text(projectName.isEmpty ? 'INFINITY' : projectName,
+                  style: pw.TextStyle(font: serif, fontSize: 7, color: grey)),
+              pw.Text('SHEET ${p + 1} OF $pages   -   ${keys.length} TYPES   -   ${columns.length} COLUMNS',
+                  style: pw.TextStyle(font: serif, fontSize: 6, color: grey)),
+            ]),
+          ),
+        ]);
+      },
+    ));
+  }
+  return doc.save();
+}
+
 /// Beam detail sheet in his arrangement: one elevation per type with its cut
 /// beside it and a row of the Beams' Table underneath, bar marks in his format
 /// (count, diameter, element, mark, T or B), curtailment by his zones.
