@@ -65,9 +65,10 @@ ghost rows do not converge - it is not the first route.
 
 ## Column sections are per floor group, not per building
 
-His columns change section with height. Eight groups:
+His columns change section with height, one section every two floors, with the
+basement and the ground in ONE group:
 
-    basement / ground / 1+2 / 3 / 4+5 / 6+7 / 8+9 / 10
+    basement+ground / 1+2 / 3+4 / 5+6 / 7+8 / 9+10
 
 Each group carries only the floors above it. The ground group carries ten floors
 above it, 1+2 carries nine, 4+5 carries six, 8+9 carries two, the tenth carries
@@ -83,6 +84,16 @@ Rules that follow, and they are not optional:
 3. Each group's section is checked with its own moment, its own slenderness
    ratio and its own reinforcement. No interpolation between groups. A smaller
    section higher up is a different design, not a saving.
+
+The section steps down by 10 cm per group on the side that is NOT the long axis:
+a 30 x 120 becomes 30 x 110, then 30 x 100. Both the group list and the step are
+inputs, not constants.
+
+The step is his arrangement and the design must confirm it, not assume it. Each
+group gets its own section from axial plus moment plus slenderness, and the
+sheet shows the stepped section beside the required one: bigger than required is
+fine and says so, below the requirement is the finding and names the group and
+the floor where it stops being enough.
 
 Open question with him: which floor of the building the flat slab in plan3.dxf
 is - top floor or a typical intermediate one. That decides how many floors sit
