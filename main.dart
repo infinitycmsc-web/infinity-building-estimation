@@ -6706,6 +6706,11 @@ class BeamDesign {
       {this.width = 0.25, this.spans = const [], this.continuous = false});
 }
 
+/// Positive moment coefficient for a slab panel continuous on four sides:
+/// M+ = w L^2 / 16, which is 0.5 of the simply supported w L^2 / 8. Used wherever
+/// a slab moment is taken; the panel sheets print the same value.
+const double kSlabPosCoeff = 1 / 16;
+
 const Map<String, List<double>> kBeamCoef = {
   // [midspan, left support, right support] as fractions of wL2
   'interior': [1 / 16, 1 / 12, 1 / 12],
@@ -6780,8 +6785,12 @@ PlanAnalysis analysePlan(DxfReport rep,
     final a = math.min(bay.lx, bay.ly), b = math.max(bay.lx, bay.ly);
     final wx = loads.governing * math.pow(b, 4) / (math.pow(a, 4) + math.pow(b, 4));
     final wy = loads.governing - wx;
-    final mx = wx * a * a / 8.0 * 0.8; // interior 0.75-1.0 band: use 0.8 midspan
-    final my = wy * b * b / 8.0 * 0.8;
+    // The positive moment uses the interior continuity coefficient 1/16, which is
+    // half of wL^2/8 - the same coefficient the panel sheets use. The 0.8 that was
+    // here had no derivation: its comment said "interior 0.75-1.0 band: use 0.8
+    // midspan", which is a midpoint of a range rather than a rule. Removed.
+    final mx = wx * a * a * kSlabPosCoeff;
+    final my = wy * b * b * kSlabPosCoeff;
     final sx = designSteel(mx, 1000, dSlab, fcu: fcu, fy: fy);
     final sy = designSteel(my, 1000, dSlab, fcu: fcu, fy: fy);
     if (sx.inadequate || sy.inadequate) {
