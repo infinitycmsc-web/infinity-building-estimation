@@ -21,8 +21,11 @@ void main() {
     expect(s.myPos, closeTo(4.21, 0.02));
     expect(s.myNeg, closeTo(1.40, 0.02));
     expect(s.lines[0].asRequired, closeTo(351, 2));
-    expect(s.lines[0].bar.label, 'T12@300');
-    expect(s.lines[1].bar.label, 'T10@300');
+    expect(s.lines[0].bar.label, 'T10@200');
+    expect(s.lines[1].bar.label, 'T10@200');
+    for (final l in s.lines) {
+      expect(l.bar.spacing <= 200, true, reason: 'spacing cap is 200 mm');
+    }
     expect(s.lines[1].governs, 'minimum');
     expect(s.spanOverD, closeTo(26.4, 0.2));
   });

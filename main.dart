@@ -13909,7 +13909,10 @@ class SlabPanelDesign {
 
 /// Pick a bar and a spacing that a steel fixer can set out: the spacing is
 /// rounded DOWN to [grid] mm, never up, and never above [maxSpacing].
-SlabBarChoice slabBar(double asReq, {int grid = 25, int maxSpacing = 300,
+/// The 200 mm cap is Ahmed's, given on 31 Dec 2026 ("the maximum bar spacing in
+/// the slabs is 200 mm, not 300"). It is a rule, not a default - see
+/// docs/SLAB_RULES.md. 300 was mine and he corrected it.
+SlabBarChoice slabBar(double asReq, {int grid = 25, int maxSpacing = 200,
     List<int> dias = const [10, 12, 16]}) {
   SlabBarChoice? best;
   double bestSpacing = -1;
