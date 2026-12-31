@@ -14451,3 +14451,21 @@ BeamShearDesign designBeamShear({
   return BeamShearDesign(vu, v, vc, need, dia, legs, spacing, maxSpacing,
       'stirrups carry the difference: As/s ${need.toStringAsFixed(3)} mm2/mm');
 }
+
+/// Turns the beam designs into the schedule's input, so the bar schedule and the
+/// detail sheet are driven by the same objects. Bars are chosen from the area the
+/// design needs: 16 mm bottom, 12 mm top, at least two of each, and the stirrup
+/// spacing comes from that beam's own shear design.
+List<BeamBbsSpec> beamBbsSpecsFrom(List<BeamDesign> designs) {
+  final out = <BeamBbsSpec>[];
+  for (final d in designs) {
+    final asBottom = d.bottom.as ?? 0.0;
+    final asTop = d.top.as ?? 0.0;
+    final nBottom = math.max(2, (asBottom / (3.141592653589793 / 4 * 16 * 16)).ceil());
+    final nTop = math.max(2, (asTop / (3.141592653589793 / 4 * 12 * 12)).ceil());
+    final shear = designBeamShear(vu: d.shear, b: d.width * 1000, d: d.h * 1000 - 60);
+    out.add(BeamBbsSpec('B${d.index + 1}', 16, nBottom, 12, nTop,
+        shear.spacing / 1000, d.span));
+  }
+  return out;
+}
