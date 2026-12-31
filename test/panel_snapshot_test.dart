@@ -21,6 +21,7 @@ void main() {
         'sides': p.sides, 'closed': p.closed, 'analysable': p.analysable,
         'fill_pct': double.parse((p.fillRatio * 100).toStringAsFixed(1)),
         'exclude': p.excludeReason,
+        'pts': p.pts.map((q) => [double.parse(q[0].toStringAsFixed(3)), double.parse(q[1].toStringAsFixed(3))]).toList(),
       });
     }
     final out = {

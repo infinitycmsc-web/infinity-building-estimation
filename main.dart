@@ -13860,3 +13860,128 @@ Future<Uint8List> buildBeamElevationsPdf(List<BeamDesign> beams,
   }
   return doc.save();
 }
+
+// ------------------------------------------------- panel reinforcement, per panel
+// One row per panel: loads, split, moments with their expressions, steel with the
+// slab minimum, and a buildable spacing. The expressions are printed on the sheet,
+// so every number here has to be reproducible by hand from the same line.
+class SlabBarChoice {
+  final int dia;
+  final int spacing;
+  final double provided; // mm2/m
+  const SlabBarChoice(this.dia, this.spacing, this.provided);
+  String get label => 'T$dia@$spacing';
+}
+
+class SlabSteelLine {
+  final String where; // 'short, bottom'
+  final double moment; // kN.m/m
+  final double asRequired; // from the moment alone
+  final double asMin; // slab minimum
+  final bool momentGoverns;
+  final SlabBarChoice bar;
+  String get governs => momentGoverns ? 'moment' : 'minimum';
+  double get asUse => momentGoverns ? asRequired : asMin;
+  const SlabSteelLine(this.where, this.moment, this.asRequired, this.asMin,
+      this.momentGoverns, this.bar);
+}
+
+class SlabPanelDesign {
+  final SlabPanelLayer panel;
+  final double t, gOwn, gFin, gPart, qLive, wu, wx, wy;
+  final double lx, ly, d; // m, m, mm
+  final double mxPos, myPos, mxNeg, myNeg, vx, vy;
+  final double asMin;
+  final List<SlabSteelLine> lines;
+  final String support; // read from the drawing
+  final String coefficientNote;
+  final String splitNote;
+  final double spanOverD;
+  const SlabPanelDesign(this.panel, this.t, this.gOwn, this.gFin, this.gPart,
+      this.qLive, this.wu, this.wx, this.wy, this.lx, this.ly, this.d,
+      this.mxPos, this.myPos, this.mxNeg, this.myNeg, this.vx, this.vy,
+      this.asMin, this.lines, this.support, this.coefficientNote,
+      this.splitNote, this.spanOverD);
+  double get g => gOwn + gFin + gPart;
+  String get momentExpression =>
+      'Mx+ = ${wx.toStringAsFixed(2)} x ${lx.toStringAsFixed(3)}^2 / 8 = ${mxPos.toStringAsFixed(2)}';
+}
+
+/// Pick a bar and a spacing that a steel fixer can set out: the spacing is
+/// rounded DOWN to [grid] mm, never up, and never above [maxSpacing].
+SlabBarChoice slabBar(double asReq, {int grid = 25, int maxSpacing = 300,
+    List<int> dias = const [10, 12, 16]}) {
+  SlabBarChoice? best;
+  double bestSpacing = -1;
+  for (final dia in dias) {
+    final ab = 3.141592653589793 / 4 * dia * dia;
+    var spacing = ((ab * 1000 / asReq) / grid).floor() * grid;
+    if (spacing > maxSpacing) spacing = (maxSpacing / grid).floor() * grid;
+    if (spacing < 50) continue;
+    final provided = ab * 1000 / spacing;
+    if (provided < asReq) continue;
+    // The widest spacing wins, because fewer bars is less steel to fix. A tie
+    // goes to the smaller bar, which is the cheaper of the two.
+    if (spacing > bestSpacing) {
+      bestSpacing = spacing.toDouble();
+      best = SlabBarChoice(dia, spacing, provided);
+    }
+  }
+  if (best != null) return best;
+  final dia = dias.last;
+  final ab = 3.141592653589793 / 4 * dia * dia;
+  final spacing = (maxSpacing / grid).floor() * grid;
+  return SlabBarChoice(dia, spacing, ab * 1000 / spacing);
+}
+
+/// Steel from a moment: lever arm 0.95 d, design strength 0.87 fy.
+double slabAsFromMoment(double momentKnm, double dMm, double fy) =>
+    momentKnm * 1e6 / (0.87 * fy * 0.95 * dMm);
+
+SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
+    {double finishes = 1.50, double partitions = 1.00, double live = 2.00,
+    double gammaConc = 25.0, double fcu = 25.0, double fy = 350.0,
+    double cover = 20.0, int barDia = 12, double negFactor = 1 / 3,
+    String support = ''}) {
+  final t = p.thickness;
+  final gOwn = gammaConc * t;
+  final g = gOwn + finishes + partitions;
+  final wu = 1.4 * g + 1.6 * live;
+  final lx = p.shortSpan, ly = p.longSpan, r = p.ratio;
+  double wx, wy;
+  String splitNote;
+  if (r >= 2.0) {
+    wx = wu; wy = 0.0;
+    splitNote = 'one way: long span is ${r.toStringAsFixed(2)} x the short one, '
+        'the whole load runs the short way';
+  } else {
+    final lx4 = math.pow(lx, 4).toDouble(), ly4 = math.pow(ly, 4).toDouble();
+    wx = wu * ly4 / (lx4 + ly4);
+    wy = wu - wx;
+    splitNote = 'wx = ${wu.toStringAsFixed(2)} x ${ly.toStringAsFixed(3)}^4 / '
+        '(${lx.toStringAsFixed(3)}^4 + ${ly.toStringAsFixed(3)}^4) = ${wx.toStringAsFixed(2)}, '
+        '${(100 * wx / wu).toStringAsFixed(0)} per cent to the short way';
+  }
+  final mxPos = wx * lx * lx / 8;
+  final myPos = r >= 2.0 ? 0.0 : wy * ly * ly / 8;
+  final mxNeg = mxPos * negFactor, myNeg = myPos * negFactor;
+  final vx = wx * lx / 2, vy = r >= 2.0 ? 0.0 : wy * ly / 2;
+  final d = t * 1000 - cover - barDia / 2;
+  final asMin = 0.0015 * 1000 * t * 1000;
+  SlabSteelLine mk(String where, double m) {
+    final as = slabAsFromMoment(m, d, fy);
+    final governs = as > asMin;
+    return SlabSteelLine(where, m, as, asMin, governs, slabBar(governs ? as : asMin));
+  }
+
+  final lines = <SlabSteelLine>[
+    mk('short, bottom', mxPos),
+    mk('short, top', mxNeg),
+    mk('long, bottom', myPos),
+    mk('long, top', myNeg),
+  ];
+  return SlabPanelDesign(p, t, gOwn, finishes, partitions, live, wu, wx, wy,
+      lx, ly, d, mxPos, myPos, mxNeg, myNeg, vx, vy, asMin, lines, support,
+      'M = w L^2 / 8, support moment at a third of it (negFactor ${negFactor.toStringAsFixed(2)})',
+      splitNote, lx * 1000 / d);
+}
