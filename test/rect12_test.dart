@@ -277,11 +277,11 @@ void main() {
           '(coefficient check: q L^2/8 at L 3.2 m = ${(10.9 * 3.2 * 3.2 / 8).toStringAsFixed(2)})');
       // average each element moment over a fixed radius: half the column's larger
       // dimension plus one cell, printed so the averaging is reproducible
-      for (final c in inp.columns.take(6)) {
+      for (final c in inp.columns.take(8)) {
         final cx = (c.minX + c.maxX) / 2, cy = (c.minY + c.maxY) / 2;
-        final rad = (c.maxX - c.minX) > (c.maxY - c.minY)
-            ? (c.maxX - c.minX) / 2 + math.max(dx, dy)
-            : (c.maxY - c.minY) / 2 + math.max(dx, dy);
+        // a fixed physical radius, identical at every mesh, so the two runs
+        // average over the same area: half the column's larger side plus 0.50 m
+        final rad = ((c.maxX - c.minX) > (c.maxY - c.minY) ? c.maxX - c.minX : c.maxY - c.minY) / 2 + 0.50;
         final inside = moments.where((m) => (m[0] - cx).abs() <= rad && (m[1] - cy).abs() <= rad).toList();
         if (inside.isEmpty) continue;
         final ax = inside.map((m) => m[2]).reduce((p, q2) => p + q2) / inside.length;
