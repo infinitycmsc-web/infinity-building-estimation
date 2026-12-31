@@ -9960,7 +9960,7 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
     for (var i = 0; i < rep.columns.length; i++) {
       final c = rep.columns[i];
       final d = math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2));
-      final reach = math.max(c.w, c.h) / 2 + 0.55;
+      final reach = math.max(c.w, c.h) / 2 + 0.35;
       if (d <= reach && d < bestD) {
         bestD = d;
         best = i;
@@ -9989,7 +9989,7 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
       if (den.abs() > 1e-12) {
         final t = ((b[0] - a[0]) * ey - (b[1] - a[1]) * ex) / den;
         final u = ((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / den;
-        if (t > 1e-6 && t < 1 - 1e-6 && u > -1e-6 && u < 1 + 1e-6) ts.add(t);
+        if (t > 0 && t < 1 && u > -1e-6 && u < 1 + 1e-6) ts.add(t);
       }
       // an endpoint of b lying on a
       for (final p in [
@@ -9997,9 +9997,9 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
         [b[2], b[3]]
       ]) {
         final t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
-        if (t <= 1e-6 || t >= 1 - 1e-6) continue;
+        if (t <= 0 || t >= 1) continue;
         final px = a[0] + dx * t, py = a[1] + dy * t;
-        if ((px - p[0]).abs() <= tol && (py - p[1]).abs() <= tol) ts.add(t);
+        if ((px - p[0]).abs() <= 0.06 && (py - p[1]).abs() <= 0.06) ts.add(t);
       }
     }
     ts.sort();
@@ -10014,7 +10014,7 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
   }
   // nodes
   String key(double x, double y) =>
-      '${(x / 0.02).round()}:${(y / 0.02).round()}';
+      '${(x / 0.05).round()}:${(y / 0.05).round()}';
   final px = <String, List<double>>{};
   for (final p in pieces) {
     px[key(p[0], p[1])] = [p[0], p[1]];
@@ -10237,6 +10237,17 @@ class PlateField {
     return m;
   }
 
+  double _lap(int i, int j) =>
+      ((at(i - 1, j) - 2 * at(i, j) + at(i + 1, j)) +
+          (at(i, j - 1) - 2 * at(i, j) + at(i, j + 1))) / (h * h);
+
+  /// Shear at a node, kN per m: Vx = -D d/dx(lap w), Vy likewise.
+  List<double> shear(int i, int j) {
+    final vx = -d * (_lap(math.min(i + 1, nx), j) - _lap(math.max(i - 1, 0), j)) / (2 * h);
+    final vy = -d * (_lap(i, math.min(j + 1, ny)) - _lap(i, math.max(j - 1, 0))) / (2 * h);
+    return [vx, vy];
+  }
+
   /// Mx, My and Mxy at a node, in kN.m per m, positive sagging.
   List<double> moments(int i, int j) {
     final h2 = h * h;
@@ -10261,15 +10272,22 @@ PlateField solvePlate({
   int maxIter = 400000,
   double tol = 1e-12,
 }) {
-  final nx = math.max(2, (a / h).round());
-  final ny = math.max(2, (b / h).round());
-  final hx = a / nx, hy = b / ny;
-  if ((hx - hy).abs() > 1e-9) {
-    // a regular mesh needs equal spacing; take the finer of the two
-    return solvePlate(a: a, b: b, h: math.min(hx, hy), t: t, eMod: eMod, nu: nu, q: q,
-        maxIter: maxIter, tol: tol);
+  // A regular mesh needs one spacing that divides both sides, so search for the
+  // pair of cell counts whose spacing lands closest to the one asked for.
+  var nx = math.max(2, (a / h).round());
+  var ny = math.max(2, (b / h).round());
+  var bestErr = double.infinity;
+  for (var i = 2; i <= math.max(4, (a / h * 3).round()); i++) {
+    final hx = a / i;
+    final j = math.max(2, (b / hx).round());
+    final err = ((b / hx) - j).abs() + ((hx - h).abs() / h) * 0.25;
+    if (err < bestErr) {
+      bestErr = err;
+      nx = i;
+      ny = j;
+    }
   }
-  final hh = hx;
+  final hh = a / nx;
   final n1 = nx + 1;
   final w = List<double>.filled(n1 * (ny + 1), 0.0);
   final dPlate = eMod * t * t * t / (12 * (1 - nu * nu));
