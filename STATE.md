@@ -2,6 +2,28 @@
 
 Read this file and the repo. Nothing else is required to continue.
 
+## Architectural plan from a DWG export (in the working copy, not pushed yet)
+- `dxfEntities(raw)`: a standalone DXF reader (LINE, LWPOLYLINE, TEXT, MTEXT, CIRCLE) that
+  keeps raw entities, separate from `analyseDxf`. Reads the file as latin1: the Arabic text
+  in his DWGs is legacy SHX byte-mapped, not UTF-8, and `readAsStringSync` throws on it.
+- `dxfPlanBands(ents)`: floor bands on a sheet, clustered from the WALL lines' own y spread.
+- `readArchPlan(ents, band)`: walls as the two faces the file draws, wall pairs by parallel
+  faces 0.06-0.45 m apart, columns (COL), stairs (STAIR), axis bubbles (layers T/CIR: a
+  CIRCLE with its TEXT) - a bubble beside the plan names a horizontal axis, one above or
+  below names a vertical one; names sorted by position and de-duplicated.
+- `archRooms(faces)`: room areas by 5 cm flood fill. Bridges are added for measurement only:
+  free face ends within 0.60 m (corners) and collinear free ends up to 2.00 m (openings).
+  Never drawn. On plan-slabs.dxf: ground 11 rooms / 183.4 m2, first 10 / 180.3, second 5 /
+  118.1, roof 1 / 316.7.
+- `buildArchPlanSheetPdf(plan, ...)`: A3 landscape, band x 26-248 y 60-279, panel x 256-402,
+  scale fitted to the band (1:122 on this file), wall poche from the face pairs (22-30 cm
+  dark, 12 cm light), columns lighter, stairs, openings as gaps, axis bubbles lettered A-I
+  bottom-up (the file's own letters are SHX bytes and are never printed), dimension chains
+  from the axis spacing, room-area table, title block with the DXF file name in PROJECT.
+- Floors named by their order on the file: bottom GROUND FLOOR, then FIRST, SECOND, top ROOF.
+- Tests: `test/arch_plan_test.dart` (reader numbers), `test/arch_plan_sheet_test.dart`
+  (writes /tmp/plan-1..4.pdf).
+
 ## Done (on main, verified)
 - DXF reader: columns by geometry (any closed polyline in the column size range counts,
   whatever layer it is on; layer reported), de-duplicated by coordinate; axes, beams,
@@ -78,3 +100,10 @@ analysis by default on `structural (1).dxf`, then rebuild the seven sheets on th
 - DXF and PDF only; DWG is not promised.
 - GitHub upload: commit, then wait 5-12 s and read the repo page for the commit link.
   Reading too early is what made earlier pushes look lost.
+
+## Reinforcement detailing (in progress)
+- Settings carry the cover, lap (45 db), development (40 db), tie diameter and maximum, minimum steel, bar range, clear spacing and soil capacity; every one is visible and editable, nothing hardcoded on the sheets.
+- Beam sections, beam elevations (one scale for the set, section beside, grouped by what is built), the Beams' Table schedule, and column sections are built. Column cells now say how far over the check they are and which 50 mm section passes, instead of a red cell.
+- Detailing follows plan-details.dxf: bar marks as count-diameter-element-mark (2 13 -BM-B1), curtailment zones A/B/C at 0.05L, 0.125L, 0.40L, top bar band L/6 to L/4, lap greater of 12 db or 25 cm, top steel not less than 8 percent, spacing not more than 30 cm, 10 percent of bottom steel over the span.
+- Outstanding: column detail sheet in the same convention (sections, splice at 50 percent, column schedule), footing details PDF, slab sections behind the structural type switch (solid first, waffle from his file), reinforcement plan.
+- Two golden tests in settings_screen_test.dart fail only because no golden files are stored; they write /tmp/settings-screen*.png for inspection.

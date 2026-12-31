@@ -38,30 +38,90 @@ jobs:
           ls -l assets/fonts/
           sed -i 's/android:label="[^"]*"/android:label="INFINITY"/' android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
-
-      - name: Raise compileSdk for file_picker
-        run: |
-          # file_picker pulls flutter_plugin_android_lifecycle, which requires compileSdk 36+
-          if [ -f android/app/build.gradle.kts ]; then
+          # compileSdk only when the generated file still uses the old token
+          if [ -f android/app/build.gradle.kts ] && grep -q 'flutter.compileSdkVersion' android/app/build.gradle.kts; then
             sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
-            grep -n 'compileSdk' android/app/build.gradle.kts
           fi
-          if [ -f android/app/build.gradle ]; then
-            sed -i -E 's/compileSdkVersion[[:space:]]+.*/compileSdkVersion 36/' android/app/build.gradle
-            grep -n 'compileSdkVersion' android/app/build.gradle
-          fi
+          grep -n 'compileSdk' android/app/build.gradle.kts || true
 
-      - name: Use the fixed signing key
+      - name: Sign the release with the upload key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          mkdir -p "$HOME/.android"
-          cp debug.keystore "$HOME/.android/debug.keystore"
-          ls -l "$HOME/.android/debug.keystore"
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then echo "ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; fi
+          if [ -z "${KEYSTORE_PASSWORD:-}" ]; then echo "ANDROID_KEYSTORE_PASSWORD secret is missing"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.p12"
+          rm -f android/key.properties
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEYSTORE_PASSWORD
+          keyAlias=upload
+          storeFile=$RUNNER_TEMP/upload-keystore.p12
+          storeType=PKCS12
+          EOF
+          grep -n "signingConfig" android/app/build.gradle.kts
 
       - name: Build
         run: |
+          set -o pipefail
           flutter --version
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release 2>&1 | tee build.log
+
+      - name: Sign the release APK with the upload key and verify it
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -uo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ]; then
+            echo "signing secrets are missing" | tee -a build.log; exit 1
+          fi
+          KEYSTORE_B64=$(printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ')
+          KEYSTORE_PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload-keystore.p12"
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BT=$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -1)
+          echo "sdk=$SDK build-tools=$BT" | tee -a build.log
+          # a JKS copy: apksigner is happiest with it
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/upload-keystore.p12" -srcstoretype PKCS12 -srcstorepass "$KEYSTORE_PW" \
+            -destkeystore "$RUNNER_TEMP/upload-keystore.jks" -deststoretype JKS -deststorepass "$KEYSTORE_PW" -destkeypass "$KEYSTORE_PW" \
+            > "$RUNNER_TEMP/keytool.log" 2>&1
+          echo "keytool rc=$?" | tee -a build.log
+          tail -5 "$RUNNER_TEMP/keytool.log" | tee -a build.log
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          cp "$APK" "$RUNNER_TEMP/in.apk"
+          set +e
+          "${BT}apksigner" sign \
+            --ks "$RUNNER_TEMP/upload-keystore.jks" --ks-type JKS \
+            --ks-key-alias upload \
+            --ks-pass "pass:$KEYSTORE_PW" --key-pass "pass:$KEYSTORE_PW" \
+            --in "$RUNNER_TEMP/in.apk" --out "$RUNNER_TEMP/signed.apk" \
+            > "$RUNNER_TEMP/sign.log" 2>&1
+          RC=$?
+          set -e
+          echo "apksigner sign rc=$RC" | tee -a build.log
+          cat "$RUNNER_TEMP/sign.log" | tee -a build.log
+          if [ "$RC" -ne 0 ]; then exit "$RC"; fi
+          test -f "$RUNNER_TEMP/signed.apk" || { echo "no signed apk produced" | tee -a build.log; exit 1; }
+          cp "$RUNNER_TEMP/signed.apk" "$APK"
+          "${BT}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1
+          echo "apksigner verify rc=$?" | tee -a build.log
+          cat /tmp/certs.txt | tee -a build.log
+          DIGEST=$(grep -i "SHA-256 digest" /tmp/certs.txt | head -1 | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "cert sha256=$DIGEST" | tee -a build.log
+          [ "$DIGEST" = "a5d8b065fcc2bd82b16349b7f7689117137739ab587a8a2f8089c9327b15dcbf" ] \
+            || { echo "APK is not signed with the INFINITY upload key" | tee -a build.log; exit 1; }
+          echo "signed with the INFINITY upload key" | tee -a build.log
+
+      - name: Reader and seven-sheet tests
+        run: |
+          mkdir -p lib
+          cp main.dart lib/main.dart
+          flutter test sheets_test.dart --reporter expanded
 
       - uses: actions/upload-artifact@v4
         with:
@@ -88,3 +148,22 @@ jobs:
           git add -f app
           git commit -m "web preview build" || echo "nothing to commit"
           git push
+
+      - name: Record the build error where the agent can read it
+        if: failure()
+        run: |
+          set +e
+          {
+            echo "=== tail of build.log"
+            tail -80 build.log 2>/dev/null
+            echo "=== key.properties (passwords masked)"
+            sed -E 's/(Password=).*/\1***/' android/key.properties 2>/dev/null
+            echo "=== gradle file"
+            sed -n '1,90p' android/app/build.gradle.kts 2>/dev/null
+          } > ci-error.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f ci-error.txt
+          git commit -m "ci: build error" || exit 0
+          git push -f origin ci-log
