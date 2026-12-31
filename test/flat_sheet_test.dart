@@ -108,7 +108,7 @@ class SheetP extends CustomPainter {
         sz: 14, col: Colors.black54, gap: 2);
     line('   Storeys carried: the drawn area times capacity 0.35 fcu (Ac - As) + 0.67 fy As with As = 1 %, divided by that load.', sz: 14, col: Colors.black54, gap: 2);
     line('Blank until the plate moment exists: a half number would be worse than a blank.', sz: 14, col: Colors.black54, gap: 2);
-    line('(wall segment): a wall drawn on the column layer - 110x47, 120x30, 130x30, 30x130, 80x30. Its storey count is a column formula applied to a wall.', sz: 14, col: Colors.black54, gap: 2);
+    line('(wall segment): a shape on the column layer that is a wall, not a column - 116x30 stepped, 130x30, 120x30, 80x30. Its storey count is a column formula applied to a wall.', sz: 14, col: Colors.black54, gap: 2);
     line('Section the app sets: axial + plate moment + slenderness, rounded to a buildable size.',
         sz: 14, col: Colors.black54, gap: 12);
     line('Punching: perimeter at d/2 from the column face, u = 2(a + b) + pi d with d = 172 mm; beta = 1.15;',
