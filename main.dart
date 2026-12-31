@@ -14029,3 +14029,103 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
       '${coeffs.label}: ${coeffs.source}', splitNote, lx * 1000 / d,
       hasMoments: hasMoments, coeffsLabel: coeffs.label);
 }
+
+// --------------------------------------------------- what each panel side faces
+// A panel side is continuous over its support when another panel lies across the
+// beam from it; it is a free edge when it faces an opening or the edge of the
+// floor. Every reading carries the fraction of the side that faces each thing, so
+// the claim on a sheet can be checked against the drawing.
+class PanelSideReading {
+  final double lengthM;
+  final double panel;
+  final double opening;
+  final double nothing;
+  const PanelSideReading(this.lengthM, this.panel, this.opening, this.nothing);
+  bool get continuous => panel >= 0.90;
+  bool get overOpening => opening >= 0.50;
+  bool get freeEdge => nothing >= 0.90;
+  String get text {
+    final parts = <String>[];
+    if (panel > 0.02) parts.add('${(panel * 100).round()}% panel');
+    if (opening > 0.02) parts.add('${(opening * 100).round()}% opening');
+    if (nothing > 0.02) parts.add('${(nothing * 100).round()}% nothing');
+    return '${lengthM.toStringAsFixed(2)} m: ${parts.join(', ')}';
+  }
+}
+
+class PanelEdgeReading {
+  final int index;
+  final List<PanelSideReading> sides;
+  final String classification;
+  final String meaning;
+  const PanelEdgeReading(this.index, this.sides, this.classification, this.meaning);
+  int get continuousSides => sides.where((s) => s.continuous).length;
+  int get openingSides => sides.where((s) => s.overOpening).length;
+}
+
+/// [beamWidth] is the distance the probe looks across, because a panel edge sits
+/// on a beam and its neighbour is on the far side of it. It is an argument, not a
+/// constant: his beam layer says 250 mm, and the sheet prints the value used.
+PanelEdgeReading readPanelSides(SlabPanelLayer p, List<SlabPanelLayer> all,
+    List<List<List<double>>> openings, {double beamWidth = 0.25, int samples = 24}) {
+  final out = <PanelSideReading>[];
+  final poly = p.pts;
+  for (var i = 0; i < poly.length; i++) {
+    final a = poly[i], b = poly[(i + 1) % poly.length];
+    final dx = b[0] - a[0], dy = b[1] - a[1];
+    final len2 = dx * dx + dy * dy;
+    if (len2 < 0.04) continue;
+    final len = math.sqrt(len2);
+    final nx = -dy / len, ny = dx / len;
+    var np = 0, no = 0, nn = 0;
+    for (var k = 1; k < samples; k++) {
+      final f = k / samples;
+      final bx = a[0] + dx * f, by = a[1] + dy * f;
+      var hit = 0; // 1 panel, 2 opening, 0 nothing
+      for (final q in all) {
+        if (q.index == p.index) continue;
+        if (_inPoly(q.pts, bx + nx * beamWidth, by + ny * beamWidth) ||
+            _inPoly(q.pts, bx - nx * beamWidth, by - ny * beamWidth)) { hit = 1; break; }
+      }
+      if (hit == 0) {
+        for (final v in openings) {
+          if (_inPoly(v, bx + nx * beamWidth, by + ny * beamWidth) ||
+              _inPoly(v, bx - nx * beamWidth, by - ny * beamWidth)) { hit = 2; break; }
+        }
+      }
+      if (hit == 1) np++; else if (hit == 2) no++; else nn++;
+    }
+    final tot = np + no + nn;
+    out.add(PanelSideReading(len, np / tot, no / tot, nn / tot));
+  }
+  final cont = out.where((s) => s.continuous).length;
+  final open = out.where((s) => s.overOpening).length;
+  final free = out.where((s) => s.freeEdge).length;
+  String cls, meaning;
+  if (cont == out.length) {
+    cls = 'interior';
+    meaning = 'continuous on every side: the interior coefficients apply';
+  } else if (cont == out.length - 1 && open == 1) {
+    cls = 'edge, one side over an opening';
+    meaning = 'one side is a free edge at an opening: edge reinforcement along it, '
+        'and the interior coefficients do not apply to that direction';
+  } else if (cont == out.length - 1 && free == 1) {
+    cls = 'edge, one side on the floor boundary';
+    meaning = 'one side is a free edge on the floor boundary: edge reinforcement '
+        'along it, and the interior coefficients do not apply to that direction';
+  } else {
+    cls = 'edge or corner, ${out.length - cont} sides not continuous';
+    meaning = 'more than one side is not continuous: the interior coefficients do '
+        'not apply, and this row is not a design until the sides are settled';
+  }
+  return PanelEdgeReading(p.index, out, cls, meaning);
+}
+
+bool _inPoly(List<List<double>> poly, double x, double y) {
+  var c = false;
+  for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    final xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    if (((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c;
+  }
+  return c;
+}
