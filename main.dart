@@ -9909,6 +9909,278 @@ List<BeamCaseRow> assignBeamCases(DxfReport rep,
   return out;
 }
 
+
+// ------------------------------------------------------------- slab panels
+// A slab panel is a closed region his beams enclose. Nothing is assumed about
+// the grid: the beams are split where they cross, and the enclosed faces are
+// the panels. A face that is not a rectangle is reported as not settled rather
+// than analysed as if it were one.
+class SlabPanel {
+  final int index;
+  final List<double> xs, ys; // polygon vertices, closed implicitly
+  final double area;
+  final double minX, maxX, minY, maxY;
+  final int sides;
+  const SlabPanel(this.index, this.xs, this.ys, this.area, this.minX, this.maxX,
+      this.minY, this.maxY, this.sides);
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+  bool get rectangular => sides == 4 && (area - width * height).abs() < 0.02 * width * height;
+  double get shortSpan => math.min(width, height);
+  double get longSpan => math.max(width, height);
+  double get ratio => shortSpan <= 0 ? 0 : longSpan / shortSpan;
+  String get kind {
+    if (!rectangular) return 'not settled: the boundary is not a rectangle';
+    if (shortSpan < 1.0) return 'not settled: the short span is under 1.00 m';
+    return ratio >= 2.0 ? 'one-way' : 'two-way';
+  }
+}
+
+/// Find the closed regions the members enclose: split every member where it
+/// crosses another, then walk the faces of the resulting graph.
+List<SlabPanel> findSlabPanels(List<BeamMember> members,
+    {DxfReport? rep, double tol = 0.02}) {
+  // A member stops at the column it frames into, so its end is taken to the
+  // column's centre before the faces are walked; otherwise every panel would be
+  // open at every column.
+  List<double> snap(double x, double y) {
+    if (rep == null) return [x, y];
+    var best = -1;
+    var bestD = double.infinity;
+    for (var i = 0; i < rep.columns.length; i++) {
+      final c = rep.columns[i];
+      final d = math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2));
+      final reach = math.max(c.w, c.h) / 2 + 0.35;
+      if (d <= reach && d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best < 0) return [x, y];
+    return [rep.columns[best].cx, rep.columns[best].cy];
+  }
+
+  final segs = <List<double>>[
+    for (final m in members)
+      [...snap(m.x1, m.y1), ...snap(m.x2, m.y2)]
+  ];
+  final pieces = <List<double>>[];
+  for (var i = 0; i < segs.length; i++) {
+    final a = segs[i];
+    final ts = <double>[0.0, 1.0];
+    final dx = a[2] - a[0], dy = a[3] - a[1];
+    final len2 = dx * dx + dy * dy;
+    if (len2 < 1e-9) continue;
+    for (var j = 0; j < segs.length; j++) {
+      if (j == i) continue;
+      final b = segs[j];
+      final ex = b[2] - b[0], ey = b[3] - b[1];
+      final den = dx * ey - dy * ex;
+      if (den.abs() > 1e-12) {
+        final t = ((b[0] - a[0]) * ey - (b[1] - a[1]) * ex) / den;
+        final u = ((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / den;
+        if (t > 1e-6 && t < 1 - 1e-6 && u > -1e-6 && u < 1 + 1e-6) ts.add(t);
+      }
+      // an endpoint of b lying on a
+      for (final p in [
+        [b[0], b[1]],
+        [b[2], b[3]]
+      ]) {
+        final t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
+        if (t <= 1e-6 || t >= 1 - 1e-6) continue;
+        final px = a[0] + dx * t, py = a[1] + dy * t;
+        if ((px - p[0]).abs() <= tol && (py - p[1]).abs() <= tol) ts.add(t);
+      }
+    }
+    ts.sort();
+    final uniq = <double>[];
+    for (final t in ts) {
+      if (uniq.isEmpty || t - uniq.last > 1e-6) uniq.add(t);
+    }
+    for (var k = 0; k + 1 < uniq.length; k++) {
+      final t0 = uniq[k], t1 = uniq[k + 1];
+      pieces.add([a[0] + dx * t0, a[1] + dy * t0, a[0] + dx * t1, a[1] + dy * t1]);
+    }
+  }
+  // nodes
+  String key(double x, double y) =>
+      '${(x / 0.02).round()}:${(y / 0.02).round()}';
+  final px = <String, List<double>>{};
+  for (final p in pieces) {
+    px[key(p[0], p[1])] = [p[0], p[1]];
+    px[key(p[2], p[3])] = [p[2], p[3]];
+  }
+  final adj = <String, List<String>>{};
+  void link(String a, String b) {
+    adj.putIfAbsent(a, () => <String>[]);
+    if (!adj[a]!.contains(b)) adj[a]!.add(b);
+  }
+  for (final p in pieces) {
+    final k1 = key(p[0], p[1]), k2 = key(p[2], p[3]);
+    if (k1 == k2) continue;
+    link(k1, k2);
+    link(k2, k1);
+  }
+  final angle = <String, double>{};
+  for (final e in adj.entries) {
+    final a = px[e.key]!;
+    e.value.sort((p, q) {
+      final bp = px[p]!, bq = px[q]!;
+      return math.atan2(bp[1] - a[1], bp[0] - a[0])
+          .compareTo(math.atan2(bq[1] - a[1], bq[0] - a[0]));
+    });
+    angle[e.key] = 0;
+  }
+  // walk faces: from u->v take the neighbour of v just before u clockwise
+  final visited = <String>{};
+  final faces = <List<String>>[];
+  for (final e in adj.entries) {
+    for (final v in e.value) {
+      final start = '${e.key}>$v';
+      if (visited.contains(start)) continue;
+      final face = <String>[];
+      var u = e.key, w = v;
+      var guard = 0;
+      while (guard++ < 20000) {
+        final step = '$u>$w';
+        if (visited.contains(step)) break;
+        visited.add(step);
+        face.add(u);
+        final nb = adj[w]!;
+        final back = nb.indexOf(u);
+        if (back < 0) break;
+        final next = nb[(back - 1 + nb.length) % nb.length];
+        u = w;
+        w = next;
+        if (u == e.key && w == v) break;
+      }
+      if (face.length < 3) continue;
+      if (face.length >= 3) faces.add(face);
+    }
+  }
+  final out = <SlabPanel>[];
+  var idx = 0;
+  for (final face in faces) {
+    var area2 = 0.0;
+    for (var i = 0; i < face.length; i++) {
+      final a = px[face[i]]!, b = px[face[(i + 1) % face.length]]!;
+      area2 += a[0] * b[1] - b[0] * a[1];
+    }
+    final area = area2.abs() / 2;
+    if (area < 0.5) continue;
+    // drop vertices that barely turn: the faces carry small jogs from the
+    // column snapping and the drawn edges, and they are not part of the shape
+    var pts = [for (final k in face) px[k]!];
+    var changed = true;
+    var rounds = 0;
+    while (changed && rounds++ < 40) {
+      changed = false;
+      for (var i = 0; i < pts.length && pts.length > 4; i++) {
+        final a = pts[(i - 1 + pts.length) % pts.length];
+        final b = pts[i];
+        final c = pts[(i + 1) % pts.length];
+        final a1 = math.atan2(b[1] - a[1], b[0] - a[0]);
+        final a2 = math.atan2(c[1] - b[1], c[0] - b[0]);
+        var d = (a2 - a1).abs();
+        if (d > math.pi) d = 2 * math.pi - d;
+        if (d < 5 * math.pi / 180) {
+          pts.removeAt(i);
+          changed = true;
+          break;
+        }
+      }
+    }
+    var minX = double.infinity, maxX = -double.infinity;
+    var minY = double.infinity, maxY = -double.infinity;
+    for (final k in face) {
+      final p = px[k]!;
+      minX = math.min(minX, p[0]);
+      maxX = math.max(maxX, p[0]);
+      minY = math.min(minY, p[1]);
+      maxY = math.max(maxY, p[1]);
+    }
+    var minX2 = double.infinity, maxX2 = -double.infinity;
+    var minY2 = double.infinity, maxY2 = -double.infinity;
+    for (final p in pts) {
+      minX2 = math.min(minX2, p[0]);
+      maxX2 = math.max(maxX2, p[0]);
+      minY2 = math.min(minY2, p[1]);
+      maxY2 = math.max(maxY2, p[1]);
+    }
+    out.add(SlabPanel(++idx, [for (final p in pts) p[0]],
+        [for (final p in pts) p[1]], area, minX2, maxX2, minY2, maxY2, pts.length));
+  }
+  // the outer face is the biggest one and is not a panel
+  if (out.isNotEmpty) {
+    out.sort((a, b) => b.area.compareTo(a.area));
+    out.removeAt(0);
+    out.sort((a, b) => (b.minY - a.minY) != 0 ? (b.minY - a.minY).sign.toInt() : (a.minX - b.minX).sign.toInt());
+    for (var i = 0; i < out.length; i++) {
+      final p = out[i];
+      out[i] = SlabPanel(i + 1, p.xs, p.ys, p.area, p.minX, p.maxX, p.minY, p.maxY, p.sides);
+    }
+  }
+  return out;
+}
+
+
+// ------------------------------------------------------------- slab analysis
+// Loads, moments and shear for one panel, every input kept so the sheet can
+// print it. Nothing here is hidden inside a result: the thickness, the finishes,
+// the live load and the method are all fields the sheet shows.
+class SlabAnalysis {
+  final SlabPanel panel;
+  final double t; // slab thickness, m
+  final double gOwn, gFin, gPart, qLive; // kN/m2
+  final double wu; // factored, kN/m2
+  final double wx, wy; // factored load taken by each direction, kN/m2
+  final double mxPos, myPos, mxNeg, myNeg; // kN.m per m
+  final double vx, vy; // kN per m at the support
+  final String method;
+  const SlabAnalysis(this.panel, this.t, this.gOwn, this.gFin, this.gPart,
+      this.qLive, this.wu, this.wx, this.wy, this.mxPos, this.myPos,
+      this.mxNeg, this.myNeg, this.vx, this.vy, this.method);
+  double get gTotal => gOwn + gFin + gPart;
+  bool get settled => panel.rectangular && panel.shortSpan >= 1.0;
+}
+
+/// ECP 203 load combination 1.4 G + 1.6 Q. The two-way split is the load the
+/// short direction takes, w Lx^4 / (Lx^4 + Ly^4), stated on the sheet so it can
+/// be checked against his own table.
+SlabAnalysis analyseSlab(SlabPanel p,
+    {double t = 0.12,
+    double finishes = 1.50,
+    double partitions = 1.00,
+    double live = 2.00,
+    double gammaConc = 25.0,
+    double negFactor = 1 / 3}) {
+  final gOwn = gammaConc * t;
+  final g = gOwn + finishes + partitions;
+  final wu = 1.4 * g + 1.6 * live;
+  final lx = p.shortSpan, ly = p.longSpan;
+  final r = p.ratio;
+  double wx, wy;
+  String method;
+  if (r >= 2.0) {
+    wx = wu;
+    wy = 0;
+    method = 'one-way: the long span is ${r.toStringAsFixed(2)} times the short one, '
+        'so the whole load runs the short way';
+  } else {
+    final lx4 = math.pow(lx, 4).toDouble(), ly4 = math.pow(ly, 4).toDouble();
+    wx = wu * ly4 / (lx4 + ly4);
+    wy = wu - wx;
+    method = 'two-way: the load splits ${(100 * wx / wu).toStringAsFixed(0)} per cent to the '
+        'short direction, ${(100 * wy / wu).toStringAsFixed(0)} to the long';
+  }
+  final mxPos = wx * lx * lx / 8;
+  final myPos = r >= 2.0 ? 0.0 : wy * ly * ly / 8;
+  final vx = wx * lx / 2;
+  final vy = r >= 2.0 ? 0.0 : wy * ly / 2;
+  return SlabAnalysis(p, t, gOwn, finishes, partitions, live, wu, wx, wy,
+      mxPos, myPos, mxPos * negFactor, myPos * negFactor, vx, vy, method);
+}
+
 // ------------------------------------------------------------- detailing engine
 // Turns a member and its code case into a bar list: every bar with its mark, its
 // diameter, its count, where it runs along the member, its lap and its cut point.
