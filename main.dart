@@ -465,6 +465,7 @@ Estimate computeEstimate(AppModel m) {
     slabT: v['slab_t']!,
     beamB: 0.25,
     beamH: 0.60,
+    beamStirrupSpacing: 0.20,
       feet: feet,
 );
   final sFoot = bbs.footKg;
@@ -5448,6 +5449,10 @@ Bbs buildBbs({
   required double slabT,
   required double beamB,
   required double beamH,
+  /// The stirrup spacing the shear design produced, in metres. It is required
+  /// rather than defaulted: a spacing assumed here is a spacing nobody designed,
+  /// and it was 0.20 for every beam in the app until this parameter existed.
+  required double beamStirrupSpacing,
   List<Footing>? feet,
 }) {
   final rows = <BbsRow>[];
@@ -5512,10 +5517,10 @@ Bbs buildBbs({
     final beamTieLen = 2 * ((beamB - 2 * cc) + (beamH - 2 * cc)) + 0.20;
     rows.add(BbsRow('B1-01', 'كمرة // الطول — سفلي', 16, 'مستقيم', 3, length + 2 * lapB, nyStations * fl));
     rows.add(BbsRow('B1-02', 'كمرة // الطول — علوي', 16, 'مستقيم', 2, length + 2 * lapB, nyStations * fl));
-    rows.add(BbsRow('B1-03', 'كمرة // الطول — كانات', 10, 'مغلق', (length / 0.20).floor() + 1, beamTieLen, nyStations * fl));
+    rows.add(BbsRow('B1-03', 'كمرة // الطول — كانات', 10, 'مغلق', (length / beamStirrupSpacing).floor() + 1, beamTieLen, nyStations * fl));
     rows.add(BbsRow('B2-01', 'كمرة // العرض — سفلي', 16, 'مستقيم', 3, width + 2 * lapB, nxStations * fl));
     rows.add(BbsRow('B2-02', 'كمرة // العرض — علوي', 16, 'مستقيم', 2, width + 2 * lapB, nxStations * fl));
-    rows.add(BbsRow('B2-03', 'كمرة // العرض — كانات', 10, 'مغلق', (width / 0.20).floor() + 1, beamTieLen, nxStations * fl));
+    rows.add(BbsRow('B2-03', 'كمرة // العرض — كانات', 10, 'مغلق', (width / beamStirrupSpacing).floor() + 1, beamTieLen, nxStations * fl));
   }
 
   double sum(String prefix) =>
