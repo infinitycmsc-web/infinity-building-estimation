@@ -11401,6 +11401,11 @@ FloorPlate solveFloorPlate(FlatSlabInput inp,
     double omega = 1.7}) {
   final t = inp.thickness;
   final d = eMod * t * t * t / (12 * (1 - nu * nu));
+  // ONE CONVENTION: q arrives in kN/m2 and E in Pa, so the load is carried into
+  // the stencil in N/m2. Mixing the two made every deflection 1000 times too
+  // small. Moments recovered from w come out in N.m/m and are divided by 1000
+  // before they are reported.
+  final qN = q * 1000.0;
   final nx = math.max(2, ((inp.width) / h).ceil());
   final ny = math.max(2, ((inp.height) / h).ceil());
   final n = (nx + 1) * (ny + 1);
@@ -11467,7 +11472,7 @@ FloorPlate solveFloorPlate(FlatSlabInput inp,
           return live[kk] ? w[kk] : 0.0;
         }
 
-        final target = (q * h4 / d +
+        final target = (qN * h4 / d +
                 8 * (g(i - 1, j) + g(i + 1, j) + g(i, j - 1) + g(i, j + 1)) -
                 2 * (g(i - 1, j - 1) + g(i + 1, j - 1) + g(i - 1, j + 1) + g(i + 1, j + 1)) -
                 (g(i - 2, j) + g(i + 2, j) + g(i, j - 2) + g(i, j + 2))) /
@@ -11486,7 +11491,9 @@ FloorPlate solveFloorPlate(FlatSlabInput inp,
     for (var i = 0; i <= nx; i++) {
       final k = j * (nx + 1) + i;
       if (!fixed[k]) continue;
-      reaction += (d * s(i, j) / h4 - q) * h * h;
+      // the residual at a fixed node is the reaction; d*s/h4 and qN are both in
+      // N/m2, so this is N and is divided by 1000 to report kN.
+      reaction += (d * s(i, j) / h4 - qN) * h * h / 1000.0;
     }
   }
   final area = liveCount * h * h;
