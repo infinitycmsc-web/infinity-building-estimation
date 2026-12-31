@@ -11779,8 +11779,9 @@ class GroupColumnRow {
   final double b, h; // his stepped section for THIS column at this group
   final bool atFloor;
   final double n, nCap, utilisation;
+  final String kind; // square | rotated | stepped
   const GroupColumnRow(this.index, this.label, this.floorsAbove, this.b, this.h, this.atFloor,
-      this.n, this.nCap, this.utilisation);
+      this.n, this.nCap, this.utilisation, this.kind);
 }
 
 /// A full column schedule per floor group: every column, its own stepped
@@ -11810,7 +11811,7 @@ List<List<GroupColumnRow>> columnGroupTables(FlatSlabInput inp, List<PunchingChe
       final ac = sec.b * 1000 * sec.h * 1000;
       final nCap = capPerMm2 * ac / 1000;
       rows.add(GroupColumnRow(p.index, g.label, above, sec.b, sec.h, sec.atFloor, n, nCap,
-          nCap <= 0 ? 0 : n / nCap));
+          nCap <= 0 ? 0 : n / nCap, shape.kind));
     }
     rows.sort((a, b) => b.utilisation.compareTo(a.utilisation));
     out.add(rows);
@@ -11831,8 +11832,10 @@ class SectionScheduleRow {
   final List<int> columns;
   final bool atFloor;
   final bool flagged;
+  final String kind; // square | rotated | stepped, from the shapes on the row
   const SectionScheduleRow(this.group, this.b, this.h, this.count, this.maxN, this.maxUtil,
-      this.columns, this.atFloor, this.flagged);
+      this.columns, this.atFloor, this.flagged, this.kind);
+  bool get notASimpleSection => kind != 'square';
   String get section => '${(b * 100).round()}x${(h * 100).round()}';
 }
 
@@ -11851,8 +11854,11 @@ List<SectionScheduleRow> scheduleBySection(List<GroupColumnRow> rows) {
     final maxN = e.map((r) => r.n).reduce(math.max);
     final maxUtil = e.map((r) => r.utilisation).reduce(math.max);
     final atFloor = e.any((r) => r.atFloor);
+    final kind = e.map((r) => r.kind).contains('stepped')
+        ? 'stepped'
+        : (e.map((r) => r.kind).contains('rotated') ? 'rotated' : 'square');
     out.add(SectionScheduleRow(f.label, f.b, f.h, e.length, maxN, maxUtil,
-        [for (final r in e) r.index], atFloor, maxUtil > 1.0));
+        [for (final r in e) r.index], atFloor, maxUtil > 1.0, kind));
   }
   out.sort((a, b) => b.maxUtil.compareTo(a.maxUtil));
   return out;

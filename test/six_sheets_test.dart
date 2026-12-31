@@ -39,7 +39,12 @@ class ScheduleP extends CustomPainter {
         Paint()..color = Colors.black45..strokeWidth = 1);
     var y = y0 + 40;
     for (final r in rows) {
-      final note = r.flagged ? 'FLAGGED: over capacity' : (r.atFloor ? 'at the practical floor' : '-');
+      final notes = <String>[
+        if (r.flagged) 'FLAGGED: over capacity',
+        if (r.atFloor) 'at the practical floor',
+        if (r.notASimpleSection) '${r.kind} shape, not a simple section',
+      ];
+      final note = notes.isEmpty ? '-' : notes.join('; ');
       final vals = [
         r.section,
         '${r.count}',
@@ -60,7 +65,10 @@ class ScheduleP extends CustomPainter {
       txt(canvas, s, sz, col, Offset(50, y), bold: bold);
       y += sz + gap;
     }
-    line('No row is flagged, because on axial alone nothing on his drawing is short. The moment is what will decide it.',
+    final flaggedRows = rows.where((r) => r.flagged).length;
+    line(flaggedRows == 0
+            ? 'No row is flagged: on axial alone nothing on his drawing is short, and the moment is what will decide it.'
+            : '$flaggedRows of ${rows.length} rows are flagged over capacity.',
         sz: 15, col: Colors.black87, bold: true);
     line('Sections step 10 cm per group on each column\'s own long side. A section marked at the practical floor cannot step again.',
         sz: 15);
