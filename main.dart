@@ -10915,6 +10915,33 @@ List<FittedBeam> designBeamsInWidth(DxfReport rep, List<BeamCaseRow> rows,
   return out;
 }
 
+/// A beam's depth against the building's floor to floor.
+///
+/// The design measures h as the whole depth of the beam, cover taken from its
+/// soffit, so the soffit sits h below the top of the slab - that is, below the
+/// floor level. Clear height under a beam is therefore floor-to-floor minus h,
+/// before floor and ceiling finishes. His drawing carries no levels, so this is a
+/// function of the floor-to-floor until he gives one.
+class BeamClearance {
+  final String mark;
+  final double depth, floorToFloor, clear;
+  final bool ok;
+  const BeamClearance(this.mark, this.depth, this.floorToFloor, this.clear, this.ok);
+}
+
+List<BeamClearance> beamClearance(List<double> depths, double floorToFloor,
+    {double minClear = 2.20}) {
+  return [
+    for (var i = 0; i < depths.length; i++)
+      BeamClearance('B${i + 1}', depths[i], floorToFloor, floorToFloor - depths[i],
+          floorToFloor - depths[i] + 1e-9 >= minClear)
+  ];
+}
+
+/// The deepest beam that still leaves [minClear] under it.
+double maxBeamDepth(double floorToFloor, {double minClear = 2.20}) =>
+    floorToFloor - minClear;
+
 /// The rows the beam sheet is built from, with every member's bars checked against
 /// the width his file draws. Where the width can hold the designed steel, the row
 /// carries the arrangement that fits; where it cannot - the 120 mm question - the
@@ -15227,6 +15254,8 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
         'capacity, and no footing is drawn until it arrives.',
     '',
     'Members drawn without a design: ${openRows.join(", ")} - each ends on one support only.',
+    'DEPTH: the section after each mark is the beam\'s whole depth from the top of the slab. '
+        'His file carries no levels, so no depth here is checked against a floor to floor.',
     'This is the geometry of the file he loaded with the design marks on it. It is not a '
         'construction drawing and no dimension on it is a setting-out dimension.',
   ];
