@@ -1,0 +1,35 @@
+# Rules the DXF reader applies
+
+Each rule is about how Ahmed draws, not a patch for one member. A member the
+rules cannot settle goes to the open list with its reason; nothing is guessed.
+
+1. **Layers by his own names.** The reader takes the layer names as he uses them
+   (BEAM, COL, BOT-RFT, RT, RIENF, ...) and never remaps, merges or renames one.
+   A member's lines are recorded by their 1-based line number on that layer.
+2. **A beam lies on one of the plan's own directions.** The directions are found
+   from the BEAM layer itself (bucket every line's angle to the nearest degree,
+   keep the buckets carrying at least three lines). On this plan they are 0, 90
+   and 171 degrees. A line more than 5 degrees off all of them is a leader, a
+   break line or a viewport edge: it is counted as a stray and is not a member.
+3. **Collinear pieces join into one member.** Pieces on the same line join
+   unless a column sits between them; a member is split where a column is, and
+   only there. A gap with no column in it is bridged up to 2.00 m (the cap is a
+   limit of the rule, not a measurement of his drawing); beyond that the pieces
+   stay separate members.
+4. **Two parallel lines are one beam.** A line with a parallel partner 0.06 to
+   0.16 m away, at the same angle within 1 degree, covering at least half of the
+   shorter line, is the second drawn edge of the same beam: one member along the
+   midline, its width recorded as that offset. A line with no such partner is a
+   single-line member.
+5. **Duplicates count once.** The same line in the same place overlapping 70 per
+   cent or more is one member.
+6. **A column on the line is a support.** A column whose footprint touches a
+   member's line is a support at that point, with the support type recorded as a
+   column.
+7. **A beam support counts only at an end, and only where it is carried.** A
+   member's end landing on another member is a beam support only if that other
+   member is itself carried by columns. No chaining past one step. Both ends on
+   the same beam, or on a beam with no columns, leaves the member open and named.
+8. **Nothing is assigned by default.** A member with no support, with one
+   support, or with a case the drawing does not settle stays open with its reason
+   printed beside it.
