@@ -74,13 +74,14 @@ class SheetP extends CustomPainter {
         Paint()..color = Colors.black45..strokeWidth = 1);
     y += 32;
     for (final c in cols) {
+      final wall = (c.drawnB > 1.0 || c.drawnH > 1.0);
       final vals = [
         'C${c.index}',
         '${(c.drawnB * 100).round()}x${(c.drawnH * 100).round()}',
         c.storeysDrawn > 200 ? 'no information' : c.storeysDrawn.toStringAsFixed(1),
         '${(c.utilDrawn * 100).toStringAsFixed(0)} %',
         c.storeysDrawn > 200 ? '-' : (c.storeysDrawn - 10).toStringAsFixed(1),
-        '${(c.derivedB * 100).round()}x${(c.derivedH * 100).round()}',
+        '${(c.derivedB * 100).round()}x${(c.derivedH * 100).round()}${wall ? "  wall segment, storey count not a column figure" : ""}',
       ];
       x = 400.0;
       for (var i = 0; i < vals.length; i++) {
@@ -113,7 +114,9 @@ class SheetP extends CustomPainter {
         sz: 14, col: Colors.black54, gap: 2);
     line('   29 checked, 29 pass, 0 fail. 9 perimeters cut by an opening; C15 keeps 1969 of 3540 mm, C27 3061 of 3540 mm, both at about a third of capacity.',
         sz: 14, col: Colors.black54, gap: 12);
-    line('Deflection: worst bay 6.45 x 5.45 m at t = 200, upper bound 3.49 mm against L/250 = 25.8 mm.', sz: 15, gap: 2);
+    line('THE GATE: the 29 areas sum to 267.69 m2 against a live area of 267.74 m2, and the 29 loads sum to 2918 kN', sz: 16, bold: true, gap: 2);
+    line('   against 10.90 x 267.74 = 2918 kN. Every point of the floor belongs to one column or to none.', sz: 15, col: Colors.black54, gap: 12);
+    line('Sorted tightest first. Axial only: the frame moment is NOT in this table.', sz: 15, gap: 2);
   }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
@@ -126,10 +129,11 @@ void main() {
     final rep = analyseDxfWindow(text, minX: 45, maxX: 70, minY: -5, maxY: 35);
     final inp = readFlatSlab(rep)!;
     final punch = punchingChecks(inp);
-    final cols = designFlatColumns(inp, punch, storeys: 10);
+    final cols = designFlatColumns(inp, punch, storeys: 10)
+      ..sort((a, b) => a.storeysDrawn.compareTo(b.storeysDrawn));
     final fontData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
     await (FontLoader('Amiri')..addFont(Future.value(fontData))).load();
-    const cw = 1320.0, ch = 1090.0;
+    const cw = 1320.0, ch = 1180.0;
     final key = GlobalKey();
     tester.view.physicalSize = Size(cw, ch);
     tester.view.devicePixelRatio = 1.0;
