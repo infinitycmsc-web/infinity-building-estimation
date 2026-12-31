@@ -1,74 +1,64 @@
 # Flat slab: the whole-floor plate, as it is being built
 
-## Why this exists
+## Correction to an earlier version of this note
 
-The equivalent frame needs a frame line, and his columns are not on one: the
-nearest columns to the x = 61.95 line sit 0.55 m and 1.05 m off it, and two
-grouping tolerances produced an 11.80 m span and then a 15.87 m span that are
-not in his drawing. A tolerance engine that forces an irregular layout into a
-regular method is not a model. So the floor is solved as a plate, which does not
-care where the columns are.
+An earlier version said the 13-point stencil cannot carry a free edge because
+grad4 w has no Poisson ratio in it, and that the energy form was therefore
+required. The premise is right and the conclusion was wrong.
 
-## The equation
+D = E t^3 / (12 (1 - nu^2)) carries nu, and the biharmonic operator does not.
+That is correct, not a deficiency. What carries nu is the BOUNDARY CONDITION and
+the moment recovery, not the stencil:
 
-Kirchhoff plate, one field w over the whole floor:
+    w_nn + nu w_tt = 0
+    w_nnn + (2 - nu) w_ntt = 0
 
-    D * grad4 w = q        D = E t^3 / (12 (1 - nu^2))
+are finite-difference equations at the edge node, involving the ghost values
+outside it, with nu as a coefficient. They are solved alongside the interior,
+which stays nu-free because it should be. Nothing about the stencil forces
+nu = 0.
 
-- E = 25 GPa, t = 0.200 m, nu = 0.2 (concrete), q = 10.90 kN/m2 (ECP 203).
-- nu is printed on the sheet: the numbers are meaningless without it.
+An energy assembly with one unknown per node was built on the wrong conclusion
+and failed its own check: 0.073 mm at h = 0.50 and 0.018 mm at h = 0.25 against
+a Navier reference of 1.594 mm, stiffening under refinement. That is a locking
+element, not a boundary condition error. The energy route with a 12-DOF
+rectangle (w, w_x, w_y at each corner) or a DKT triangle is the fallback if the
+ghost rows do not converge - it is not the first route.
 
-## Domain
+## The route
 
-- A uniform grid on the outline's bounding box.
-- A node is live when it is inside his 16-vertex outline and outside the five
-  openings. His perimeter and his openings are both FREE edges, and the
-  openings must come out of the same integral, not be given a supported edge.
-- The 29 columns are point supports: w = 0 over the column footprint.
-
-## Why the energy assembly and not a ghost row
-
-The 13-point stencil for grad4 w carries no Poisson ratio. A ghost row written
-against it can only impose the nu = 0 free-edge conditions, and the equilibrium
-test would still pass because equilibrium only asks that the load reach the
-supports. A gate that cannot see the error is worse than no gate.
-
-Energy form, which carries nu and makes a free edge natural:
-
-    Pi = (D/2) * int [ (w_xx + w_yy)^2 - 2(1-nu)(w_xx w_yy - w_xy^2) ] dA
-         - int q w dA
-
-Discretise per cell (four corners A, B, C, D at h spacing), with
-w_xx = (-wA + wB - wC + wD)/h^2, w_yy = (-wA - wB + wC + wD)/h^2,
-w_xy = (wA - wB - wC + wD)/h^2.
-
-A cell whose four corners are not all live contributes nothing: that is the free
-edge, and the corner condition falls out of the same sum instead of needing two
-relations patched together.
-
-Gradient at a node = sum over the cells touching it of (d e/d w_k) * h^2.
-The equation at a node is linear in w_k with the neighbours held, so the
-diagonal is (g(1) - g(0)) and the node is updated by Gauss-Seidel/SOR with
-w_k = (q h^2 - g(0)) / (g(1) - g(0)).
+1. The finite-difference biharmonic solver already validated against the Navier
+   closed form: w -0.19 %, Mx -1.21 % at h = 0.50, converging at 0.25. It is the
+   only validated solver in the project and it is kept.
+2. Masked domain and point supports, as built: live nodes inside his 16-vertex
+   outline and outside the five openings; w = 0 over each column footprint.
+   Equilibrium closed at 1.000 once dead nodes stopped being treated as a
+   supported edge.
+3. Free edges as ghost-node equations with nu = 0.2, both conditions, and the
+   corner with both at once. This is the piece that is actually missing.
+4. Moment recovery with nu in it:
+   Mx = -D (w_xx + nu w_yy), My = -D (w_yy + nu w_xx), Mxy = -D (1 - nu) w_xy.
+   nu = 0.2 is printed on every sheet that carries a moment.
 
 ## The three checks, all of which must pass together
 
-1. **Assembly.** A simply supported square plate through this assembly must
-   reproduce the Navier closed form already used to validate the old solver
-   (w -0.19 %, Mx -1.21 % at 0.50 m, converging at 0.25 m). This proves the
-   assembly, not just the boundary condition.
-2. **Free edge.** A free-edge rectangle must approach the same interior moment
-   as the same bay surrounded by a much larger plate.
-3. **Equilibrium on his drawing.** Sum of the reactions at the 29 column
-   supports must equal q times the live area, and must go to 1.000 and STAY
-   there as the mesh refines.
+1. Assembly: a simply supported square against the Navier closed form.
+2. Free edge: a free-edge rectangle against the same bay inside a much larger
+   plate.
+3. Equilibrium on his drawing: the sum of the reactions at the 29 columns
+   equals q times the live area, going to 1.000 and staying there as the mesh
+   refines.
 
-## State, 12:17
+## State, 12:20
 
-- Masked domain, point supports and the plain grad4 stencil are in
-  (`solveFloorPlate`). Equilibrium on his geometry: ratio 0.687 at h = 0.40 and
-  0.826 at h = 0.30. It fails, and the failure is the supported-edge treatment
-  of dead nodes: 31 % of the load is lost at h = 0.40.
-- Nothing downstream of this may be reported until check 3 passes.
-- The deflection figure 3.49 mm from the simply supported bay is NOT a flat slab
+- Solid slab floor: 25 panels analysed, delivered, accepted.
+- Beam sheet: 40 beams, agreeing with the column sheet to 0.000 kN.m, top steel
+  on every row, zeros printed as 0.0. Delivered and accepted.
+- Flat slab axial: nearest-column areas, gate closed - areas 267.69 against
+  267.74 m2 (the 0.02 % is the quadrature grid), loads 2918 against 2918 kN.
+  Column sheet delivered, sorted tightest first: C29 30x50 at 14.6 storeys,
+  69 % used at 10 floors, is the tightest.
+- Flat slab moment: BLOCKED on the free edge. No column moment, no plate-versus
+  frame percentage, until checks 1 to 3 pass together.
+- The 3.49 mm deflection from a simply supported bay is NOT a flat slab
   deflection and must not be quoted as one.
