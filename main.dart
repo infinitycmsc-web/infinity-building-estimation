@@ -4105,6 +4105,7 @@ class DxfReport {
   final List<DxfBeamInfo> beams;
   final double voidsArea;
   final int voidsCount;
+  final List<DxfSlabInfo> voids;
   final double unitsScale;
   final bool unitsInferred;
   final int unitsCode;
@@ -4139,6 +4140,7 @@ class DxfReport {
     required this.beams,
     required this.voidsArea,
     required this.voidsCount,
+      this.voids = const [],
     required this.unitsScale,
     required this.unitsInferred,
     required this.unitsCode,
@@ -4521,6 +4523,7 @@ DxfReport analyseDxf(String raw) {
   final yAxes = cluster(columns.map((c) => c.cy), 0.9);
 
   final slabs = <DxfSlabInfo>[];
+  final voidPolys = <DxfSlabInfo>[];
   final beams = <DxfBeamInfo>[];
   var voidsArea = 0.0;
   var voidsCount = 0;
@@ -4537,6 +4540,9 @@ DxfReport analyseDxf(String raw) {
       if (!inBlock(p)) continue;
       voidsCount++;
       voidsArea += p.area;
+      final vpts = <List<double>>[];
+      for (var i = 0; i < p.xs.length; i++) vpts.add([p.xs[i], p.ys[i]]);
+      voidPolys.add(DxfSlabInfo(p.layer, p.area, p.closed, 0, vpts));
       continue;
     }
     if (_isSlabLayer(p.layer) && p.type == 'LWPOLYLINE') {
@@ -4632,6 +4638,7 @@ DxfReport analyseDxf(String raw) {
     beams: beams,
     voidsArea: voidsArea,
     voidsCount: voidsCount,
+    voids: voidPolys,
     unitsScale: scale,
     unitsInferred: inferred,
     unitsCode: insunits,
@@ -10283,6 +10290,107 @@ SystemSpec systemFor(StructuralSystem s) =>
 /// one that is not built throws rather than quietly returning solid-slab numbers.
 bool systemCanAnalyse(StructuralSystem s) => systemFor(s).available;
 
+
+
+// ------------------------------------------------------------- file inspection
+// Before anything is analysed the file is asked what it is. A file with no plan
+// in it - a detailing sheet set, a stripped copy, a schedule - is refused rather
+// than turned into panels. A file holding more than one drawing is reported as
+// such, with each drawing's extent, so one can be chosen deliberately.
+class DxfDrawing {
+  final int index;
+  final double minX, maxX, minY, maxY;
+  final int columns, beams, slabs;
+  const DxfDrawing(this.index, this.minX, this.maxX, this.minY, this.maxY,
+      this.columns, this.beams, this.slabs);
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+  bool get hasPlan => columns > 0 && (slabs > 0 || beams > 3) && width > 3 && height > 3;
+}
+
+class DxfFileReport {
+  final List<DxfDrawing> drawings;
+  final Map<String, int> layers;
+  final double minX, maxX, minY, maxY;
+  final String verdict;
+  final List<String> reasons;
+  const DxfFileReport(this.drawings, this.layers, this.minX, this.maxX, this.minY,
+      this.maxY, this.verdict, this.reasons);
+  bool get analysable => verdict == 'plan' || verdict == 'several drawings';
+  int get planDrawings => drawings.where((d) => d.hasPlan).length;
+}
+
+/// Group the drawing's elements into separate drawings by a clear gap in x, then
+/// say what the file is.
+DxfFileReport inspectDxf(DxfReport rep, {double gap = 6.0}) {
+  final xs = <double>[];
+  for (final c in rep.columns) { xs.add(c.cx); }
+  for (final b in rep.beams) { xs.add((b.x1 + b.x2) / 2); }
+  for (final s in rep.slabs) {
+    for (final p in s.pts) { xs.add(p[0]); }
+  }
+  if (xs.isEmpty) {
+    return DxfFileReport(const [], rep.layers, 0, 0, 0, 0, 'no plan',
+        ['the file holds no columns, beams or slabs']);
+  }
+  xs.sort();
+  final cuts = <double>[xs.first];
+  for (var i = 1; i < xs.length; i++) {
+    if (xs[i] - xs[i - 1] > gap) cuts.add(xs[i]);
+  }
+  final drawings = <DxfDrawing>[];
+  for (var k = 0; k < cuts.length; k++) {
+    final lo = cuts[k];
+    final hi = k + 1 < cuts.length ? cuts[k + 1] : double.infinity;
+    var minX = double.infinity, maxX = -double.infinity;
+    var minY = double.infinity, maxY = -double.infinity;
+    var nc = 0, nb = 0, ns = 0;
+    for (final c in rep.columns) {
+      if (c.cx < lo || c.cx >= hi) continue;
+      nc++;
+      minX = math.min(minX, c.minX); maxX = math.max(maxX, c.maxX);
+      minY = math.min(minY, c.minY); maxY = math.max(maxY, c.maxY);
+    }
+    for (final b in rep.beams) {
+      final mx = (b.x1 + b.x2) / 2;
+      if (mx < lo || mx >= hi) continue;
+      nb++;
+      minX = math.min(minX, math.min(b.x1, b.x2)); maxX = math.max(maxX, math.max(b.x1, b.x2));
+      minY = math.min(minY, math.min(b.y1, b.y2)); maxY = math.max(maxY, math.max(b.y1, b.y2));
+    }
+    for (final s in rep.slabs) {
+      for (final p in s.pts) {
+        if (p[0] < lo || p[0] >= hi) continue;
+        ns++;
+        minX = math.min(minX, p[0]); maxX = math.max(maxX, p[0]);
+        minY = math.min(minY, p[1]); maxY = math.max(maxY, p[1]);
+        break;
+      }
+    }
+    if (nc + nb + ns == 0) continue;
+    drawings.add(DxfDrawing(drawings.length + 1, minX, maxX, minY, maxY, nc, nb, ns));
+  }
+  final plans = drawings.where((d) => d.hasPlan).length;
+  final reasons = <String>[
+    'layers: ${rep.layers.length}',
+    'columns ${rep.columns.length}, beams ${rep.beams.length}, slabs ${rep.slabs.length}',
+    'drawings found ${drawings.length}, of which ${plans} hold a plan',
+  ];
+  String verdict;
+  if (plans == 0) {
+    verdict = 'no plan';
+    reasons.add('no drawing here holds columns with slabs or beams: this is not a plan');
+  } else if (plans > 1) {
+    verdict = 'several drawings';
+    reasons.add('$plans drawings each hold a plan; one has to be chosen before analysis');
+  } else {
+    verdict = 'plan';
+  }
+  return DxfFileReport(drawings, rep.layers, drawings.isEmpty ? 0 : drawings.map((d) => d.minX).reduce(math.min),
+      drawings.isEmpty ? 0 : drawings.map((d) => d.maxX).reduce(math.max),
+      drawings.isEmpty ? 0 : drawings.map((d) => d.minY).reduce(math.min),
+      drawings.isEmpty ? 0 : drawings.map((d) => d.maxY).reduce(math.max), verdict, reasons);
+}
 
 // ------------------------------------------------ panels from his slab layers
 // He draws the slab panels himself: a closed polyline on 0s12, 0s14 or 0s20,
