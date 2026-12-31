@@ -11088,9 +11088,14 @@ class FlatColumnResult {
   final double acReq; // mm2
   final double derivedB, derivedH; // m, the drawn shape scaled to the load
   final double utilDrawn, utilDerived;
+  /// how many storeys of this floor's own tributary load the drawn section
+  /// carries, by the same capacity expression. A column with a tiny tributary
+  /// gives a meaningless number here and the sheet says so.
+  final double storeysDrawn;
   final String note;
   const FlatColumnResult(this.index, this.cx, this.cy, this.drawnB, this.drawnH, this.n,
-      this.acReq, this.derivedB, this.derivedH, this.utilDrawn, this.utilDerived, this.note);
+      this.acReq, this.derivedB, this.derivedH, this.utilDrawn, this.utilDerived,
+      this.storeysDrawn, this.note);
 }
 
 List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> punch,
@@ -11114,8 +11119,9 @@ List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> 
     final derivedArea = b * h;
     final utilDrawn = p.n * 1000 / (capPerMm2 * drawnArea);
     final utilDerived = p.n * 1000 / (capPerMm2 * derivedArea);
+    final capDrawnKn = capPerMm2 * drawnArea / 1000;
     out.add(FlatColumnResult(p.index, p.cx, p.cy, p.a, p.b, p.n, acReq, b / 1000, h / 1000,
-        utilDrawn, utilDerived,
+        utilDrawn, utilDerived, p.n <= 0 ? 0 : capDrawnKn / p.n,
         'axial only; the frame moment is added when the equivalent frame is built'));
   }
   return out;
