@@ -11803,7 +11803,9 @@ List<List<GroupColumnRow>> columnGroupTables(FlatSlabInput inp, List<PunchingChe
     final above = floorsAboveGroup(g, topFloor);
     final rows = <GroupColumnRow>[];
     for (final p in punch) {
-      final sec = steppedSection(p.a, p.b, gi, step: step, minSide: minSide);
+      // the section is the shape he drew, never the axis-aligned box
+      final shape = columnSectionOf(inp.columns[p.index - 1]);
+      final sec = steppedSection(shape.b, shape.h, gi, step: step, minSide: minSide);
       final n = p.n * (above + 1);
       final ac = sec.b * 1000 * sec.h * 1000;
       final nCap = capPerMm2 * ac / 1000;
