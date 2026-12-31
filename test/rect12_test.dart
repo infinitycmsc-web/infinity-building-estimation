@@ -253,7 +253,17 @@ void main() {
         for (var i = 0; i < nx; i++) {
           final a = j * (nx + 1) + i, b = a + 1, c = a + nx + 2, d2 = a + nx + 1;
           final cx = inp.minX + (i + 0.5) * dx, cy = inp.minY + (j + 0.5) * dy;
-          if (live[a] && live[b] && live[c] && live[d2] && inp.inside(cx, cy)) { el.add([a, b, c, d2]); }
+          if (!inp.inside(cx, cy)) continue;
+          var cut = false;
+          for (final o in inp.openings) {
+            if (cx > o.minX && cx < o.maxX && cy > o.minY && cy < o.maxY) cut = true;
+          }
+          if (cut) continue;
+          // an element counts when its centre is on the floor; its corners exist
+          // whether or not they fall inside the outline, and the boundary is then
+          // carried by the element rather than by dropping it
+          for (final k in [a, b, c, d2]) { live[k] = true; }
+          el.add([a, b, c, d2]);
         }
       }
       final res = solveMesh(el, nd, nx, dx, dy, q, inp.thickness, e, nu, fixed);
