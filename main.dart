@@ -10283,6 +10283,68 @@ SystemSpec systemFor(StructuralSystem s) =>
 /// one that is not built throws rather than quietly returning solid-slab numbers.
 bool systemCanAnalyse(StructuralSystem s) => systemFor(s).available;
 
+
+// ------------------------------------------------ panels from his slab layers
+// He draws the slab panels himself: a closed polyline on 0s12, 0s14 or 0s20,
+// with the thickness in the layer name. Those outlines are the truth, so panels
+// are read from them and not derived from the beams.
+class SlabPanelLayer {
+  final int index;
+  final String layer;
+  final double thickness; // metres, from the layer name
+  final double area;
+  final double minX, maxX, minY, maxY;
+  final int sides;
+  final bool closed;
+  final List<List<double>> pts;
+  const SlabPanelLayer(this.index, this.layer, this.thickness, this.area, this.minX,
+      this.maxX, this.minY, this.maxY, this.sides, this.closed, this.pts);
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+  bool get rectangular => sides == 4 && closed && (area - width * height).abs() < 0.02 * width * height;
+  double get shortSpan => math.min(width, height);
+  double get longSpan => math.max(width, height);
+  double get ratio => shortSpan <= 0 ? 0 : longSpan / shortSpan;
+}
+
+class SlabPanelSet {
+  final List<SlabPanelLayer> panels;
+  final int droppedDegenerate;
+  final int keptNotFourSided;
+  final double voidArea;
+  const SlabPanelSet(this.panels, this.droppedDegenerate, this.keptNotFourSided, this.voidArea);
+  double get totalArea => panels.fold<double>(0, (a, p) => a + p.area);
+}
+
+/// Panels are the closed polylines on the slab layers. A closed outline with no
+/// area is dropped and counted; a closed outline that is not four-sided is kept
+/// and marked, because he drew it and it is his panel.
+SlabPanelSet panelsFromSlabLayers(DxfReport rep) {
+  final out = <SlabPanelLayer>[];
+  var dropped = 0, notFour = 0;
+  for (final s in rep.slabs) {
+    if (!s.closed) continue;
+    if (s.pts.length < 3) continue;
+    if (s.area < 0.5) {
+      dropped++;
+      continue;
+    }
+    var minX = double.infinity, maxX = -double.infinity;
+    var minY = double.infinity, maxY = -double.infinity;
+    for (final p in s.pts) {
+      minX = math.min(minX, p[0]);
+      maxX = math.max(maxX, p[0]);
+      minY = math.min(minY, p[1]);
+      maxY = math.max(maxY, p[1]);
+    }
+    final sides = s.pts.length;
+    if (sides != 4) notFour++;
+    out.add(SlabPanelLayer(out.length + 1, s.layer, s.thickness, s.area, minX, maxX,
+        minY, maxY, sides, s.closed, s.pts));
+  }
+  return SlabPanelSet(out, dropped, notFour, rep.voidsArea);
+}
+
 // ------------------------------------------------------------- plate solver
 // Kirchhoff thin plate on a regular mesh, solved by finite differences with
 // successive over-relaxation. The stencil is the 13-point biharmonic one, and a
