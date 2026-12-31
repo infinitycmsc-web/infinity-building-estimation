@@ -11076,7 +11076,10 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
 
 
 /// A column section derived from the load the floor puts on it, set beside the
-/// section his drawing carries. The capacity is the same expression the solid
+/// section his drawing carries. The storey count is an input of the project and
+/// is passed in: nothing here holds a number of floors of its own, so changing
+/// the input moves the axial load, the derived sections and the storeys a drawn
+/// section carries together. The capacity is the same expression the solid
 /// slab column sheet uses: N = 0.35 fcu (Ac - As) + 0.67 fy As with As taken as
 /// 1 % of the section. Only the axial load is in it for now; the frame moment is
 /// added when the equivalent frame is built, and the sheet says so.
@@ -11103,11 +11106,15 @@ List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> 
     double fy = 350,
     double steelRatio = 0.01,
     double minSide = 0.25,
-    double rounding = 0.05}) {
+    double rounding = 0.05,
+    required int storeys}) {
   final capPerMm2 = 0.35 * fcu * (1 - steelRatio) + 0.67 * fy * steelRatio; // N/mm2
   final out = <FlatColumnResult>[];
   for (final p in punch) {
-    final acReq = p.n * 1000 / capPerMm2;
+    // the column carries the storeys above it, so the design load is this
+    // floor's tributary load repeated over the storeys he gave us
+    final nTotal = p.n * storeys;
+    final acReq = nTotal * 1000 / capPerMm2;
     final drawnArea = p.a * 1000 * p.b * 1000;
     final ratio = p.b <= 0 ? 1.0 : p.a / p.b;
     // keep the drawn shape and scale it until the area carries the load
@@ -11117,12 +11124,12 @@ List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> 
     b = up(b);
     h = up(h);
     final derivedArea = b * h;
-    final utilDrawn = p.n * 1000 / (capPerMm2 * drawnArea);
-    final utilDerived = p.n * 1000 / (capPerMm2 * derivedArea);
+    final utilDrawn = nTotal * 1000 / (capPerMm2 * drawnArea);
+    final utilDerived = nTotal * 1000 / (capPerMm2 * derivedArea);
     final capDrawnKn = capPerMm2 * drawnArea / 1000;
-    out.add(FlatColumnResult(p.index, p.cx, p.cy, p.a, p.b, p.n, acReq, b / 1000, h / 1000,
+    out.add(FlatColumnResult(p.index, p.cx, p.cy, p.a, p.b, nTotal, acReq, b / 1000, h / 1000,
         utilDrawn, utilDerived, p.n <= 0 ? 0 : capDrawnKn / p.n,
-        'axial only; the frame moment is added when the equivalent frame is built'));
+        'axial over $storeys storeys; the frame moment is added when the equivalent frame is built'));
   }
   return out;
 }
