@@ -11300,6 +11300,142 @@ List<FrameColumnMoment> flatSlabColumnMoments(FlatSlabInput inp, List<PunchingCh
   return out;
 }
 
+
+// ------------------------------------------------- whole-floor plate solver
+// The floor is solved as one plate on a rectangular grid, with the nodes that
+// fall outside his outline or inside an opening switched off, and the columns
+// as point supports (w = 0 over the column footprint). The equation is the
+// Kirchhoff plate D grad4 w = q, solved by SOR on the 13-point biharmonic
+// stencil. The outer edge of the grid is still a supported edge here: the free
+// edge is not in this version and nothing from it is reported as a floor moment
+// until it is.
+class FloorPlate {
+  final int nx, ny;
+  final double h, x0, y0, t, q, d;
+  final List<bool> live;
+  final List<bool> fixed;
+  final List<double> w;
+  final int iterations;
+  final double residual;
+  final double totalLoad, totalReaction;
+  final int liveNodes, supportNodes;
+  const FloorPlate(this.nx, this.ny, this.h, this.x0, this.y0, this.t, this.q, this.d,
+      this.live, this.fixed, this.w, this.iterations, this.residual, this.totalLoad,
+      this.totalReaction, this.liveNodes, this.supportNodes);
+  int idx(int i, int j) => j * (nx + 1) + i;
+  double at(int i, int j) =>
+      (i < 0 || j < 0 || i > nx || j > ny) ? 0.0 : (live[idx(i, j)] ? w[idx(i, j)] : 0.0);
+  double wMax() {
+    var m = 0.0;
+    for (var k = 0; k < w.length; k++) {
+      if (live[k] && w[k].abs() > m) m = w[k].abs();
+    }
+    return m;
+  }
+}
+
+FloorPlate solveFloorPlate(FlatSlabInput inp,
+    {double h = 0.30,
+    double q = 10.90,
+    double eMod = 25e9,
+    double nu = 0.2,
+    int maxIter = 30000,
+    double omega = 1.7}) {
+  final t = inp.thickness;
+  final d = eMod * t * t * t / (12 * (1 - nu * nu));
+  final nx = math.max(2, ((inp.width) / h).ceil());
+  final ny = math.max(2, ((inp.height) / h).ceil());
+  final n = (nx + 1) * (ny + 1);
+  final live = List<bool>.filled(n, false);
+  final fixed = List<bool>.filled(n, false);
+  final w = List<double>.filled(n, 0.0);
+  bool inOpening(double x, double y) {
+    for (final o in inp.openings) {
+      if (x > o.minX && x < o.maxX && y > o.minY && y < o.maxY) return true;
+    }
+    return false;
+  }
+  bool onColumn(double x, double y) {
+    for (final c in inp.columns) {
+      if (x >= c.minX && x <= c.maxX && y >= c.minY && y <= c.maxY) return true;
+    }
+    return false;
+  }
+  var liveCount = 0, supCount = 0;
+  for (var j = 0; j <= ny; j++) {
+    for (var i = 0; i <= nx; i++) {
+      final x = inp.minX + i * h, y = inp.minY + j * h;
+      final k = j * (nx + 1) + i;
+      if (!inp.inside(x, y) || inOpening(x, y)) continue;
+      live[k] = true;
+      liveCount++;
+      if (onColumn(x, y)) {
+        fixed[k] = true;
+        supCount++;
+      }
+    }
+  }
+  double s(int i, int j) {
+    final c = (i < 0 || j < 0 || i > nx || j > ny) ? 0.0 : (live[j * (nx + 1) + i] ? w[j * (nx + 1) + i] : 0.0);
+    final ax = (i - 1 < 0 || j < 0 || i - 1 > nx || j > ny) ? 0.0 : (live[j * (nx + 1) + i - 1] ? w[j * (nx + 1) + i - 1] : 0.0);
+    final ax2 = (i + 1 < 0 || j < 0 || i + 1 > nx || j > ny) ? 0.0 : (live[j * (nx + 1) + i + 1] ? w[j * (nx + 1) + i + 1] : 0.0);
+    final ay = (i < 0 || j - 1 < 0 || i > nx || j - 1 > ny) ? 0.0 : (live[(j - 1) * (nx + 1) + i] ? w[(j - 1) * (nx + 1) + i] : 0.0);
+    final ay2 = (i < 0 || j + 1 < 0 || i > nx || j + 1 > ny) ? 0.0 : (live[(j + 1) * (nx + 1) + i] ? w[(j + 1) * (nx + 1) + i] : 0.0);
+    double diag(int di, int dj) {
+      final ii = i + di, jj = j + dj;
+      if (ii < 0 || jj < 0 || ii > nx || jj > ny) return 0.0;
+      final kk = jj * (nx + 1) + ii;
+      return live[kk] ? w[kk] : 0.0;
+    }
+
+    return 20 * c - 8 * (ax + ax2 + ay + ay2) +
+        2 * (diag(-1, -1) + diag(1, -1) + diag(-1, 1) + diag(1, 1)) +
+        (diag(-2, 0) + diag(2, 0) + diag(0, -2) + diag(0, 2));
+  }
+
+  final h4 = h * h * h * h;
+  var iter = 0;
+  var res = 1.0;
+  for (iter = 0; iter < maxIter; iter++) {
+    res = 0.0;
+    for (var j = 1; j < ny; j++) {
+      for (var i = 1; i < nx; i++) {
+        final k = j * (nx + 1) + i;
+        if (!live[k] || fixed[k]) continue;
+        // neighbours, dead ones contributing nothing
+        double g(int ii, int jj) {
+          if (ii < 0 || jj < 0 || ii > nx || jj > ny) return 0.0;
+          final kk = jj * (nx + 1) + ii;
+          return live[kk] ? w[kk] : 0.0;
+        }
+
+        final target = (q * h4 / d +
+                8 * (g(i - 1, j) + g(i + 1, j) + g(i, j - 1) + g(i, j + 1)) -
+                2 * (g(i - 1, j - 1) + g(i + 1, j - 1) + g(i - 1, j + 1) + g(i + 1, j + 1)) -
+                (g(i - 2, j) + g(i + 2, j) + g(i, j - 2) + g(i, j + 2))) /
+            20;
+        final nw = w[k] + omega * (target - w[k]);
+        final diff = (nw - w[k]).abs();
+        if (diff > res) res = diff;
+        w[k] = nw;
+      }
+    }
+    if (res < 1e-12) break;
+  }
+  // equilibrium: the residual at the fixed nodes is the reaction
+  var reaction = 0.0;
+  for (var j = 0; j <= ny; j++) {
+    for (var i = 0; i <= nx; i++) {
+      final k = j * (nx + 1) + i;
+      if (!fixed[k]) continue;
+      reaction += (d * s(i, j) / h4 - q) * h * h;
+    }
+  }
+  final area = liveCount * h * h;
+  return FloorPlate(nx, ny, h, inp.minX, inp.minY, t, q, d, live, fixed, w, iter, res,
+      q * area, -reaction, liveCount, supCount);
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
