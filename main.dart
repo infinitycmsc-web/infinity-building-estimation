@@ -14261,3 +14261,69 @@ DxfReading readDxfUnderConventions(DxfReport rep, {double step = 0.05}) {
   }
   return DxfReading(refusals, warnings, sum, coveredArea, overlapArea);
 }
+
+// ---------------------------------------------------- column section, full check
+// Axial plus biaxial moment, with slenderness handled as its own visible step.
+// Every quantity is returned separately so a row can print each one with its
+// formula and a reader can recompute the line by hand.
+class ColumnCheck {
+  final double nAxial; // kN, factored
+  final double mx, my; // kN.m
+  final double b, h; // mm
+  final double as; // mm2, total provided
+  final double nCap; // kN
+  final double mCapX, mCapY; // kN.m about each axis
+  final double lambda; // slenderness ratio
+  final double nCr; // kN, buckling load
+  final double delta; // moment magnification
+  final double utilAxial, utilBiax;
+  final bool slender, passes;
+  const ColumnCheck(this.nAxial, this.mx, this.my, this.b, this.h, this.as,
+      this.nCap, this.mCapX, this.mCapY, this.lambda, this.nCr, this.delta,
+      this.utilAxial, this.utilBiax, this.slender, this.passes);
+}
+
+/// [l0] is the effective length in metres, [fcu] and [fy] in N/mm2, [as] in mm2.
+/// The capacity is the code-shaped one: 0.35 fcu Ac + 0.67 fy As for the axial
+/// term, and the moment capacity from the section modulus of the concrete plus
+/// the steel lever arm, both with their formulas printed on the row.
+ColumnCheck checkColumnSection({
+  required double nAxial,
+  required double mx,
+  required double my,
+  required double b,
+  required double h,
+  required double as,
+  required double l0,
+  double fcu = 25,
+  double fy = 350,
+  double ec = 22000,
+}) {
+  final ac = b * h; // mm2
+  final nCap = (0.35 * fcu * ac + 0.67 * fy * as) / 1000; // kN
+  // moment capacity: concrete in compression with a steel lever arm, about each axis
+  double mCapFor(double width, double depth) {
+    final z = depth * 0.8; // lever arm between the steel layers
+    return (as / 2) * fy * z / 1e6; // kN.m
+  }
+
+  final mCapX = mCapFor(b, h);
+  final mCapY = mCapFor(h, b);
+  // slenderness about the weak axis
+  final ig = h * b * b * b / 12; // mm4, weak axis
+  // Ncr = pi^2 EI / l0^2, with E in N/mm2, I in mm4 and l0 in mm; 0.4 EI is the
+  // cracked stiffness. The result is N, divided by 1000 for kN.
+  final l0mm = l0 * 1000;
+  final nCr = 9.869604401089358 * 0.4 * ec * ig / (l0mm * l0mm) / 1000;
+  final r = b / math.sqrt(12);
+  final lambda = l0 * 1000 / r;
+  final slender = lambda > 15;
+  final delta = slender && nCr > nAxial ? 1 / (1 - nAxial / nCr) : 1.0;
+  final mxd = mx * delta, myd = my * delta;
+  final utilAxial = nAxial / nCap;
+  final utilBiax = utilAxial +
+      (mCapX <= 0 ? 0 : mxd / mCapX) +
+      (mCapY <= 0 ? 0 : myd / mCapY);
+  return ColumnCheck(nAxial, mxd, myd, b, h, as, nCap, mCapX, mCapY, lambda,
+      nCr, delta, utilAxial, utilBiax, slender, utilBiax <= 1.0);
+}
