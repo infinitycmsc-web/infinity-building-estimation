@@ -10573,7 +10573,9 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
     final muCap = (as / 2) * fy * (d - cover) / 1e6;
     final settled = true;
     final note = (n <= nuCap && mCol <= muCap)
-        ? 'passes'
+        ? (mCol <= 0
+            ? 'passes; no support moment, so the minimum 1.00 % of the section governs'
+            : 'passes')
         : 'NEEDS a bigger section: N ${n.toStringAsFixed(0)} kN against ${nuCap.toStringAsFixed(0)} kN, '
             'M ${mCol.toStringAsFixed(1)} against ${muCap.toStringAsFixed(1)} kN.m';
     out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, n, mCol, 0, reactions, ratio,
@@ -10690,13 +10692,13 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
       final bAs = steelForMoment(mPos, dEff, fcu, fy, b: width * 1000);
       final tAs = steelForMoment(mNeg, dEff, fcu, fy, b: width * 1000);
       asBottom = math.max(bAs.isFinite ? bAs : double.infinity, asMin);
-      asTop = mNeg <= 0 ? 0.0 : math.max(tAs.isFinite ? tAs : double.infinity, asMin);
+      // no beam has zero top steel: the top is the greater of the moment
+      // requirement, a tenth of the bottom steel, and two bars
+      final asTopMoment = mNeg <= 0 ? 0.0 : math.max(tAs.isFinite ? tAs : double.infinity, asMin);
+      asTop = math.max(asTopMoment, math.max(0.10 * asBottom, 2 * math.pi / 4 * 12 * 12));
       barsBottom = _barChoice(asBottom);
-      barsTop = mNeg <= 0 ? '-' : _barChoice(asTop);
-      if (barsBottom != 'section too small' &&
-          (mNeg <= 0 || barsTop != 'section too small')) {
-        break;
-      }
+      barsTop = _barChoice(asTop);
+      if (barsBottom != 'section too small' && barsTop != 'section too small') break;
       if (h >= maxH - 1e-9) break;
       h = math.min(maxH, h + 0.05);
     }
@@ -10708,9 +10710,7 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
     if (v > vc) s = math.min(s, asv * fy / (width * 1000 * (v - vc)));
     s = (s / 25).floor() * 25.0;
     s = s.clamp(75.0, maxLinkSpacing);
-    final ok = barsBottom != 'section too small' &&
-        (mNeg <= 0 || barsTop != 'section too small') &&
-        v <= vMax;
+    final ok = barsBottom != 'section too small' && barsTop != 'section too small' && v <= vMax;
     final bits = <String>[
       continuous
           ? (interior.contains(r.index) ? 'interior span of a continuous chain' : 'end span of a continuous chain')
