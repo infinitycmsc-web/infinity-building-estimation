@@ -10790,6 +10790,11 @@ List<double> _clusterLines(List<double> v, {double tol = 0.35}) {
 /// Read the flat slab floor out of a report: the one closed 20 cm outline, the
 /// columns and the openings inside it.
 FlatSlabInput? readFlatSlab(DxfReport rep, {String source = ''}) {
+  // A report holding more than one slab outline is not one floor. Picking the
+  // largest and looking confident is how a 297 m2 floor was read as 151 m2, so
+  // this refuses and names the count: scope the report by window or layer.
+  final candidates = rep.slabs.where((x) => x.thickness >= 0.18 && x.pts.length >= 3).toList();
+  if (candidates.length > 1) return null;
   DxfSlabInfo? outline;
   for (final s in rep.slabs) {
     if (s.thickness < 0.18 || s.pts.length < 3) continue;
@@ -14183,6 +14188,13 @@ const List<DxfConvention> dxfConventions = [
   DxfConvention('overlap',
       'Where two slab outlines overlap, the overlap is counted once and reported as a warning. '
           'Overlapping outlines are normal in a drawing and fatal in a quantity.'),
+  DxfConvention('one floor at a time',
+      'A report must hold one floor. A drawing with two floors or several slab outlines is scoped by '
+          'window or by layer before it is read, and a reader given more than one outline refuses and '
+          'says how many it found rather than picking one.'),
+  DxfConvention('sign convention',
+      'Loads act downward and positive; reactions act upward and positive. Equilibrium is the sum of '
+          'the reactions over the applied load, reported as that ratio and never as a bare sum.'),
   DxfConvention('units',
       'Coordinates are metres. A drawing in millimetres is scaled by the units code when the file '
           'declares one, and refused when the resulting span is not building-sized.'),
