@@ -1,0 +1,331 @@
+import 'dart:math' as math;
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:infinity_estimation/main.dart';
+
+// Second-order automatic differentiation in two variables, so the element
+// matrices come from one shape-function expression rather than from hand-derived
+// second derivatives.
+class D2 {
+  final double v, x, y, xx, xy, yy;
+  const D2(this.v, [this.x = 0, this.y = 0, this.xx = 0, this.xy = 0, this.yy = 0]);
+  D2 operator +(D2 o) => D2(v + o.v, x + o.x, y + o.y, xx + o.xx, xy + o.xy, yy + o.yy);
+  D2 operator -(D2 o) => D2(v - o.v, x - o.x, y - o.y, xx - o.xx, xy - o.xy, yy - o.yy);
+  D2 operator *(D2 o) => D2(
+        v * o.v,
+        x * o.v + v * o.x,
+        y * o.v + v * o.y,
+        xx * o.v + 2 * x * o.x + v * o.xx,
+        xy * o.v + x * o.y + y * o.x + v * o.xy,
+        yy * o.v + 2 * y * o.y + v * o.yy,
+      );
+  D2 operator -() => D2(-v, -x, -y, -xx, -xy, -yy);
+  D2 mul(double k) => D2(v * k, x * k, y * k, xx * k, xy * k, yy * k);
+}
+
+D2 cst(double c) => D2(c);
+
+/// The ACM 12-DOF rectangle shape functions, in normalised coordinates.
+/// DOF per corner: w, w_x, w_y. [a], [b] are the half-side lengths, so that
+/// w_x and w_y are physical derivatives.
+List<D2> acm(D2 xi, D2 eta, double a, double b) {
+  final out = <D2>[];
+  for (final s in const [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    final si = cst(s[0].toDouble()), ei = cst(s[1].toDouble());
+    final one = cst(1.0);
+    final A = one + xi * si; // 1 + xi*si
+    final B = one + eta * ei;
+    // w: 1/8 (1+xi si)(1+eta ei)(2 + xi si + eta ei - xi^2 - eta^2)
+    final Nw = (A * B * (cst(2.0) + xi * si + eta * ei - xi * xi - eta * eta)).mul(1 / 8);
+    // w_x: (1/8) si (1+xi si)^2 (xi si - 1) (1+eta ei) * a
+    final Nx = ((A * A) * (xi * si - cst(1.0)) * B).mul(s[0] / 8.0 * a);
+    // w_y: (1/8) ei (1+eta ei)^2 (eta ei - 1) (1+xi si) * b
+    final Ny = ((B * B) * (eta * ei - cst(1.0)) * A).mul(s[1] / 8.0 * b);
+    out.addAll([Nw, Nx, Ny]);
+  }
+  return out;
+}
+
+/// Assemble and solve a plate on a structured grid of [nx] x [ny] cells over
+/// lx x ly. [fixed] holds node indices whose w is zero (supports and edges).
+class RectPlate {
+  final int nx, ny;
+  final List<double> w;
+  final int iterations;
+  final double residual;
+  const RectPlate(this.nx, this.ny, this.w, this.iterations, this.residual);
+}
+
+RectPlate solveRectPlate(double lx, double ly, int nx, int ny, double q, double t,
+    double eMod, double nu,
+    {Set<int> fixed = const {}, int maxIter = 4000, double tol = 1e-10}) {
+  final d = eMod * t * t * t / (12 * (1 - nu * nu));
+  final nd = (nx + 1) * (ny + 1);
+  final dof = nd * 3;
+  final a = lx / nx / 2, b = ly / ny / 2;
+  final K = List<List<double>>.generate(dof, (_) => List<double>.filled(dof, 0.0));
+  final f = List<double>.filled(dof, 0.0);
+  final gp = [-1 / math.sqrt(3), 1 / math.sqrt(3)];
+  // element matrices
+  final ke = List<List<double>>.generate(12, (_) => List<double>.filled(12, 0.0));
+  final fe = List<double>.filled(12, 0.0);
+  final Bs = <List<List<double>>>[];
+  final Ns = <List<D2>>[];
+  final wts = <double>[];
+  for (final g1 in gp) {
+    for (final g2 in gp) {
+      final N = acm(const D2(0, 1, 0), const D2(0, 0, 1), a, b);
+      // evaluate at (g1, g2): rebuild with the point carried in the value fields
+      final xi = D2(g1, 1, 0), eta = D2(g2, 0, 1);
+      final Nv = acm(xi, eta, a, b);
+      final B = <List<double>>[];
+      for (final n in Nv) {
+        B.add([n.xx / (a * a), n.yy / (b * b), 2 * n.xy / (a * b)]);
+      }
+      Bs.add(B);
+      Ns.add(N);
+      wts.add(1.0);
+    }
+  }
+  // bending matrix
+  final Db = [
+    [1.0, nu, 0.0],
+    [nu, 1.0, 0.0],
+    [0.0, 0.0, (1 - nu) / 2],
+  ];
+  for (var g = 0; g < Bs.length; g++) {
+    final B = Bs[g];
+    for (var i = 0; i < 12; i++) {
+      for (var j = 0; j < 12; j++) {
+        var s = 0.0;
+        for (var r = 0; r < 3; r++) {
+          for (var c = 0; c < 3; c++) {
+            s += B[i][r] * Db[r][c] * B[j][c];
+          }
+        }
+        ke[i][j] += s * d * a * b;
+      }
+    }
+    // consistent load: q * N_i
+    final xi = D2(gp[g % 2], 1, 0), eta = D2(gp[g ~/ 2], 0, 1);
+    final Nv = acm(xi, eta, a, b);
+    for (var i = 0; i < 12; i++) {
+      fe[i] += q * Nv[i].v * a * b;
+    }
+  }
+  for (var ey = 0; ey < ny; ey++) {
+    for (var ex = 0; ex < nx; ex++) {
+      final nodes = [
+        ey * (nx + 1) + ex,
+        ey * (nx + 1) + ex + 1,
+        (ey + 1) * (nx + 1) + ex + 1,
+        (ey + 1) * (nx + 1) + ex,
+      ];
+      final map = <int>[];
+      for (final n in nodes) {
+        map.addAll([n * 3, n * 3 + 1, n * 3 + 2]);
+      }
+      for (var i = 0; i < 12; i++) {
+        f[map[i]] += fe[i];
+        for (var j = 0; j < 12; j++) {
+          K[map[i]][map[j]] += ke[i][j];
+        }
+      }
+    }
+  }
+  // constrain w at fixed nodes: identity rows
+  final constrained = <int>{};
+  for (final n in fixed) {
+    final r = n * 3;
+    for (var c = 0; c < dof; c++) {
+      K[r][c] = 0;
+    }
+    K[r][r] = 1;
+    f[r] = 0;
+    constrained.add(r);
+  }
+  // conjugate gradient on the free DOF
+  final u = List<double>.filled(dof, 0.0);
+  double dot(List<double> x, List<double> y) {
+    var s = 0.0;
+    for (var i = 0; i < x.length; i++) {
+      s += x[i] * y[i];
+    }
+    return s;
+  }
+
+  List<double> mv(List<double> x) {
+    final out = List<double>.filled(dof, 0.0);
+    for (var i = 0; i < dof; i++) {
+      if (constrained.contains(i)) { out[i] = x[i]; continue; }
+      var s = 0.0;
+      final row = K[i];
+      for (var j = 0; j < dof; j++) {
+        if (row[j] != 0.0) s += row[j] * x[j];
+      }
+      out[i] = s;
+    }
+    return out;
+  }
+
+  final r = List<double>.from(f);
+  final p = List<double>.from(r);
+  var rs = dot(r, r);
+  final rs0 = rs;
+  var it = 0;
+  for (it = 0; it < maxIter && rs > tol * tol * rs0; it++) {
+    final Ap = mv(p);
+    final alpha = rs / dot(p, Ap);
+    for (var i = 0; i < dof; i++) {
+      u[i] += alpha * p[i];
+      r[i] -= alpha * Ap[i];
+    }
+    final rsNew = dot(r, r);
+    final beta = rsNew / rs;
+    for (var i = 0; i < dof; i++) {
+      p[i] = r[i] + beta * p[i];
+    }
+    rs = rsNew;
+  }
+  final wv = List<double>.filled(nd, 0.0);
+  for (var n = 0; n < nd; n++) {
+    wv[n] = u[n * 3];
+  }
+  return RectPlate(nx, ny, wv, it, math.sqrt(rs / rs0));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('check 3: his flat slab floor, equilibrium and deflection together', () {
+    final rep = analyseDxf(latin1.decode(File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync()));
+    final inp = readFlatSlab(rep)!;
+    const q = 10900.0, e = 25e9, nu = 0.2;
+    for (final h in [1.0, 0.75]) {
+      final nx = (inp.width / h).round(), ny = (inp.height / h).round();
+      final dx = inp.width / nx, dy = inp.height / ny;
+      final nd = (nx + 1) * (ny + 1);
+      final live = List<bool>.filled(nd, false);
+      final fixed = <int>{};
+      var liveCount = 0;
+      for (var j = 0; j <= ny; j++) {
+        for (var i = 0; i <= nx; i++) {
+          final x = inp.minX + i * dx, y = inp.minY + j * dy;
+          final k = j * (nx + 1) + i;
+          if (!inp.inside(x, y)) continue;
+          var cut = false;
+          for (final o in inp.openings) {
+            if (x > o.minX && x < o.maxX && y > o.minY && y < o.maxY) cut = true;
+          }
+          if (cut) continue;
+          live[k] = true;
+          liveCount++;
+          for (final c in inp.columns) {
+            if (x >= c.minX && x <= c.maxX && y >= c.minY && y <= c.maxY) { fixed.add(k); break; }
+          }
+        }
+      }
+      // elements with all four corners live
+      final el = <List<int>>[];
+      for (var j = 0; j < ny; j++) {
+        for (var i = 0; i < nx; i++) {
+          final a = j * (nx + 1) + i, b = a + 1, c = a + nx + 2, d2 = a + nx + 1;
+          if (live[a] && live[b] && live[c] && live[d2]) el.add([a, b, c, d2]);
+        }
+      }
+      final res = solveMesh(el, nd, nx, dx, dy, q, inp.thickness, e, nu, fixed);
+      final area = el.length * dx * dy;
+      print('h $h  nodes $liveCount  elements ${el.length}  area ${area.toStringAsFixed(2)} m2  '
+          'load ${(q * area / 1000).toStringAsFixed(0)} kN  reaction ${(res[1] / 1000).toStringAsFixed(0)} kN  '
+          'ratio ${(res[1] / (q * area)).toStringAsFixed(4)}  wmax ${(res[0] * 1000).toStringAsFixed(2)} mm  '
+          'it ${res[2].toInt()}');
+    }
+  }, timeout: const Timeout(Duration(minutes: 8)));
+}
+
+/// returns [wmax, totalReaction(N), iterations]
+List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
+    double q, double t, double eMod, double nu, Set<int> fixed) {
+  final d = eMod * t * t * t / (12 * (1 - nu * nu));
+  final a = a2 / 2, b = b2 / 2;
+  final dof = nd * 3;
+  final K = List<List<double>>.generate(dof, (_) => List<double>.filled(dof, 0.0));
+  final f = List<double>.filled(dof, 0.0);
+  final gp = [-1 / math.sqrt(3), 1 / math.sqrt(3)];
+  final Db = [[1.0, nu, 0.0], [nu, 1.0, 0.0], [0.0, 0.0, (1 - nu) / 2]];
+  final ke = List<List<double>>.generate(12, (_) => List<double>.filled(12, 0.0));
+  final fe = List<double>.filled(12, 0.0);
+  for (final g1 in gp) {
+    for (final g2 in gp) {
+      final Nv = acm(D2(g1, 1, 0), D2(g2, 0, 1), a, b);
+      final B = [for (final n in Nv) [n.xx / (a * a), n.yy / (b * b), 2 * n.xy / (a * b)]];
+      for (var i = 0; i < 12; i++) {
+        for (var j = 0; j < 12; j++) {
+          var s = 0.0;
+          for (var r = 0; r < 3; r++) {
+            for (var c = 0; c < 3; c++) {
+              s += B[i][r] * Db[r][c] * B[j][c];
+            }
+          }
+          ke[i][j] += s * d * a * b;
+        }
+        fe[i] += q * Nv[i].v * a * b;
+      }
+    }
+  }
+  for (final nodes in el) {
+    final map = <int>[];
+    for (final n in nodes) { map.addAll([n * 3, n * 3 + 1, n * 3 + 2]); }
+    for (var i = 0; i < 12; i++) {
+      f[map[i]] += fe[i];
+      for (var j = 0; j < 12; j++) { K[map[i]][map[j]] += ke[i][j]; }
+    }
+  }
+  final cons = <int>{};
+  for (final n in fixed) {
+    final r0 = n * 3;
+    for (var c = 0; c < dof; c++) { K[r0][c] = 0; }
+    K[r0][r0] = 1;
+    f[r0] = 0;
+    cons.add(r0);
+  }
+  final u = List<double>.filled(dof, 0.0);
+  double dot(List<double> x, List<double> y) {
+    var s = 0.0;
+    for (var i = 0; i < x.length; i++) { s += x[i] * y[i]; }
+    return s;
+  }
+  List<double> mv(List<double> x) {
+    final out = List<double>.filled(dof, 0.0);
+    for (var i = 0; i < dof; i++) {
+      if (cons.contains(i)) { out[i] = x[i]; continue; }
+      var s = 0.0;
+      final row = K[i];
+      for (var j = 0; j < dof; j++) { if (row[j] != 0) s += row[j] * x[j]; }
+      out[i] = s;
+    }
+    return out;
+  }
+  final r = List<double>.from(f), p = List<double>.from(r);
+  var rs = dot(r, r);
+  final rs0 = rs;
+  var it = 0;
+  for (it = 0; it < 5000 && rs > 1e-20 * rs0; it++) {
+    final Ap = mv(p);
+    final al = rs / dot(p, Ap);
+    for (var i = 0; i < dof; i++) { u[i] += al * p[i]; r[i] -= al * Ap[i]; }
+    final rsN = dot(r, r);
+    final be = rsN / rs;
+    for (var i = 0; i < dof; i++) { p[i] = r[i] + be * p[i]; }
+    rs = rsN;
+  }
+  var reaction = 0.0;
+  for (final r0 in cons) {
+    var s = 0.0;
+    for (var j = 0; j < dof; j++) { s += K[r0][j] * u[j]; }
+    reaction += s;
+  }
+  var wm = 0.0;
+  for (var n = 0; n < nd; n++) { if (u[n * 3].abs() > wm) wm = u[n * 3].abs(); }
+  return [wm, reaction, it.toDouble()];
+}
