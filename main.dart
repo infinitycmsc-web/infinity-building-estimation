@@ -10253,6 +10253,126 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
 
 
 
+
+// ------------------------------------------------------------- column design
+// The moment at a column comes from the beams that frame into it, by the cases
+// already used on the beam sheet; it is shared between the column above and the
+// column below by relative stiffness; the axial load is the sum of the beam end
+// reactions. Every one of those is printed on the row so the number can be
+// checked and the assumption changed.
+class ColumnResult {
+  final int index;
+  final double cx, cy, w, h;
+  final double n; // kN
+  final double mx, my; // kN.m
+  final List<String> reactions;
+  final double stiffnessRatio; // column stiffness over beam stiffness at the joint
+  final String momentSource;
+  final double asProvided, nuCap, muCap;
+  final bool settled;
+  final String note;
+  const ColumnResult(this.index, this.cx, this.cy, this.w, this.h, this.n, this.mx,
+      this.my, this.reactions, this.stiffnessRatio, this.momentSource, this.asProvided,
+      this.nuCap, this.muCap, this.settled, this.note);
+  bool get passes => settled && n <= nuCap && (muCap <= 0 || mx <= muCap);
+  double get utilisation => nuCap <= 0 ? 0 : n / nuCap + (muCap <= 0 ? 0 : mx / muCap);
+}
+
+/// Design every column of the floor from the members that frame into it.
+List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows,
+    {double wuSlab = 10.90,
+    double fcu = 25,
+    double fy = 350,
+    double cover = 40,
+    double storeyHeight = 3.0,
+    double endMomentFactor = 0.10, // continuous member support moment: w L^2 / 10
+    double trialRatio = 0.01}) {
+  final members = [for (final r in rows) r.member];
+  final out = <ColumnResult>[];
+  for (var ci = 0; ci < rep.columns.length; ci++) {
+    final c = rep.columns[ci];
+    // members framing into this column
+    final framing = <BeamCaseRow>[];
+    for (final r in rows) {
+      final m = r.member;
+      final d1 = math.sqrt(math.pow(m.x1 - c.cx, 2) + math.pow(m.y1 - c.cy, 2));
+      final d2 = math.sqrt(math.pow(m.x2 - c.cx, 2) + math.pow(m.y2 - c.cy, 2));
+      if (math.min(d1, d2) < 0.9) framing.add(r);
+    }
+    if (framing.isEmpty) {
+      out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, 0, 0, 0, const [], 0,
+          'no beam frames into it', 0, 0, 0, false, 'not settled: no framing beam'));
+      continue;
+    }
+    // tributary width of a member: half the distance to the next parallel member
+    // on each side
+    double trib(BeamCaseRow m) {
+      final ux = (m.member.x2 - m.member.x1) / m.member.length;
+      final uy = (m.member.y2 - m.member.y1) / m.member.length;
+      final nx = -uy, ny = ux;
+      final off = m.member.x1 * nx + m.member.y1 * ny;
+      var left = 3.0, right = 3.0;
+      for (final o in members) {
+        final ox = (o.x2 - o.x1) / o.length, oy = (o.y2 - o.y1) / o.length;
+        if ((ux * ox + uy * oy).abs() < 0.99) continue;
+        final oo = o.x1 * nx + o.y1 * ny - off;
+        if (oo > 0.3 && oo < left) left = oo;
+        if (oo < -0.3 && -oo < right) right = -oo;
+      }
+      return (left + right) / 2;
+    }
+
+    final reactions = <String>[];
+    var n = 0.0;
+    var mTotal = 0.0;
+    var kBeam = 0.0;
+    var unsettled = 0;
+    for (final r in framing) {
+      if (!r.settled) {
+        unsettled++;
+        continue;
+      }
+      final span = r.spans.isEmpty ? r.length : r.spans.first;
+      final wLine = wuSlab * trib(r);
+      final vEnd = wLine * span / 2;
+      n += vEnd;
+      reactions.add('M${r.index} V ${vEnd.toStringAsFixed(1)}');
+      // end moment only where the member is continuous over the support
+      final cont = r.caseName.startsWith('continuous');
+      final mEnd = cont ? endMomentFactor * wLine * span * span : 0.0;
+      mTotal += mEnd;
+      final ib = math.pow(r.member.width <= 0 ? 0.25 : 0.25, 1) * 0.0 + 0.25 * math.pow(0.5, 3) / 12;
+      kBeam += ib / span;
+    }
+    if (unsettled > 0) {
+      out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, n, 0, 0, reactions, 0,
+          '$unsettled framing member(s) not settled', 0, 0, 0, false,
+          'not settled: $unsettled framing beam(s) have no case'));
+      continue;
+    }
+    // column stiffness against beam stiffness, above and below the joint
+    final ic = c.w * math.pow(c.h, 3) / 12;
+    final kCol = 2 * ic / storeyHeight;
+    final ratio = kBeam <= 0 ? 0.0 : kCol / kBeam;
+    final mCol = kBeam + kCol <= 0 ? 0.0 : mTotal * kCol / (kBeam + kCol);
+    // reinforcement and capacity
+    final ac = c.w * 1000 * c.h * 1000;
+    final as = trialRatio * ac;
+    final nuCap = 0.35 * fcu * (ac - as) + 0.67 * fy * as;
+    final d = c.h * 1000 - cover;
+    final muCap = (as / 2) * fy * (d - cover) / 1e6;
+    final settled = true;
+    final note = (n <= nuCap && mCol <= muCap)
+        ? 'passes'
+        : 'NEEDS a bigger section: N ${n.toStringAsFixed(0)} kN against ${nuCap.toStringAsFixed(0)} kN, '
+            'M ${mCol.toStringAsFixed(1)} against ${muCap.toStringAsFixed(1)} kN.m';
+    out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, n, mCol, 0, reactions, ratio,
+        mTotal == 0 ? 'no continuous member: end moment zero' : 'w L^2 / 10 at continuous supports',
+        as, nuCap, muCap, settled, note));
+  }
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
