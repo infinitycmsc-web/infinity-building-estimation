@@ -11666,63 +11666,66 @@ EnergyPlate solveEnergyPlate(int nx, int ny, double h, double q, double t,
 // with its own axial load, its own moment, its own slenderness and its own
 // reinforcement. Nothing is interpolated between groups.
 class ColumnGroup {
-  final String label;
-  final int firstFloor; // the lowest floor number in the group
-  final int lastFloor; // the highest floor number in the group
-  const ColumnGroup(this.label, this.firstFloor, this.lastFloor);
-  int get floorsInGroup => lastFloor - firstFloor + 1;
+  final String label; // the floor numbers as he says them, e.g. '1+2'
+  final List<int> floors; // the floors in the group, ground = 0
+  const ColumnGroup(this.label, this.floors);
+  int get lowest => floors.reduce(math.min);
+  int get highest => floors.reduce(math.max);
+  int get count => floors.length;
 }
 
-/// The floor groups the column section is designed for. His rule: one section
-/// every two floors. The list is an input, not a fixed enumeration, so a floor
-/// can be split out on its own without a code change, and everything
-/// downstream reads it once - the floors above each group, the axial load per
-/// group, the section per group and the reinforcement per group.
-List<ColumnGroup> columnGroups(int totalFloors,
+/// The floor groups the column section is designed for. Ground is floor 0, the
+/// basement is its own group below it, and the groups above are pairs that
+/// close on the last floor. The labels are the floor numbers so he can read the
+/// list and correct it in one line. The list is an input, not an enumeration:
+/// a floor can be split out on its own, and a different rule is a different
+/// argument rather than an edit.
+List<ColumnGroup> columnGroups(int topFloor,
     {int perGroup = 2,
     bool basement = true,
     bool basementWithGround = true,
     Set<int> splitFloors = const {}}) {
   final out = <ColumnGroup>[];
-  if (basement && !basementWithGround) out.add(const ColumnGroup('basement', 0, 0));
+  final groundFloors = <int>[0];
+  if (basement && basementWithGround) groundFloors.add(-1);
   var f = 1;
-  while (f <= totalFloors) {
-    // a floor split out on its own also stops the group below it running into it
+  while (f <= topFloor) {
     final forceSingle = splitFloors.contains(f);
-    var last = math.min(totalFloors, forceSingle ? f : f + perGroup - 1);
+    var last = math.min(topFloor, forceSingle ? f : f + perGroup - 1);
     for (final sf in splitFloors) {
       if (sf > f && sf <= last) last = sf - 1;
     }
-    out.add(ColumnGroup(last == f ? '$f' : '$f+$last', f, last));
+    final floors = <int>[for (var k = f; k <= last; k++) k];
+    out.add(ColumnGroup(floors.map((e) => '$e').join('+'), floors));
     f = last + 1;
   }
-  // basement and ground are one section: the ground group starts at the
-  // basement, so it carries the basement as well as the floors above it
-  if (basement && basementWithGround && out.isNotEmpty) {
-    out[0] = ColumnGroup('basement+ground', 0, out[0].lastFloor);
+  if (basement && !basementWithGround) {
+    out.insert(0, const ColumnGroup('basement', [-1]));
   }
+  // basement and ground are one section: one group, labelled with both
+  final label = basement && basementWithGround ? 'basement+ground' : 'ground';
+  out.insert(0, ColumnGroup(label, groundFloors));
   return out;
 }
 
-/// His arrangement: the section steps down by [step] per group, on the side
-/// that is NOT the long axis. This is the arrangement to be checked, not a
-/// design: the design comes from axial plus moment plus slenderness at each
-/// group, and the sheet shows both - where his step is bigger than required it
-/// says so, and where the step takes it below the requirement that is the
-/// finding, named with the group and the floor where it stops being enough.
-({double b, double h}) steppedSection(double b, double h,
-    int groupIndex,
+/// How many floors sit above a group.
+int floorsAboveGroup(ColumnGroup g, int topFloor) => math.max(0, topFloor - g.highest);
+
+/// What his step-down would give at a group: 10 cm per group on the side that
+/// is not the long axis. This is a PROPOSAL and never an output. Where the step
+/// reaches the floor it stops there and says so, rather than printing the same
+/// section again as though it were a decision.
+/// His example governs the direction: 30 x 120 goes to 30 x 110, then 30 x 100,
+/// so the step reduces the LONG side and the short side is kept.
+({double b, double h, bool atFloor}) steppedSection(double b, double h, int groupIndex,
     {double step = 0.10, double minSide = 0.25}) {
   final longIsB = b >= h;
-  final shortSide = longIsB ? h : b;
-  final reduced = math.max(minSide, shortSide - step * groupIndex);
-  return longIsB ? (b: b, h: reduced) : (b: reduced, h: h);
+  final longSide = longIsB ? b : h;
+  final wanted = longSide - step * groupIndex;
+  final atFloor = wanted < minSide - 1e-9;
+  final reduced = math.max(minSide, wanted);
+  return longIsB ? (b: reduced, h: h, atFloor: atFloor) : (b: b, h: reduced, atFloor: atFloor);
 }
-
-/// How many floors sit above a group. This is what the group's column carries,
-/// so it is read from the same list the groups came from.
-int floorsAboveGroup(List<ColumnGroup> groups, ColumnGroup g, int totalFloors) =>
-    math.max(0, totalFloors - g.lastFloor);
 
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
