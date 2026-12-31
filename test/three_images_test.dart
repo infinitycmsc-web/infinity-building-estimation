@@ -165,7 +165,9 @@ class PanelTabP extends CustomPainter {
               pk > dem.mCapBase ? extraBarChoice(pk - dem.mCapBase) : 'base mesh']
           : ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), p.width.toStringAsFixed(2),
               p.height.toStringAsFixed(2), '-', '-', '-', '-', '-',
-              'not analysed: ${p.sides} sides filling ${(100 * p.area / (p.width * p.height)).toStringAsFixed(0)} % of its box (${p.area.toStringAsFixed(2)} m2)'];
+              p.excludeReason.isNotEmpty
+                  ? p.excludeReason
+                  : 'not analysed: ${p.sides} sides filling ${(100 * p.fillRatio).toStringAsFixed(0)} % of its box (${p.area.toStringAsFixed(2)} m2)'];
       if (!p.analysable) {
         notAnalysed++;
       } else if (!p.rectangular) {
