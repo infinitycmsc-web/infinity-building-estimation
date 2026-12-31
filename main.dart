@@ -11816,6 +11816,46 @@ List<List<GroupColumnRow>> columnGroupTables(FlatSlabInput inp, List<PunchingChe
   return out;
 }
 
+
+/// A column schedule row: one distinct section at one floor group, with how many
+/// columns carry it, the governing load and utilisation among them, and - where
+/// the row is flagged - the columns on it by name, because a count of three
+/// where one is short is useless if he cannot tell which one.
+class SectionScheduleRow {
+  final String group;
+  final double b, h;
+  final int count;
+  final double maxN, maxUtil;
+  final List<int> columns;
+  final bool atFloor;
+  final bool flagged;
+  const SectionScheduleRow(this.group, this.b, this.h, this.count, this.maxN, this.maxUtil,
+      this.columns, this.atFloor, this.flagged);
+  String get section => '${(b * 100).round()}x${(h * 100).round()}';
+}
+
+/// Group a group's rows by section. AXIAL ONLY: the flag is a utilisation above
+/// 1.00 or a section at the practical floor, not a design check.
+List<SectionScheduleRow> scheduleBySection(List<GroupColumnRow> rows) {
+  final keys = <String, List<GroupColumnRow>>{};
+  for (final r in rows) {
+    // round to the nearest 50 mm so a 1.2999 and a 1.30 are one section
+    final k = '${(r.b * 20).round()}_${(r.h * 20).round()}';
+    keys.putIfAbsent(k, () => []).add(r);
+  }
+  final out = <SectionScheduleRow>[];
+  for (final e in keys.values) {
+    final f = e.first;
+    final maxN = e.map((r) => r.n).reduce(math.max);
+    final maxUtil = e.map((r) => r.utilisation).reduce(math.max);
+    final atFloor = e.any((r) => r.atFloor);
+    out.add(SectionScheduleRow(f.label, f.b, f.h, e.length, maxN, maxUtil,
+        [for (final r in e) r.index], atFloor, maxUtil > 1.0));
+  }
+  out.sort((a, b) => b.maxUtil.compareTo(a.maxUtil));
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel

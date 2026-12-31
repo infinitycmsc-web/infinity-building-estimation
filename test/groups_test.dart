@@ -5,27 +5,20 @@ import 'package:infinity_estimation/main.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('six tables, all 29 columns', () {
+  test('schedules by section', () {
     final text = latin1.decode(File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync());
     final rep = analyseDxfWindow(text, minX: 45, maxX: 70, minY: -5, maxY: 35);
     final inp = readFlatSlab(rep)!;
     final punch = punchingChecks(inp);
     final tables = columnGroupTables(inp, punch, topFloor: 10);
-    print('groups ${tables.length}, rows per group ${tables.map((t) => t.length).toList()}');
-    for (final t in tables) {
-      final top = t.first;
-      final worst = t.reduce((a, b) => a.utilisation >= b.utilisation ? a : b);
-      print('${top.label}: worst C${worst.index} ${(worst.b * 100).round()}x${(worst.h * 100).round()} '
-          'N ${worst.n.toStringAsFixed(0)} util ${(worst.utilisation * 100).toStringAsFixed(0)} %; '
-          'at floor ${t.where((r) => r.atFloor).length} columns');
-    }
-    final first = tables.first;
-    for (final r in first.take(3)) {
-      print('  ${r.label} C${r.index} ${(r.b * 100).round()}x${(r.h * 100).round()} N ${r.n.toStringAsFixed(0)} util ${(r.utilisation * 100).toStringAsFixed(0)} %');
-    }
-    final last = tables.last;
-    for (final r in last.take(3)) {
-      print('  ${r.label} C${r.index} ${(r.b * 100).round()}x${(r.h * 100).round()} N ${r.n.toStringAsFixed(0)} util ${(r.utilisation * 100).toStringAsFixed(0)} %');
+    for (var i = 0; i < tables.length; i++) {
+      final rows = scheduleBySection(tables[i]);
+      print('--- ${tables[i].first.label}: ${rows.length} sections, ${tables[i].length} columns ---');
+      for (final r in rows) {
+        print('  ${r.section.padRight(8)} x${r.count.toString().padLeft(2)}  N max ${r.maxN.toStringAsFixed(0).padLeft(5)}  '
+            'util ${(r.maxUtil * 100).toStringAsFixed(0).padLeft(3)} %${r.atFloor ? "  at floor" : ""}'
+            '${r.flagged ? "  FLAGGED" : ""}  ${r.flagged ? r.columns.map((c) => "C$c").join(",") : ""}');
+      }
     }
   });
 }
