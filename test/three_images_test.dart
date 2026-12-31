@@ -151,25 +151,32 @@ class PanelTabP extends CustomPainter {
     for (var i = 0; i < heads.length; i++) { txt(canvas, heads[i], 18, Colors.black, Offset(x, y0), bold: true); x += ws[i]; }
     var y = y0 + 34;
     var notAnalysed = 0;
+    var boxAnalysed = 0;
     var needExtra = 0;
     for (final p in panels) {
       final plate = solvePlate(a: p.width, b: p.height, h: 0.5, q: 10.90, t: p.thickness);
       final dem = demandMap(plate);
       var pk = 0.0;
       for (var k = 0; k < dem.mx.length; k++) { final m = math.max(dem.mx[k].abs(), dem.my[k].abs()); if (m > pk) pk = m; }
-      final vals = p.rectangular
+      final vals = p.analysable
           ? ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), p.width.toStringAsFixed(2),
               p.height.toStringAsFixed(2), p.ratio.toStringAsFixed(2), p.ratio >= 2 ? 'one-way' : 'two-way',
               pk.toStringAsFixed(2), dem.mCapBase.toStringAsFixed(2), plate.shear(plate.nx ~/ 2, 1)[1].abs().toStringAsFixed(2),
               pk > dem.mCapBase ? extraBarChoice(pk - dem.mCapBase) : 'base mesh']
-          : ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), '-', '-', '-', '-', '-', '-', '-',
-              'not four-sided (${p.sides} sides, ${p.area.toStringAsFixed(2)} m2): not analysed'];
-      if (!p.rectangular) notAnalysed++;
+          : ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), p.width.toStringAsFixed(2),
+              p.height.toStringAsFixed(2), '-', '-', '-', '-', '-',
+              'not analysed: ${p.sides} sides filling ${(100 * p.area / (p.width * p.height)).toStringAsFixed(0)} % of its box (${p.area.toStringAsFixed(2)} m2)'];
+      if (!p.analysable) {
+        notAnalysed++;
+      } else if (!p.rectangular) {
+        boxAnalysed++;
+      }
       x = 50.0;
       for (var i = 0; i < vals.length; i++) { txt(canvas, vals[i], 17, Colors.black87, Offset(x, y)); x += ws[i]; }
       y += 29;
     }
-    txt(canvas, '$needExtra of the analysed panels need extra steel; $notAnalysed panel is not four-sided and is not analysed.',
+    txt(canvas, '${panels.length - notAnalysed} panels analysed, $boxAnalysed of them in their bounding rectangle; '
+        '$notAnalysed not analysed. $needExtra of the analysed panels need extra steel.',
         19, Colors.black, Offset(50, y + 18), bold: true);
   }
   @override
