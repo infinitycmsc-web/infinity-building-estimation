@@ -11668,31 +11668,38 @@ EnergyPlate solveEnergyPlate(int nx, int ny, double h, double q, double t,
 class ColumnGroup {
   final String label;
   final int firstFloor; // the lowest floor number in the group
-  final int floorsInGroup;
-  const ColumnGroup(this.label, this.firstFloor, this.floorsInGroup);
+  final int lastFloor; // the highest floor number in the group
+  const ColumnGroup(this.label, this.firstFloor, this.lastFloor);
+  int get floorsInGroup => lastFloor - firstFloor + 1;
 }
 
-const List<ColumnGroup> kColumnGroups = [
-  ColumnGroup('basement', 0, 1),
-  ColumnGroup('ground', 1, 1),
-  ColumnGroup('1+2', 2, 2),
-  ColumnGroup('3', 4, 1),
-  ColumnGroup('4+5', 5, 2),
-  ColumnGroup('6+7', 7, 2),
-  ColumnGroup('8+9', 9, 2),
-  ColumnGroup('10', 11, 1),
-];
-
-/// How many floors sit above a group, given the total number of floors and
-/// which floor of the building the slab being analysed is. Both are inputs: the
-/// count is not a constant and the slab's own level is a fact about the
-/// drawing, not something to assume.
-List<int> floorsAboveGroup(int totalFloors, int slabFloor) {
-  return [
-    for (final g in kColumnGroups)
-      math.max(0, totalFloors - (g.firstFloor + g.floorsInGroup - 1) - 1 + (slabFloor <= 0 ? 0 : 0))
-  ];
+/// The floor groups the column section is designed for. His rule: one section
+/// every two floors. The list is an input, not a fixed enumeration, so a floor
+/// can be split out on its own without a code change, and everything
+/// downstream reads it once - the floors above each group, the axial load per
+/// group, the section per group and the reinforcement per group.
+List<ColumnGroup> columnGroups(int totalFloors,
+    {int perGroup = 2, bool basement = true, Set<int> splitFloors = const {}}) {
+  final out = <ColumnGroup>[];
+  if (basement) out.add(const ColumnGroup('basement', 0, 0));
+  var f = 1;
+  while (f <= totalFloors) {
+    // a floor split out on its own also stops the group below it running into it
+    final forceSingle = splitFloors.contains(f);
+    var last = math.min(totalFloors, forceSingle ? f : f + perGroup - 1);
+    for (final sf in splitFloors) {
+      if (sf > f && sf <= last) last = sf - 1;
+    }
+    out.add(ColumnGroup(last == f ? '$f' : '$f+$last', f, last));
+    f = last + 1;
+  }
+  return out;
 }
+
+/// How many floors sit above a group. This is what the group's column carries,
+/// so it is read from the same list the groups came from.
+int floorsAboveGroup(List<ColumnGroup> groups, ColumnGroup g, int totalFloors) =>
+    math.max(0, totalFloors - g.lastFloor);
 
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
