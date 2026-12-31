@@ -230,7 +230,9 @@ void main() {
       // column footprint often contains no grid node at all, and a missed support
       // is a mechanism, not a small error.
       var missed = 0;
-      for (final c in inp.columns) {
+      final colNode = <int, int>{};
+      for (var ci2 = 0; ci2 < inp.columns.length; ci2++) {
+        final c = inp.columns[ci2];
         final cx = (c.minX + c.maxX) / 2, cy = (c.minY + c.maxY) / 2;
         var best = -1;
         var bestD = double.infinity;
@@ -243,7 +245,7 @@ void main() {
             if (dd < bestD) { bestD = dd; best = k; }
           }
         }
-        if (best >= 0) { fixed.add(best); } else { missed++; }
+        if (best >= 0) { fixed.add(best); colNode[ci2] = best; } else { missed++; }
       }
       print('   t ${inp.thickness} m, E 25e9 Pa, D ${(25e9 * inp.thickness * inp.thickness * inp.thickness / (12 * (1 - 0.04))).toStringAsExponential(3)}  '
           'columns ${inp.columns.length}  constrained ${fixed.length}  columns with no live node $missed');
@@ -278,6 +280,12 @@ void main() {
           '(coefficient check: q L^2/8 at L 3.2 m = ${(10.9 * 3.2 * 3.2 / 8).toStringAsFixed(2)})');
       // average each element moment over a fixed radius: half the column's larger
       // dimension plus one cell, printed so the averaging is reproducible
+      var sumCols = 0.0;
+      for (final c in inp.columns) {
+        final ci2 = inp.columns.indexOf(c);
+        sumCols += (reactions[colNode[ci2]] ?? 0.0).abs();
+      }
+      print('   per-column reaction sum ${sumCols.toStringAsFixed(0)} kN against total ${res[1].toStringAsFixed(0)} kN');
       for (final c in inp.columns.take(8)) {
         final cx = (c.minX + c.maxX) / 2, cy = (c.minY + c.maxY) / 2;
         // a fixed physical radius, identical at every mesh, so the two runs
@@ -301,7 +309,7 @@ void main() {
             if (dd < rBest) { rBest = dd; rNode = k2; }
           }
         }
-        final nAx = reactions[rNode] ?? 0.0;
+        final nAx = (reactions[colNode[inp.columns.indexOf(c)]] ?? 0.0) / 1000.0; // N -> kN
         final chk = checkColumnSection(
             nAxial: nAx.abs(), mx: ay, my: ax,
             b: sec.b * 1000, h: sec.h * 1000, as: 0.01 * sec.b * 1000 * sec.h * 1000,
