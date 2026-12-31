@@ -19,7 +19,7 @@ void main() {
       print('C${c.index} (${c.cx.toStringAsFixed(2)},${c.cy.toStringAsFixed(2)}) '
           'N ${c.n.toStringAsFixed(0)} kN | drawn ${(c.drawnB * 100).round()}x${(c.drawnH * 100).round()} '
           'util ${(c.utilDrawn * 100).toStringAsFixed(0)} % | derived ${(c.derivedB * 100).round()}x${(c.derivedH * 100).round()} '
-          'util ${(c.utilDerived * 100).toStringAsFixed(0)} %');
+          'util ${(c.utilDerived * 100).toStringAsFixed(0)} % | drawn carries ${c.storeysDrawn.toStringAsFixed(1)} storeys of this load');
     }
     print('columns where the derived section is bigger than the drawn one: $bigger of ${cols.length}');
     final byUtil = [...cols]..sort((a, b) => b.utilDrawn.compareTo(a.utilDrawn));
