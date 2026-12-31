@@ -11679,9 +11679,12 @@ class ColumnGroup {
 /// downstream reads it once - the floors above each group, the axial load per
 /// group, the section per group and the reinforcement per group.
 List<ColumnGroup> columnGroups(int totalFloors,
-    {int perGroup = 2, bool basement = true, Set<int> splitFloors = const {}}) {
+    {int perGroup = 2,
+    bool basement = true,
+    bool basementWithGround = true,
+    Set<int> splitFloors = const {}}) {
   final out = <ColumnGroup>[];
-  if (basement) out.add(const ColumnGroup('basement', 0, 0));
+  if (basement && !basementWithGround) out.add(const ColumnGroup('basement', 0, 0));
   var f = 1;
   while (f <= totalFloors) {
     // a floor split out on its own also stops the group below it running into it
@@ -11693,7 +11696,27 @@ List<ColumnGroup> columnGroups(int totalFloors,
     out.add(ColumnGroup(last == f ? '$f' : '$f+$last', f, last));
     f = last + 1;
   }
+  // basement and ground are one section: the ground group starts at the
+  // basement, so it carries the basement as well as the floors above it
+  if (basement && basementWithGround && out.isNotEmpty) {
+    out[0] = ColumnGroup('basement+ground', 0, out[0].lastFloor);
+  }
   return out;
+}
+
+/// His arrangement: the section steps down by [step] per group, on the side
+/// that is NOT the long axis. This is the arrangement to be checked, not a
+/// design: the design comes from axial plus moment plus slenderness at each
+/// group, and the sheet shows both - where his step is bigger than required it
+/// says so, and where the step takes it below the requirement that is the
+/// finding, named with the group and the floor where it stops being enough.
+({double b, double h}) steppedSection(double b, double h,
+    int groupIndex,
+    {double step = 0.10, double minSide = 0.25}) {
+  final longIsB = b >= h;
+  final shortSide = longIsB ? h : b;
+  final reduced = math.max(minSide, shortSide - step * groupIndex);
+  return longIsB ? (b: b, h: reduced) : (b: reduced, h: h);
 }
 
 /// How many floors sit above a group. This is what the group's column carries,
