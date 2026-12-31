@@ -275,15 +275,22 @@ void main() {
           'it ${res[2].toInt()}  covered ${(el.length * dx * dy / (inp.width * inp.height) * 100).toStringAsFixed(0)} % of box  '
           'Mx max ${res[3].toStringAsFixed(2)}  My max ${res[4].toStringAsFixed(2)} kN.m/m  '
           '(coefficient check: q L^2/8 at L 3.2 m = ${(10.9 * 3.2 * 3.2 / 8).toStringAsFixed(2)})');
-      // average each element moment over the nearest column footprint
+      // average each element moment over a fixed radius: half the column's larger
+      // dimension plus one cell, printed so the averaging is reproducible
       for (final c in inp.columns.take(6)) {
-        final inside = moments.where((m) => m[0] > c.minX - dx && m[0] < c.maxX + dx && m[1] > c.minY - dy && m[1] < c.maxY + dy).toList();
+        final cx = (c.minX + c.maxX) / 2, cy = (c.minY + c.maxY) / 2;
+        final rad = (c.maxX - c.minX) > (c.maxY - c.minY)
+            ? (c.maxX - c.minX) / 2 + math.max(dx, dy)
+            : (c.maxY - c.minY) / 2 + math.max(dx, dy);
+        final inside = moments.where((m) => (m[0] - cx).abs() <= rad && (m[1] - cy).abs() <= rad).toList();
         if (inside.isEmpty) continue;
         final ax = inside.map((m) => m[2]).reduce((p, q2) => p + q2) / inside.length;
         final ay = inside.map((m) => m[3]).reduce((p, q2) => p + q2) / inside.length;
         final peak = inside.map((m) => m[2] > m[3] ? m[2] : m[3]).reduce((p, q2) => p > q2 ? p : q2);
-        print('   column ${c.minX.toStringAsFixed(1)},${c.minY.toStringAsFixed(1)}: ${inside.length} elements  '
-            'averaged Mx ${ax.toStringAsFixed(2)}  My ${ay.toStringAsFixed(2)}  peak ${peak.toStringAsFixed(2)} kN.m/m');
+        final stable = inside.length >= 5 ? 'design value' : 'too few points, peak shown only';
+        print('   column ${cx.toStringAsFixed(1)},${cy.toStringAsFixed(1)}  r ${rad.toStringAsFixed(2)} m  '
+            'n ${inside.length}  avg Mx ${ax.toStringAsFixed(2)}  avg My ${ay.toStringAsFixed(2)}  '
+            'peak ${peak.toStringAsFixed(2)}  -> $stable');
       }
     }
   }, timeout: const Timeout(Duration(minutes: 8)));
