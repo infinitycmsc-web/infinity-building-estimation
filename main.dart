@@ -10690,6 +10690,10 @@ class SlabPanelLayer {
   double get width => maxX - minX;
   double get height => maxY - minY;
   bool get rectangular => sides == 4 && closed && (area - width * height).abs() < 0.02 * width * height;
+  /// The test for analysis: a closed outline that fills at least 70 per cent of
+  /// its bounding rectangle. Four-sided is a description, not the test - a
+  /// slightly skewed four-sided panel is still analysed in its bounding box.
+  bool get analysable => closed && width > 0 && height > 0 && area >= 0.70 * width * height;
   double get shortSpan => math.min(width, height);
   double get longSpan => math.max(width, height);
   double get ratio => shortSpan <= 0 ? 0 : longSpan / shortSpan;
