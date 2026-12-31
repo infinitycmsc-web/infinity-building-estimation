@@ -33,3 +33,18 @@ rules cannot settle goes to the open list with its reason; nothing is guessed.
 8. **Nothing is assigned by default.** A member with no support, with one
    support, or with a case the drawing does not settle stays open with its reason
    printed beside it.
+
+## What the slab regions are, and what they are not
+
+A panel is the area his beams enclose (his words: a slab is what lies between the
+four beams, solid slab system). The region finder walks the faces of the beam
+graph, with every member end taken to the column centre it frames into, because a
+panel's span is measured beam centreline to beam centreline.
+
+On his plan that gives 11 regions covering 178 m2 of the 280 m2 floor. None of
+them is a four-sided rectangle at a tolerance worth stating: the only four-sided
+ones are two slivers of about 1.0 x 1.6 m where beams nearly meet. That is not a
+closure artefact to be debugged away. His beams stop at columns and often do not
+continue on the far side, so a beam inside a region is a slit rather than a
+divider, and the faces come out with 7 to 48 sides. The irregularity is his
+layout, and re-litigating it as a bug wastes the one thing we cannot get back.
