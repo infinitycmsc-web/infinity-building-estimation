@@ -230,7 +230,7 @@ void main() {
       for (var j = 0; j < ny; j++) {
         for (var i = 0; i < nx; i++) {
           final a = j * (nx + 1) + i, b = a + 1, c = a + nx + 2, d2 = a + nx + 1;
-          if (live[a] && live[b] && live[c] && live[d2]) el.add([a, b, c, d2]);
+          if (live[a] && live[b] && live[c] && live[d2]) { el.add([a, b, c, d2]); }
         }
       }
       final res = solveMesh(el, nd, nx, dx, dy, q, inp.thickness, e, nu, fixed);
@@ -282,8 +282,10 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
     }
   }
   final cons = <int>{};
+  final savedRows = <int, List<double>>{};
   for (final n in fixed) {
     final r0 = n * 3;
+    savedRows[r0] = List<double>.from(K[r0]);
     for (var c = 0; c < dof; c++) { K[r0][c] = 0; }
     K[r0][r0] = 1;
     f[r0] = 0;
@@ -321,8 +323,9 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
   }
   var reaction = 0.0;
   for (final r0 in cons) {
+    final row = savedRows[r0]!;
     var s = 0.0;
-    for (var j = 0; j < dof; j++) { s += K[r0][j] * u[j]; }
+    for (var j = 0; j < dof; j++) { if (row[j] != 0) s += row[j] * u[j]; }
     reaction += s;
   }
   var wm = 0.0;
