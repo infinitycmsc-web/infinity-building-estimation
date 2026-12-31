@@ -9602,7 +9602,24 @@ double _distToSeg(double px, double py, BeamMember o) {
 List<BeamCaseRow> assignBeamCases(DxfReport rep,
     {double supportTol = 0.25, double minOverhang = 0.30, double minSpan = 0.30,
     double endTol = 0.20}) {
-  final members = dedupeMembers(mergeBeamMembers(rep));
+  var members = dedupeMembers(mergeBeamMembers(rep));
+  // A member that runs the length of the building at an angle while his perimeter
+  // is straight beside it is a construction or viewport line, not a beam. Drop it
+  // and say so, rather than detail it as a cantilever.
+  final diag = math.sqrt(rep.spanX * rep.spanX + rep.spanY * rep.spanY);
+  final kept = <BeamMember>[];
+  final strays = <int>[];
+  for (var i = 0; i < members.length; i++) {
+    final m = members[i];
+    final ang = math.atan2(m.y2 - m.y1, m.x2 - m.x1).abs() * 180 / math.pi;
+    final offAxis = math.min(ang % 90, 90 - (ang % 90));
+    if (offAxis > 3 && m.length > 0.6 * diag) {
+      strays.add(i + 1);
+      continue;
+    }
+    kept.add(m);
+  }
+  members = kept;
   final n = members.length;
   final colTs = <int, List<double>>{};
   for (var i = 0; i < n; i++) {

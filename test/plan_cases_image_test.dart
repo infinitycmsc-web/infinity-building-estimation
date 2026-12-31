@@ -161,6 +161,7 @@ class PlanCasesPainter extends CustomPainter {
       canvas.drawRect(Rect.fromPoints(a, b2), colFill);
     }
     // members on top
+    final labels = <MapEntry<BeamCaseRow, Rect>>[];
     for (final r in rows) {
       final m = r.member;
       final p = Paint()
@@ -168,7 +169,14 @@ class PlanCasesPainter extends CustomPainter {
         ..strokeWidth = r.settled ? 7.0 : 9.0
         ..strokeCap = StrokeCap.round;
       canvas.drawLine(pt(m.x1, m.y1), pt(m.x2, m.y2), p);
+    }
+    // labels: off the line, boxed, and pushed apart so none overlaps another
+    final placed = <Rect>[];
+    for (final r in rows) {
+      final m = r.member;
       final mid = pt((m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2);
+      final ang = math.atan2(m.y2 - m.y1, m.x2 - m.x1);
+      final nx = -math.sin(ang), ny = math.cos(ang);
       final tp = TextPainter(
         text: TextSpan(
           text: 'M${r.index}',
@@ -177,13 +185,42 @@ class PlanCasesPainter extends CustomPainter {
             fontSize: 30,
             fontWeight: FontWeight.bold,
             color: colourFor(cat(r)),
-            backgroundColor: Colors.white.withValues(alpha: 0.85),
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, mid - Offset(tp.width / 2, tp.height / 2));
+      var pos = mid + Offset(nx * 22 - tp.width / 2, -ny * 22 - tp.height / 2);
+      var rect = Rect.fromLTWH(pos.dx - 4, pos.dy - 2, tp.width + 8, tp.height + 4);
+      var guard = 0;
+      while (placed.any((q) => q.overlaps(rect)) && guard < 60) {
+        rect = rect.translate(0, rect.height + 6);
+        if (rect.bottom > size.height - 10) {
+          rect = Rect.fromLTWH(rect.left + rect.width + 8, mid.dy - rect.height / 2,
+              rect.width, rect.height);
+        }
+        guard++;
+      }
+      placed.add(rect);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(5)),
+        Paint()..color = Colors.white.withValues(alpha: 0.92),
+      );
+      tp.paint(canvas, Offset(rect.left + 4, rect.top + 2));
+      labels.add(MapEntry(r, rect));
     }
+    // report any overlap that survived, so it is checked by numbers not by eye
+    var clashes = 0;
+    for (var a = 0; a < labels.length; a++) {
+      for (var b = a + 1; b < labels.length; b++) {
+        if (labels[a].value.overlaps(labels[b].value)) {
+          clashes++;
+          // ignore: avoid_print
+          print('LABEL CLASH M${labels[a].key.index} M${labels[b].key.index}');
+        }
+      }
+    }
+    // ignore: avoid_print
+    print('label clashes $clashes of ${labels.length}');
   }
 
   @override
