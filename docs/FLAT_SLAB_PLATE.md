@@ -62,3 +62,29 @@ ghost rows do not converge - it is not the first route.
   frame percentage, until checks 1 to 3 pass together.
 - The 3.49 mm deflection from a simply supported bay is NOT a flat slab
   deflection and must not be quoted as one.
+
+## Column sections are per floor group, not per building
+
+His columns change section with height. Eight groups:
+
+    basement / ground / 1+2 / 3 / 4+5 / 6+7 / 8+9 / 10
+
+Each group carries only the floors above it. The ground group carries ten floors
+above it, 1+2 carries nine, 4+5 carries six, 8+9 carries two, the tenth carries
+its own. The section steps down as the building rises.
+
+Rules that follow, and they are not optional:
+
+1. The storey count is not a single input. It is the cumulative floors above the
+   group the column sits in, one number per group, from one list, read once.
+2. The axial load per group is the group's tributary load times the floors above
+   it, PLUS the flat slab's own load at the level being analysed. What is above
+   the group and the floor being designed are not the same thing.
+3. Each group's section is checked with its own moment, its own slenderness
+   ratio and its own reinforcement. No interpolation between groups. A smaller
+   section higher up is a different design, not a saving.
+
+Open question with him: which floor of the building the flat slab in plan3.dxf
+is - top floor or a typical intermediate one. That decides how many floors sit
+above each group. Until he answers, the grouping is machinery only and no group
+section is printed.

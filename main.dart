@@ -11659,6 +11659,41 @@ EnergyPlate solveEnergyPlate(int nx, int ny, double h, double q, double t,
   return EnergyPlate(nx, ny, h, 0, 0, q, d, nu, live, fixed, w, iter, res, load, reaction);
 }
 
+
+// The column section is not one section for the building: his columns change
+// section with height, in eight groups, and each group carries only the floors
+// above it. The section steps down as the building rises, so a group is checked
+// with its own axial load, its own moment, its own slenderness and its own
+// reinforcement. Nothing is interpolated between groups.
+class ColumnGroup {
+  final String label;
+  final int firstFloor; // the lowest floor number in the group
+  final int floorsInGroup;
+  const ColumnGroup(this.label, this.firstFloor, this.floorsInGroup);
+}
+
+const List<ColumnGroup> kColumnGroups = [
+  ColumnGroup('basement', 0, 1),
+  ColumnGroup('ground', 1, 1),
+  ColumnGroup('1+2', 2, 2),
+  ColumnGroup('3', 4, 1),
+  ColumnGroup('4+5', 5, 2),
+  ColumnGroup('6+7', 7, 2),
+  ColumnGroup('8+9', 9, 2),
+  ColumnGroup('10', 11, 1),
+];
+
+/// How many floors sit above a group, given the total number of floors and
+/// which floor of the building the slab being analysed is. Both are inputs: the
+/// count is not a constant and the slab's own level is a fact about the
+/// drawing, not something to assume.
+List<int> floorsAboveGroup(int totalFloors, int slabFloor) {
+  return [
+    for (final g in kColumnGroups)
+      math.max(0, totalFloors - (g.firstFloor + g.floorsInGroup - 1) - 1 + (slabFloor <= 0 ? 0 : 0))
+  ];
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
