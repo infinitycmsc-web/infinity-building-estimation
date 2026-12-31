@@ -10793,7 +10793,7 @@ FlatSlabInput? readFlatSlab(DxfReport rep, {String source = ''}) {
   // A report holding more than one slab outline is not one floor. Picking the
   // largest and looking confident is how a 297 m2 floor was read as 151 m2, so
   // this refuses and names the count: scope the report by window or layer.
-  final candidates = rep.slabs.where((x) => x.thickness >= 0.18 && x.pts.length >= 3).toList();
+  final candidates = rep.slabs.where((x) => x.closed && x.pts.length >= 3 && x.area > 1.0).toList();
   if (candidates.length > 1) return null;
   DxfSlabInfo? outline;
   for (final s in rep.slabs) {
