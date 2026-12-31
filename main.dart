@@ -10374,13 +10374,26 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
   final out = <ColumnResult>[];
   for (var ci = 0; ci < rep.columns.length; ci++) {
     final c = rep.columns[ci];
-    // members framing into this column
+    // A beam frames into a column when its end lies within the column's
+    // footprint expanded by 0.30 m. His beams stop at the column face, so a
+    // centre-distance test misses them.
+    double distToFootprint(double x, double y) {
+      final dx = math.max(math.max(c.minX - x, 0.0), x - c.maxX);
+      final dy = math.max(math.max(c.minY - y, 0.0), y - c.maxY);
+      return math.sqrt(dx * dx + dy * dy);
+    }
+
     final framing = <BeamCaseRow>[];
+    final framingGap = <int, double>{};
     for (final r in rows) {
       final m = r.member;
-      final d1 = math.sqrt(math.pow(m.x1 - c.cx, 2) + math.pow(m.y1 - c.cy, 2));
-      final d2 = math.sqrt(math.pow(m.x2 - c.cx, 2) + math.pow(m.y2 - c.cy, 2));
-      if (math.min(d1, d2) < 0.9) framing.add(r);
+      final d1 = distToFootprint(m.x1, m.y1);
+      final d2 = distToFootprint(m.x2, m.y2);
+      final d = math.min(d1, d2);
+      if (d <= 0.30) {
+        framing.add(r);
+        framingGap[r.index] = d;
+      }
     }
     if (framing.isEmpty) {
       out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, 0, 0, 0, const [], 0,
@@ -10419,7 +10432,7 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
       final wLine = wuSlab * trib(r);
       final vEnd = wLine * span / 2;
       n += vEnd;
-      reactions.add('M${r.index} V ${vEnd.toStringAsFixed(1)}');
+      reactions.add('M${r.index} V ${vEnd.toStringAsFixed(1)} @${(framingGap[r.index] ?? 0).toStringAsFixed(2)}');
       // end moment only where the member is part of a continuous chain and this
       // column is one of that chain's interior supports
       var cont = false;
@@ -10445,8 +10458,8 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
     if (unsettled > 0) {
       final names = [
         for (final r in framing)
-          if (!r.settled) 'M${r.index}'
-      ].join(', ');
+          if (!r.settled) 'M${r.index}: ${r.reason}'
+      ].join('; ');
       out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, n, 0, 0, reactions, 0,
           'framing members not settled', 0, 0, 0, false,
           'not settled: $names has no case'));
