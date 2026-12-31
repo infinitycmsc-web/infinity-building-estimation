@@ -10,7 +10,7 @@ void main() {
     final rep = analyseDxfWindow(text, minX: 45, maxX: 70, minY: -5, maxY: 35);
     final inp = readFlatSlab(rep)!;
     final punch = punchingChecks(inp);
-    final cols = designFlatColumns(inp, punch);
+    final cols = designFlatColumns(inp, punch, storeys: 10);
     var bigger = 0;
     for (final c in cols) {
       final drawn = (c.drawnB * 100).round() * (c.drawnH * 100).round();
