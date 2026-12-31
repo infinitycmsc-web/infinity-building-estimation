@@ -11770,6 +11770,52 @@ List<ColumnGroupRow> columnGroupTable(FlatSlabInput inp, List<PunchingCheck> pun
   return out;
 }
 
+
+/// One row of a group table: one column at one floor group.
+class GroupColumnRow {
+  final int index;
+  final String label; // the group, e.g. '3+4'
+  final int floorsAbove;
+  final double b, h; // his stepped section for THIS column at this group
+  final bool atFloor;
+  final double n, nCap, utilisation;
+  const GroupColumnRow(this.index, this.label, this.floorsAbove, this.b, this.h, this.atFloor,
+      this.n, this.nCap, this.utilisation);
+}
+
+/// A full column schedule per floor group: every column, its own stepped
+/// section at that group, its own axial load there, and the utilisation of that
+/// section. The step is applied per column on its own long side, so a 30x120 and
+/// a 30x50 do not step the same way, and a column that reaches its floor stops
+/// and says so. AXIAL ONLY: the required section waits for the moment.
+List<List<GroupColumnRow>> columnGroupTables(FlatSlabInput inp, List<PunchingCheck> punch,
+    {required int topFloor,
+    double fcu = 25,
+    double fy = 350,
+    double steelRatio = 0.01,
+    double step = 0.10,
+    double minSide = 0.25}) {
+  final groups = columnGroups(topFloor);
+  final capPerMm2 = 0.35 * fcu * (1 - steelRatio) + 0.67 * fy * steelRatio;
+  final out = <List<GroupColumnRow>>[];
+  for (var gi = 0; gi < groups.length; gi++) {
+    final g = groups[gi];
+    final above = floorsAboveGroup(g, topFloor);
+    final rows = <GroupColumnRow>[];
+    for (final p in punch) {
+      final sec = steppedSection(p.a, p.b, gi, step: step, minSide: minSide);
+      final n = p.n * (above + 1);
+      final ac = sec.b * 1000 * sec.h * 1000;
+      final nCap = capPerMm2 * ac / 1000;
+      rows.add(GroupColumnRow(p.index, g.label, above, sec.b, sec.h, sec.atFloor, n, nCap,
+          nCap <= 0 ? 0 : n / nCap));
+    }
+    rows.sort((a, b) => b.utilisation.compareTo(a.utilisation));
+    out.add(rows);
+  }
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
