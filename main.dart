@@ -4564,7 +4564,22 @@ DxfReport analyseDxf(String raw) {
       if (p.type == 'LINE' && p.xs.length > 1) {
         beams.add(DxfBeamInfo(p.layer, w, len, p.xs[0], p.ys[0], p.xs[1], p.ys[1]));
       } else {
-        beams.add(DxfBeamInfo(p.layer, w, len, p.minX, p.minY, p.maxX, p.maxY));
+        // A polyline beam is exploded into its own segments. Its bounding box is
+        // not a beam: taking the box diagonal puts an angled line across the plan
+        // that he never drew.
+        for (var i = 1; i < p.xs.length; i++) {
+          final dx = p.xs[i] - p.xs[i - 1], dy = p.ys[i] - p.ys[i - 1];
+          final segLen = math.sqrt(dx * dx + dy * dy);
+          if (segLen < 1e-6) continue;
+          beams.add(DxfBeamInfo(p.layer, w, segLen, p.xs[i - 1], p.ys[i - 1], p.xs[i], p.ys[i]));
+        }
+        if (p.closed && p.xs.length > 2) {
+          final dx = p.xs[0] - p.xs.last, dy = p.ys[0] - p.ys.last;
+          final segLen = math.sqrt(dx * dx + dy * dy);
+          if (segLen > 1e-6) {
+            beams.add(DxfBeamInfo(p.layer, w, segLen, p.xs.last, p.ys.last, p.xs[0], p.ys[0]));
+          }
+        }
       }
     }
   }
