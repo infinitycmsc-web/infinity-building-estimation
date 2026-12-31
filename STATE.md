@@ -144,3 +144,37 @@ beam. Geometry: of 715 beam lines > 1 m, 509 have both ends landing exactly on a
 given. Open question for him: which case applies to those members.
 Scope note: the reader takes the plan region by an x cut and finds 148 beam lines there; the layer
 holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the plan's beams".
+
+## The drawing DXF (model space, one layer per member type)
+- `buildModelDxf(rep, rows, frame)` writes the floor as a drawing: COLUMNS, BEAMS,
+  SLABS and FOOTINGS layers, model space in metres at 1:1, `$ACADVER AC1009` (R12,
+  opens in any AutoCAD) and `$INSUNITS 6`. Footings: layer created, empty until the
+  bearing capacity arrives. NOTES carries the title, the counts and the limits.
+- Columns are emitted as the polylines the file draws, so shape and rotation survive
+  (no bounding box). Slabs are their own outlines, mark at the polygon centroid.
+  Beams are a band at the width the file carries - the layer's own width (0b25 =
+  250 mm, 0b12 = 120 mm), then the pair offset, then the design width - with the
+  mark and designed section written along the member.
+- Marks are placed by search: full size, then 0.78 of it, and a mark that finds no
+  free place is listed in `ModelDxf.crowded` rather than written on top of another.
+- `checkModelDxf` reads the emitted text back with `dxfEntities` and measures:
+  units code, column vertex deviation, beam axis deviation, one beam's span against
+  its design span, its end against the nearest column centre and that column's face,
+  and the extents against the file's. On plan3: 0.0005 mm columns, 0.0007 mm beams,
+  B8 4.701 m drawn against 4.701 m designed, end 0.000 m off the column face,
+  13.35 x 24.15 m against the file's 13.00 x 24.15 m (the width is text overhang).
+  `docs/model_dxf_check.json` holds those numbers.
+- `dxfEntities` now also reads legacy POLYLINE/VERTEX runs, not just LWPOLYLINE.
+
+## Open defect: the beam width the drawing carries
+- The file draws 40 of its 50 members on layer 0b12 (120 mm) and 10 on 0b25 (250 mm).
+  `designBeamsFromCases` used `width = 0.25` for every member, so those 40 are
+  designed on a section twice as wide as drawn. At the drawn width v roughly doubles:
+  B6 goes from 0.608 to 1.268 N/mm2 against vc 0.653, still under vMax 2.857.
+- `designBeamsFromCases` now takes `widthOf` so a caller can design at the drawn
+  width. Running it that way: links stay at the 200 mm minimum on all 40 (the
+  required spacing is about 476 mm at B6), no depth changes, 24 members drop from
+  3T12 to 2T12 because the 0.25 % b d minimum falls with b, and the steel falls from
+  0.84 t to 0.75 t. Not shipped: `_barChoice` has no width fit check, and 2T20 in a
+  120 mm beam needs 136 mm of width. The sheet stays at 250 mm until that check
+  exists and the correction is agreed.

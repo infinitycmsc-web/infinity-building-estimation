@@ -4317,6 +4317,19 @@ DxfReport analyseDxf(String raw) {
       if (xs.length < 2) continue;
       final flag = int.tryParse(txtAt(e, 70)) ?? 0;
       parsed.add(DxfEnt(t, layer, xs, ys, flag & 1 == 1, ''));
+    } else if (t == 'POLYLINE') {
+      // a legacy polyline carries its points as VERTEX entities up to SEQEND
+      final xs = <double>[], ys = <double>[];
+      var j = k + 1;
+      while (j < ents.length && types[j] == 'VERTEX') {
+        xs.add(numAt(ents[j], 10) * scale);
+        ys.add(numAt(ents[j], 20) * scale);
+        j++;
+      }
+      k = j - 1;
+      if (xs.length < 2) continue;
+      final flag = int.tryParse(txtAt(e, 70)) ?? 0;
+      parsed.add(DxfEnt(t, layer, xs, ys, flag & 1 == 1, ''));
     } else if (t == 'TEXT' || t == 'MTEXT') {
       parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], false,
           txtAt(e, 1)));
@@ -7943,6 +7956,19 @@ List<DxfEnt> dxfEntities(String raw) {
       if (xs.length < 2) continue;
       final flag = int.tryParse(txtAt(e, 70)) ?? 0;
       parsed.add(DxfEnt(t, layer, xs, ys, flag & 1 == 1, ''));
+    } else if (t == 'POLYLINE') {
+      // a legacy polyline carries its points as VERTEX entities up to SEQEND
+      final xs = <double>[], ys = <double>[];
+      var j = k + 1;
+      while (j < ents.length && types[j] == 'VERTEX') {
+        xs.add(numAt(ents[j], 10) * scale);
+        ys.add(numAt(ents[j], 20) * scale);
+        j++;
+      }
+      k = j - 1;
+      if (xs.length < 2) continue;
+      final flag = int.tryParse(txtAt(e, 70)) ?? 0;
+      parsed.add(DxfEnt(t, layer, xs, ys, flag & 1 == 1, ''));
     } else if (t == 'TEXT' || t == 'MTEXT') {
       parsed.add(DxfEnt(t, layer, [numAt(e, 10) * scale], [numAt(e, 20) * scale], false,
           txtAt(e, 1)));
@@ -10686,10 +10712,12 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
     double cover = 40,
     double endMomentFactor = 0.10, // w L^2 / 10, the column sheet's support moment
     double width = 0.25,
+    double Function(BeamMember)? widthOf,
     double minH = 0.40,
     double maxH = 1.20,
     int linkDia = 8,
     double maxLinkSpacing = 200}) {
+  final _designWidth = width;
   final members = [for (final r in rows) r.member];
   final interior = <int>{};
   for (final ch in chains) {
@@ -10702,6 +10730,9 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
   for (final r in rows) {
     if (!r.settled) continue;
     final m = r.member;
+    // the width the drawing carries for this member, when the caller can say it:
+    // a 120 mm beam designed on a 250 mm section is not the beam he drew
+    final width = widthOf == null ? _designWidth : widthOf(m);
     final span = r.spans.isEmpty ? r.length : r.spans.first;
     if (span <= 0.30) continue;
     final tw = tributaryWidth(members, m);
@@ -14473,4 +14504,522 @@ List<BeamBbsSpec> beamBbsSpecsFrom(List<BeamDesign> designs) {
         shear.spacing / 1000, d.span));
   }
   return out;
+}
+
+// ---------------------------------------------------------------- model DXF
+// The drawing DXF he asked for: the floor as his file draws it, one layer per
+// member type, with the design marks written on the members. Model space is
+// metres at 1:1 and $INSUNITS says metres, so it opens at the right size.
+//
+// The rule for a beam's drawn width, in order: the width the file's own layer
+// carries (0b25 = 250 mm, 0b12 = 120 mm), then the offset between the two edge
+// lines where the beam is drawn as a pair, then the design width. The axis is
+// always the line the file draws.
+
+/// The width a member is drawn at, and where that width came from.
+class BeamDrawnWidth {
+  final double width;
+  final String source; // 'layer 0b25' | 'two drawn edges' | 'design width'
+  const BeamDrawnWidth(this.width, this.source);
+}
+
+BeamDrawnWidth beamDrawnWidth(DxfReport rep, BeamMember m, double designWidth) {
+  for (final ln in m.lines) {
+    final k = ln - 1;
+    if (k < 0 || k >= rep.beams.length) continue;
+    if (rep.beams[k].width > 0) {
+      return BeamDrawnWidth(rep.beams[k].width, 'layer ${rep.beams[k].layer}');
+    }
+  }
+  if (m.width > 0.01) return BeamDrawnWidth(m.width, 'two drawn edges');
+  return BeamDrawnWidth(designWidth, 'design width');
+}
+
+class ModelDxfCheck {
+  final int unitsCode;
+  final Map<String, int> byLayer;
+  final int columnsDrawn, beamsDrawn, slabsDrawn, undesigned;
+  final double columnDeviation, beamDeviation;
+  final String stationMark;
+  final double spanMeasured, spanDesign, stationGap, stationGapToFace;
+  final double extentW, extentH, srcExtentW, srcExtentH;
+  final List<String> failures;
+  const ModelDxfCheck({
+    required this.unitsCode,
+    required this.byLayer,
+    required this.columnsDrawn,
+    required this.beamsDrawn,
+    required this.slabsDrawn,
+    required this.undesigned,
+    required this.columnDeviation,
+    required this.beamDeviation,
+    required this.stationMark,
+    required this.spanMeasured,
+    required this.spanDesign,
+    required this.stationGap,
+    required this.stationGapToFace,
+    required this.extentW,
+    required this.extentH,
+    required this.srcExtentW,
+    required this.srcExtentH,
+    required this.failures,
+  });
+  bool get ok => failures.isEmpty;
+  String get summary => ok
+      ? 'units ${unitsCode == 6 ? "metres" : unitsCode}; columns off the drawing by '
+          '${(columnDeviation * 1000).toStringAsFixed(3)} mm, beams by '
+          '${(beamDeviation * 1000).toStringAsFixed(3)} mm; '
+          '$stationMark measures ${spanMeasured.toStringAsFixed(3)} m against '
+          '${spanDesign.toStringAsFixed(3)} m designed; its end sits '
+          '${stationGap.toStringAsFixed(3)} m from the nearest column centre and '
+          '${stationGapToFace.toStringAsFixed(3)} m from that column\'s face; '
+          'extents ${extentW.toStringAsFixed(2)} x ${extentH.toStringAsFixed(2)} m '
+          'against the file\'s ${srcExtentW.toStringAsFixed(2)} x ${srcExtentH.toStringAsFixed(2)} m'
+      : 'FAILED: ${failures.join("; ")}';
+}
+
+/// What the drawing holds, so the caller can report it without reading the text.
+class ModelDxf {
+  final String dxf;
+  final int columns, beams, slabs, undesigned;
+  final List<int> crowded; // marks that found no free place and sit on their line
+  final Map<String, int> widths; // bands by where their width came from
+  const ModelDxf(this.dxf, this.columns, this.beams, this.slabs, this.undesigned,
+      this.crowded, this.widths);
+}
+
+/// Write the floor as a drawing: COLUMNS, BEAMS, SLABS and FOOTINGS layers, with
+/// the design marks on the members they belong to.
+ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> frame,
+    {String sourceFile = '',
+    double beamMarkH = 0.22,
+    double slabMarkH = 0.35,
+    double noteH = 0.25}) {
+  final e = StringBuffer();
+  final used = <List<double>>[];
+  void pt(double x, double y) => used.add([x, y]);
+  String f(double v) => v.toStringAsFixed(6);
+
+  void poly(String layer, List<List<double>> pts, bool closed) {
+    if (pts.length < 3) return;
+    e.write('0\nPOLYLINE\n8\n$layer\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n${closed ? 1 : 0}\n');
+    for (final q in pts) {
+      e.write('0\nVERTEX\n8\n$layer\n10\n${f(q[0])}\n20\n${f(q[1])}\n30\n0.0\n');
+      pt(q[0], q[1]);
+    }
+    e.write('0\nSEQEND\n8\n$layer\n');
+  }
+
+  // marks are moved off each other rather than written on top of each other: a
+  // label that cannot be read is not a label
+  final placed = <List<double>>[];
+  List<double> boxOf(double x, double y, double tw, double th, double rot) {
+    final c = math.cos(rot * math.pi / 180), s = math.sin(rot * math.pi / 180);
+    final xs = <double>[x, x + tw * c, x - th * s, x + tw * c - th * s];
+    final ys = <double>[y, y + tw * s, y + th * c, y + tw * s + th * c];
+    return [
+      xs.reduce(math.min),
+      ys.reduce(math.min),
+      xs.reduce(math.max),
+      ys.reduce(math.max)
+    ];
+  }
+
+  bool free(List<double> b) {
+    for (final q in placed) {
+      if (b[0] < q[2] + 0.08 && b[2] + 0.08 > q[0] && b[1] < q[3] + 0.08 && b[3] + 0.08 > q[1]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void text(String layer, double x, double y, double h, String t, double rot, bool register) {
+    e.write('0\nTEXT\n8\n$layer\n10\n${f(x)}\n20\n${f(y)}\n30\n0.0\n40\n${f(h)}\n1\n$t\n');
+    if (rot.abs() > 1e-9) e.write('50\n${f(rot)}\n');
+    pt(x, y);
+    pt(x + t.length * h * 0.62 * math.cos(rot * math.pi / 180),
+        y + t.length * h * 0.62 * math.sin(rot * math.pi / 180));
+    if (register) placed.add(boxOf(x, y, t.length * h * 0.62, h, rot));
+  }
+
+  // ---- columns, at the shape and rotation the file draws
+  var columnsDrawn = 0;
+  for (final c in rep.columns) {
+    final pts = <List<double>>[];
+    for (var i = 0; i < c.xs.length; i++) {
+      final x = c.xs[i], y = c.ys[i];
+      if (pts.isNotEmpty && (pts.last[0] - x).abs() < 1e-9 && (pts.last[1] - y).abs() < 1e-9) {
+        continue;
+      }
+      pts.add([x, y]);
+    }
+    if (pts.length >= 3) {
+      poly('COLUMNS', pts, true);
+      columnsDrawn++;
+    }
+  }
+
+  // ---- slabs, each panel at its own outline, its mark inside it
+  var slabsDrawn = 0;
+  final seen = <String>{};
+  for (var i = 0; i < rep.slabs.length; i++) {
+    final s = rep.slabs[i];
+    if (s.pts.length < 3 || s.area < 0.05) continue;
+    final key = ([for (final q in s.pts) '${q[0].toStringAsFixed(3)},${q[1].toStringAsFixed(3)}']
+          ..sort())
+        .join('|');
+    if (!seen.add(key)) continue; // the file draws this panel twice
+    poly('SLABS', s.pts, true);
+    slabsDrawn++;
+    var a = 0.0, cx = 0.0, cy = 0.0;
+    for (var k = 0; k < s.pts.length; k++) {
+      final j = (k + 1) % s.pts.length;
+      final cr = s.pts[k][0] * s.pts[j][1] - s.pts[j][0] * s.pts[k][1];
+      a += cr;
+      cx += (s.pts[k][0] + s.pts[j][0]) * cr;
+      cy += (s.pts[k][1] + s.pts[j][1]) * cr;
+    }
+    if (a.abs() < 1e-9) continue;
+    cx /= 3 * a;
+    cy /= 3 * a;
+    final t = (s.thickness * 1000).round();
+    final label = s.thickness > 0.18
+        ? 'P${i + 1}  FLAT SLAB $t'
+        : (t > 0 ? 'P${i + 1}  $t' : 'P${i + 1}');
+    text('SLABS', cx - label.length * slabMarkH * 0.62 / 2, cy - slabMarkH * 0.35,
+        slabMarkH, label, 0, true);
+  }
+
+  // ---- beams, at the width the file carries, with the design mark on them
+  final designed = <int, FrameBeam>{for (final g in frame) g.index: g};
+  var beamsDrawn = 0, undesigned = 0;
+  final widthSources = <String, int>{};
+  final openRows = <int>[];
+  final crowded = <int>[];
+  for (final r in rows) {
+    final m = r.member;
+    if (m.length < 0.30) continue;
+    final g = designed[r.index];
+    final bw = beamDrawnWidth(rep, m, g?.width ?? 0.25);
+    widthSources[bw.source] = (widthSources[bw.source] ?? 0) + 1;
+    var ux = (m.x2 - m.x1) / m.length, uy = (m.y2 - m.y1) / m.length;
+    var nx = -uy, ny = ux;
+    final hw = bw.width / 2;
+    poly('BEAMS', [
+      [m.x1 + nx * hw, m.y1 + ny * hw],
+      [m.x2 + nx * hw, m.y2 + ny * hw],
+      [m.x2 - nx * hw, m.y2 - ny * hw],
+      [m.x1 - nx * hw, m.y1 - ny * hw],
+    ], true);
+    beamsDrawn++;
+    if (g == null) {
+      undesigned++;
+      openRows.add(r.index);
+      continue;
+    }
+    // the mark reads left to right or bottom to top, never upside down
+    if (ux < -1e-9 || (ux.abs() <= 1e-9 && uy < 0)) {
+      ux = -ux;
+      uy = -uy;
+      nx = -nx;
+      ny = -ny;
+    }
+    final rot = math.atan2(uy, ux) * 180 / math.pi;
+    // the mark and the section the beam was designed at; the band it sits on is
+    // the width the file draws, and the notes say where the two differ
+    final label = 'B${r.index + 1} ${(g.width * 1000).round()}x${(g.h * 1000).round()}';
+    var done = false;
+    // full size where there is room, smaller where there is not, on the line last
+    for (final h in [beamMarkH, beamMarkH * 0.78]) {
+      final tw = label.length * h * 0.62;
+      for (final side in const [1.0, -1.0]) {
+        for (final off in const [0.20, 0.45, 0.75, 1.10, 1.50]) {
+          for (final frac in const [0.5, 0.30, 0.70, 0.15, 0.85]) {
+            final ax = m.x1 + (m.x2 - m.x1) * frac, ay = m.y1 + (m.y2 - m.y1) * frac;
+            final gap = hw + off;
+            final lx = ax + nx * gap * side - ux * (tw / 2);
+            final ly = ay + ny * gap * side - uy * (tw / 2);
+            if (!free(boxOf(lx, ly, tw, h, rot))) continue;
+            text('BEAMS', lx, ly, h, label, rot, true);
+            done = true;
+            break;
+          }
+          if (done) break;
+        }
+        if (done) break;
+      }
+      if (done) break;
+    }
+    if (!done) {
+      final tw = label.length * beamMarkH * 0.62;
+      final mx = (m.x1 + m.x2) / 2, my = (m.y1 + m.y2) / 2;
+      text('BEAMS', mx - ux * (tw / 2), my - uy * (tw / 2), beamMarkH, label, rot, true);
+      crowded.add(r.index + 1);
+    }
+  }
+
+  // ---- the notes, under the plan
+  var minX = double.infinity, maxX = -double.infinity;
+  var minY = double.infinity, maxY = -double.infinity;
+  for (final q in used) {
+    minX = math.min(minX, q[0]);
+    maxX = math.max(maxX, q[0]);
+    minY = math.min(minY, q[1]);
+    maxY = math.max(maxY, q[1]);
+  }
+  final notes = <String>[
+    'INFINITY - FLOOR FRAMING PLAN',
+    sourceFile.isEmpty ? 'read from the DXF he loaded' : 'read from $sourceFile',
+    '',
+    'UNITS: METRES, model space at 1:1. At 1:100 the beam marks are '
+        '${(beamMarkH * 1000).toStringAsFixed(1)} mm and the panel marks '
+        '${(slabMarkH * 1000).toStringAsFixed(1)} mm on A3 and on A1.',
+    'COLUMNS: $columnsDrawn drawn, each at the polyline the file draws: shape and rotation unchanged.',
+    'BEAMS: $beamsDrawn drawn at the width the file carries. ${frame.length} carry a design mark; '
+        '$undesigned carry none.',
+    '  Bands drawn: ${widthSources.entries.map((x) => "${x.value} at ${x.key}").join(", ")}.',
+    '  The section after each mark is the one the beam was designed at. The beam sheet used '
+        '250 mm for every member; where the band is 120 mm the two differ and the shear check '
+        'has not been re-run at the drawn width.',
+    'SLABS: $slabsDrawn panels, each at its own outline; the number after the mark is the '
+        'thickness in mm from the layer name.',
+    'FOOTINGS: the layer is on the drawing and empty. Sizes wait on the allowable bearing '
+        'capacity, and no footing is drawn until it arrives.',
+    '',
+    'Members drawn without a design: ${openRows.join(", ")} - each ends on one support only.',
+    'This is the geometry of the file he loaded with the design marks on it. It is not a '
+        'construction drawing and no dimension on it is a setting-out dimension.',
+  ];
+  // a note wider than the plan makes the drawing zoom out to nothing: wrap it
+  final wrapped = <String>[];
+  for (final line in notes) {
+    if (line.length <= 92) {
+      wrapped.add(line);
+      continue;
+    }
+    var cur = '';
+    for (final word in line.split(' ')) {
+      if (cur.isNotEmpty && (cur.length + word.length + 1) > 92) {
+        wrapped.add(cur);
+        cur = '    $word';
+      } else {
+        cur = cur.isEmpty ? word : '$cur $word';
+      }
+    }
+    if (cur.isNotEmpty) wrapped.add(cur);
+  }
+  final noteY0 = minY - 1.4;
+  for (var i = 0; i < wrapped.length; i++) {
+    if (wrapped[i].isEmpty) continue;
+    final h = i == 0 ? noteH * 1.8 : noteH;
+    text('NOTES', minX, noteY0 - i * noteH * 2.1, h, wrapped[i], 0, false);
+  }
+
+  var nx0 = double.infinity, nx1 = -double.infinity;
+  var ny0 = double.infinity, ny1 = -double.infinity;
+  for (final q in used) {
+    nx0 = math.min(nx0, q[0]);
+    nx1 = math.max(nx1, q[0]);
+    ny0 = math.min(ny0, q[1]);
+    ny1 = math.max(ny1, q[1]);
+  }
+  final sb = StringBuffer();
+  void h(Object c, Object v) => sb.write('$c\n$v\n');
+  sb.write('0\nSECTION\n2\nHEADER\n');
+  h(9, r'$ACADVER');
+  h(1, 'AC1009');
+  h(9, r'$INSUNITS');
+  h(70, 6);
+  h(9, r'$MEASUREMENT');
+  h(70, 1);
+  h(9, r'$EXTMIN');
+  h(10, f(nx0 - 0.5));
+  h(20, f(ny0 - 0.5));
+  h(30, '0.0');
+  h(9, r'$EXTMAX');
+  h(10, f(nx1 + 0.5));
+  h(20, f(ny1 + 0.5));
+  h(30, '0.0');
+  sb.write('0\nENDSEC\n0\nSECTION\n2\nTABLES\n');
+  const layers = [
+    ['0', 7], ['COLUMNS', 5], ['BEAMS', 1], ['SLABS', 3], ['FOOTINGS', 8], ['NOTES', 7]
+  ];
+  sb.write('0\nTABLE\n2\nLAYER\n70\n${layers.length}\n');
+  for (final l in layers) {
+    sb.write('0\nLAYER\n2\n${l[0]}\n70\n0\n62\n${l[1]}\n6\nCONTINUOUS\n');
+  }
+  sb.write('0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n');
+  sb.write(e.toString());
+  sb.write('0\nENDSEC\n0\nEOF\n');
+  return ModelDxf(sb.toString(), columnsDrawn, beamsDrawn, slabsDrawn, undesigned,
+      crowded, widthSources);
+}
+
+/// Read the drawing back with the same reader that read his file and compare it
+/// with what it was built from. Nothing here is assumed: every number is measured
+/// off the emitted text.
+ModelDxfCheck checkModelDxf(String dxf, DxfReport rep, List<BeamCaseRow> rows,
+    List<FrameBeam> frame) {
+  final failures = <String>[];
+  final ents = dxfEntities(dxf);
+  final byLayer = <String, int>{};
+  for (final x in ents) {
+    byLayer[x.layer] = (byLayer[x.layer] ?? 0) + 1;
+  }
+  final um = RegExp(r'\$INSUNITS\s*\n\s*70\s*\n\s*(\d+)').firstMatch(dxf);
+  final units = um == null ? -1 : int.parse(um.group(1)!);
+  if (units != 6) failures.add('units code $units, not 6 (metres)');
+
+  final colPolys = ents.where((x) => x.layer == 'COLUMNS' && x.xs.length >= 3).toList();
+  final beamPolys = ents.where((x) => x.layer == 'BEAMS' && x.xs.length >= 3).toList();
+  final slabPolys = ents.where((x) => x.layer == 'SLABS' && x.xs.length >= 3).toList();
+
+  // columns: same vertices, same order, same place
+  var colDev = 0.0;
+  for (final c in rep.columns) {
+    DxfEnt? best;
+    var bestD = double.infinity;
+    for (final q in colPolys) {
+      final d = math.sqrt(math.pow(q.cx - c.cx, 2) + math.pow(q.cy - c.cy, 2));
+      if (d < bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    if (best == null) continue;
+    for (var i = 0; i < c.xs.length && i < best.xs.length; i++) {
+      colDev = math.max(colDev, math.max((c.xs[i] - best.xs[i]).abs(), (c.ys[i] - best.ys[i]).abs()));
+    }
+  }
+  if (colDev > 1e-6) failures.add('a column moved ${(colDev * 1000).toStringAsFixed(3)} mm');
+  if (colPolys.length != rep.columns.length) {
+    failures.add('${colPolys.length} column outlines drawn, ${rep.columns.length} read');
+  }
+
+  // beams: the centreline of each drawn band against the line the file draws
+  var beamDev = 0.0;
+  final designed = <int, FrameBeam>{for (final g in frame) g.index: g};
+  String stationMark = '-';
+  var spanMeasured = 0.0, spanDesign = 0.0;
+  var stationGap = double.infinity, stationFace = double.infinity;
+  for (final r in rows) {
+    if (r.member.length < 0.30) continue;
+    final m = r.member;
+    final mx = (m.x1 + m.x2) / 2, my = (m.y1 + m.y2) / 2;
+    DxfEnt? best;
+    var bestD = double.infinity;
+    for (final q in beamPolys) {
+      if (q.xs.length != 4) continue;
+      final c1x = (q.xs[3] + q.xs[0]) / 2, c1y = (q.ys[3] + q.ys[0]) / 2;
+      final c2x = (q.xs[1] + q.xs[2]) / 2, c2y = (q.ys[1] + q.ys[2]) / 2;
+      final d = math.sqrt(math.pow((c1x + c2x) / 2 - mx, 2) + math.pow((c1y + c2y) / 2 - my, 2));
+      if (d < bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    if (best == null) {
+      failures.add('no band drawn for member ${r.index}');
+      continue;
+    }
+    final p1x = (best.xs[3] + best.xs[0]) / 2, p1y = (best.ys[3] + best.ys[0]) / 2;
+    final p2x = (best.xs[1] + best.xs[2]) / 2, p2y = (best.ys[1] + best.ys[2]) / 2;
+    final d1 = math.sqrt(math.pow(p1x - m.x1, 2) + math.pow(p1y - m.y1, 2));
+    final d2 = math.sqrt(math.pow(p1x - m.x2, 2) + math.pow(p1y - m.y2, 2));
+    final dd = d1 <= d2
+        ? math.max(d1, math.sqrt(math.pow(p2x - m.x2, 2) + math.pow(p2y - m.y2, 2)))
+        : math.max(d2, math.sqrt(math.pow(p2x - m.x1, 2) + math.pow(p2y - m.y1, 2)));
+    beamDev = math.max(beamDev, dd);
+    // the station check: the designed member whose end sits nearest a column centre
+    final g = designed[r.index];
+    if (g != null) {
+      for (final end in [
+        [p1x, p1y],
+        [p2x, p2y]
+      ]) {
+        for (final c in rep.columns) {
+          final d = math.sqrt(math.pow(c.cx - end[0], 2) + math.pow(c.cy - end[1], 2));
+          if (d < stationGap) {
+            stationGap = d;
+            stationMark = 'B${r.index + 1}';
+            spanMeasured = math.sqrt(math.pow(p2x - p1x, 2) + math.pow(p2y - p1y, 2));
+            spanDesign = g.span;
+            var face = double.infinity;
+            for (var i = 0; i < c.xs.length; i++) {
+              final j = (i + 1) % c.xs.length;
+              face = math.min(face, _pointSegDist(end[0], end[1], c.xs[i], c.ys[i], c.xs[j], c.ys[j]));
+            }
+            stationFace = face;
+          }
+        }
+      }
+    }
+  }
+  if (beamDev > 1e-6) failures.add('a beam axis moved ${(beamDev * 1000).toStringAsFixed(3)} mm');
+  if ((spanMeasured - spanDesign).abs() > 1e-3) {
+    failures.add('$stationMark measures ${spanMeasured.toStringAsFixed(3)} m, '
+        '${spanDesign.toStringAsFixed(3)} m designed');
+  }
+  if (beamPolys.length != rows.where((r) => r.member.length >= 0.30).length) {
+    failures.add('${beamPolys.length} beam bands drawn, '
+        '${rows.where((r) => r.member.length >= 0.30).length} members read');
+  }
+
+  // extents, and the unit trap: a file written in millimetres is 1000 times too big
+  var x0 = double.infinity, x1 = -double.infinity, y0 = double.infinity, y1 = -double.infinity;
+  var sx0 = double.infinity, sx1 = -double.infinity, sy0 = double.infinity, sy1 = -double.infinity;
+  for (final q in ents.where((x) => x.layer != 'NOTES')) {
+    for (var i = 0; i < q.xs.length; i++) {
+      x0 = math.min(x0, q.xs[i]);
+      x1 = math.max(x1, q.xs[i]);
+      y0 = math.min(y0, q.ys[i]);
+      y1 = math.max(y1, q.ys[i]);
+    }
+  }
+  for (final c in rep.columns) {
+    sx0 = math.min(sx0, c.minX);
+    sx1 = math.max(sx1, c.maxX);
+    sy0 = math.min(sy0, c.minY);
+    sy1 = math.max(sy1, c.maxY);
+  }
+  for (final b in rep.beams) {
+    sx0 = math.min(sx0, math.min(b.x1, b.x2));
+    sx1 = math.max(sx1, math.max(b.x1, b.x2));
+    sy0 = math.min(sy0, math.min(b.y1, b.y2));
+    sy1 = math.max(sy1, math.max(b.y1, b.y2));
+  }
+  for (final sl in rep.slabs) {
+    for (final q in sl.pts) {
+      sx0 = math.min(sx0, q[0]);
+      sx1 = math.max(sx1, q[0]);
+      sy0 = math.min(sy0, q[1]);
+      sy1 = math.max(sy1, q[1]);
+    }
+  }
+  if (x1 - x0 > 10 * (sx1 - sx0) || y1 - y0 > 10 * (sy1 - sy0)) {
+    failures.add('the drawing is ${(x1 - x0).toStringAsFixed(1)} m across: the units are not metres');
+  }
+  if (slabPolys.isEmpty) failures.add('no slab panel drawn');
+
+  return ModelDxfCheck(
+    unitsCode: units,
+    byLayer: byLayer,
+    columnsDrawn: colPolys.length,
+    beamsDrawn: beamPolys.length,
+    slabsDrawn: slabPolys.length,
+    undesigned: rows.where((r) => !r.settled).length,
+    columnDeviation: colDev,
+    beamDeviation: beamDev,
+    stationMark: stationMark,
+    spanMeasured: spanMeasured,
+    spanDesign: spanDesign,
+    stationGap: stationGap,
+    stationGapToFace: stationFace,
+    extentW: x1 - x0,
+    extentH: y1 - y0,
+    srcExtentW: sx1 - sx0,
+    srcExtentH: sy1 - sy0,
+    failures: failures,
+  );
 }
