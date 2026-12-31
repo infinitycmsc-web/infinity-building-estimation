@@ -10685,15 +10685,20 @@ class SlabPanelLayer {
   final int sides;
   final bool closed;
   final List<List<double>> pts;
+  /// Set when the outline is not a panel of this floor at all, with the reason.
+  final String excludeReason;
   const SlabPanelLayer(this.index, this.layer, this.thickness, this.area, this.minX,
-      this.maxX, this.minY, this.maxY, this.sides, this.closed, this.pts);
+      this.maxX, this.minY, this.maxY, this.sides, this.closed, this.pts,
+      {this.excludeReason = ''});
   double get width => maxX - minX;
   double get height => maxY - minY;
   bool get rectangular => sides == 4 && closed && (area - width * height).abs() < 0.02 * width * height;
   /// The test for analysis: a closed outline that fills at least 70 per cent of
   /// its bounding rectangle. Four-sided is a description, not the test - a
   /// slightly skewed four-sided panel is still analysed in its bounding box.
-  bool get analysable => closed && width > 0 && height > 0 && area >= 0.70 * width * height;
+  bool get analysable =>
+      closed && excludeReason.isEmpty && width > 0 && height > 0 && area >= 0.70 * width * height;
+  double get fillRatio => width <= 0 || height <= 0 ? 0 : area / (width * height);
   double get shortSpan => math.min(width, height);
   double get longSpan => math.max(width, height);
   double get ratio => shortSpan <= 0 ? 0 : longSpan / shortSpan;
@@ -10761,8 +10766,30 @@ SlabPanelSet panelsFromSlabLayers(DxfReport rep) {
     }
     final sides = pts.length;
     if (sides != 4) notFour++;
+    // a thick outline with no beam anywhere inside it cannot be a solid slab
+    // panel: there is nothing for it to span to. That is the flat slab area.
+    var reason = '';
+    if (s.thickness >= 0.18) {
+      var hasBeam = false;
+      for (final b in rep.beams) {
+        final bx = (b.x1 + b.x2) / 2, by = (b.y1 + b.y2) / 2;
+        var inside = false;
+        for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          final xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+          if (((yi > by) != (yj > by)) && (bx < (xj - xi) * (by - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        if (inside) {
+          hasBeam = true;
+          break;
+        }
+      }
+      if (!hasBeam) {
+        reason = '${(s.thickness * 100).round()} cm slab with no beams inside it - '
+            'flat slab area, not analysed by the solid slab engine';
+      }
+    }
     out.add(SlabPanelLayer(out.length + 1, s.layer, s.thickness, s.area, minX, maxX,
-        minY, maxY, sides, true, pts));
+        minY, maxY, sides, true, pts, excludeReason: reason));
   }
   return SlabPanelSet(out, dropped, notFour, rep.voidsArea);
 }
