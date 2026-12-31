@@ -10146,11 +10146,12 @@ class PlateField {
   /// w with a simply supported edge imposed: the ghost row outside the plate is
   /// the negative of the first row inside it.
   double at(int i, int j) {
-    if (i < 0) return -w[idx(-i, j)];
-    if (i > nx) return -w[idx(2 * nx - i, j)];
-    if (j < 0) return -w[idx(i, -j)];
-    if (j > ny) return -w[idx(i, 2 * ny - j)];
-    return w[idx(i, j)];
+    var sgn = 1.0;
+    if (i < 0) { i = -i; sgn = -sgn; }
+    if (i > nx) { i = 2 * nx - i; sgn = -sgn; }
+    if (j < 0) { j = -j; sgn = -sgn; }
+    if (j > ny) { j = 2 * ny - j; sgn = -sgn; }
+    return sgn * w[idx(i, j)];
   }
 
   double get wMax {
@@ -10200,11 +10201,12 @@ PlateField solvePlate({
   final rhs = q * math.pow(hh, 4) / dPlate;
   int idx(int i, int j) => j * n1 + i;
   double at(int i, int j) {
-    if (i < 0) return -w[idx(-i, j)];
-    if (i > nx) return -w[idx(2 * nx - i, j)];
-    if (j < 0) return -w[idx(i, -j)];
-    if (j > ny) return -w[idx(i, 2 * ny - j)];
-    return w[idx(i, j)];
+    var sgn = 1.0;
+    if (i < 0) { i = -i; sgn = -sgn; }
+    if (i > nx) { i = 2 * nx - i; sgn = -sgn; }
+    if (j < 0) { j = -j; sgn = -sgn; }
+    if (j > ny) { j = 2 * ny - j; sgn = -sgn; }
+    return sgn * w[idx(i, j)];
   }
 
   final omega = 1.72;
@@ -10260,6 +10262,109 @@ List<double> navierSimplySupported({
   final k = 16 * q / (math.pow(math.pi, 6) * dPlate);
   final km = 16 * q / math.pow(math.pi, 4);
   return [k * w, km * mx, km * my];
+}
+
+
+// ------------------------------------------------------------- slab demand map
+// What the moment field asks for: at every node, the steel the moment needs, and
+// the extra over the base mesh the slab is already detailed with. A zone where
+// the extra is positive is a zone that needs additional reinforcement, which is
+// the thing Ahmed asked to see.
+class SlabDemand {
+  final PlateField field;
+  final double cover, fcu, fy;
+  final int baseDia;
+  final double baseSpacing;
+  final double asBase; // mm2 per m
+  final double dEff; // mm
+  final double mCapBase; // kN.m per m that the base mesh carries
+  final List<double> mx, my; // kN.m per m at each node
+  final List<double> asReqX, asReqY; // mm2 per m required at each node
+  final List<double> extraX, extraY; // mm2 per m over the base mesh
+  const SlabDemand(this.field, this.cover, this.fcu, this.fy, this.baseDia,
+      this.baseSpacing, this.asBase, this.dEff, this.mCapBase, this.mx, this.my,
+      this.asReqX, this.asReqY, this.extraX, this.extraY);
+  int get nx => field.nx;
+  int get ny => field.ny;
+  int idx(int i, int j) => field.idx(i, j);
+  double get peakExtra {
+    var m = 0.0;
+    for (final v in extraX) {
+      if (v > m) m = v;
+    }
+    for (final v in extraY) {
+      if (v > m) m = v;
+    }
+    return m;
+  }
+  int get zonesNeedingExtra {
+    var n = 0;
+    for (var k = 0; k < extraX.length; k++) {
+      if (extraX[k] > 1 || extraY[k] > 1) n++;
+    }
+    return n;
+  }
+}
+
+/// Steel area the factored moment M (kN.m per m) needs, by the ECP 203 ultimate
+/// expression, and the extra over the base mesh.
+double steelForMoment(double mKNm, double dMm, double fcu, double fy, {double b = 1000}) {
+  final mNmm = mKNm.abs() * 1e6;
+  final k = 0.67 * fcu * b * dMm * dMm;
+  if (mNmm >= k / 2) return double.infinity; // section is not deep enough
+  final as = (0.67 * fcu * b * dMm / fy) * (1 - math.sqrt(1 - 2 * mNmm / k));
+  return as;
+}
+
+SlabDemand demandMap(PlateField f,
+    {double cover = 25,
+    double fcu = 25,
+    double fy = 350,
+    int baseDia = 12,
+    double baseSpacing = 200}) {
+  final asBase = math.pi / 4 * baseDia * baseDia * 1000 / baseSpacing;
+  final dEff = f.t * 1000 - cover - baseDia / 2;
+  final mCap = asBase * fy * (dEff - asBase * fy / (2 * 0.67 * fcu * 1000)) / 1e6;
+  final n = (f.nx + 1) * (f.ny + 1);
+  final mx = List<double>.filled(n, 0.0);
+  final my = List<double>.filled(n, 0.0);
+  final asX = List<double>.filled(n, 0.0);
+  final asY = List<double>.filled(n, 0.0);
+  final exX = List<double>.filled(n, 0.0);
+  final exY = List<double>.filled(n, 0.0);
+  for (var j = 0; j <= f.ny; j++) {
+    for (var i = 0; i <= f.nx; i++) {
+      final k = f.idx(i, j);
+      final mm = f.moments(i, j);
+      mx[k] = mm[0];
+      my[k] = mm[1];
+      final ax = steelForMoment(mm[0], dEff, fcu, fy);
+      final ay = steelForMoment(mm[1], dEff, fcu, fy);
+      asX[k] = ax;
+      asY[k] = ay;
+      exX[k] = ax.isFinite && ax > asBase ? ax - asBase : 0.0;
+      exY[k] = ay.isFinite && ay > asBase ? ay - asBase : 0.0;
+    }
+  }
+  return SlabDemand(f, cover, fcu, fy, baseDia, baseSpacing, asBase, dEff, mCap,
+      mx, my, asX, asY, exX, exY);
+}
+
+
+/// The bar choice for an extra area of steel per metre, stated as a bar and a
+/// spacing so the sheet can print something a steel fixer can build.
+String extraBarChoice(double extraMm2PerM) {
+  if (extraMm2PerM <= 1) return 'none';
+  for (final dia in [10, 12, 16, 20, 25]) {
+    final a = math.pi / 4 * dia * dia;
+    var spacing = a * 1000 / extraMm2PerM;
+    if (spacing > 300) spacing = 300; // widest practical addition, crack control
+    if (spacing >= 100) {
+      final s = (spacing / 25).floor() * 25;
+      return '$dia mm @ $s mm c/c (${(a * 1000 / s).round()} mm2/m)';
+    }
+  }
+  return 'the section is too thin for the moment at this node';
 }
 
 // ------------------------------------------------------------- slab analysis
