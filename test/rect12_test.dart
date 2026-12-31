@@ -252,7 +252,8 @@ void main() {
       for (var j = 0; j < ny; j++) {
         for (var i = 0; i < nx; i++) {
           final a = j * (nx + 1) + i, b = a + 1, c = a + nx + 2, d2 = a + nx + 1;
-          if (live[a] && live[b] && live[c] && live[d2]) { el.add([a, b, c, d2]); }
+          final cx = inp.minX + (i + 0.5) * dx, cy = inp.minY + (j + 0.5) * dy;
+          if (live[a] && live[b] && live[c] && live[d2] && inp.inside(cx, cy)) { el.add([a, b, c, d2]); }
         }
       }
       final res = solveMesh(el, nd, nx, dx, dy, q, inp.thickness, e, nu, fixed);
@@ -305,9 +306,11 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
   }
   final cons = <int>{};
   final savedRows = <int, List<double>>{};
+  final savedF = <int, double>{};
   for (final n in fixed) {
     final r0 = n * 3;
     savedRows[r0] = List<double>.from(K[r0]);
+    savedF[r0] = f[r0];
     for (var c = 0; c < dof; c++) { K[r0][c] = 0; }
     K[r0][r0] = 1;
     f[r0] = 0;
@@ -343,16 +346,18 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
     for (var i = 0; i < dof; i++) { p[i] = r[i] + be * p[i]; }
     rs = rsN;
   }
+  // reaction at a support = the load applied there minus the internal force the
+  // plate delivers to it, using the original row and the original load
   var reaction = 0.0;
   for (final r0 in cons) {
     final row = savedRows[r0]!;
     var s = 0.0;
     for (var j = 0; j < dof; j++) { if (row[j] != 0) s += row[j] * u[j]; }
-    reaction += s;
+    reaction += savedF[r0]! - s;
   }
   var wm = 0.0;
   for (var n = 0; n < nd; n++) { if (u[n * 3].abs() > wm) wm = u[n * 3].abs(); }
-  // reactions positive upward: the internal force at a support is negative of the
-  // applied load it carries, so the reported reaction is the magnitude
-  return [wm, -reaction, it.toDouble()];
+  // reaction = load applied at the support minus the internal force delivered
+  // there, so it is already positive upward and is returned as it is
+  return [wm, reaction, it.toDouble()];
 }
