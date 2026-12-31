@@ -10488,8 +10488,33 @@ class SlabPanelSet {
 SlabPanelSet panelsFromSlabLayers(DxfReport rep) {
   final out = <SlabPanelLayer>[];
   var dropped = 0, notFour = 0;
+  // The solid floor is the drawing that carries the thin slabs; a thick slab is
+  // a panel of this floor only if it falls inside that drawing, otherwise it is
+  // the floor drawn beside it.
+  var solidMinX = double.infinity, solidMaxX = -double.infinity;
   for (final s in rep.slabs) {
-    if (!s.closed) continue;
+    if (s.thickness >= 0.18) continue;
+    for (final q in s.pts) {
+      solidMinX = math.min(solidMinX, q[0]);
+      solidMaxX = math.max(solidMaxX, q[0]);
+    }
+  }
+  for (final s in rep.slabs) {
+    var mnX = double.infinity, mxX = -double.infinity;
+    for (final q in s.pts) {
+      mnX = math.min(mnX, q[0]);
+      mxX = math.max(mxX, q[0]);
+    }
+    final cxS = (mnX + mxX) / 2;
+    if (s.thickness >= 0.18 && (cxS < solidMinX || cxS > solidMaxX)) continue; // the other floor
+    // a polyline whose last point is its first point is closed even if the flag
+    // does not say so
+    var closed = s.closed;
+    if (!closed && s.pts.length > 2) {
+      final a = s.pts.first, b = s.pts.last;
+      if ((a[0] - b[0]).abs() < 0.02 && (a[1] - b[1]).abs() < 0.02) closed = true;
+    }
+    if (!closed) continue;
     if (s.pts.length < 3) continue;
     if (s.area < 0.5) {
       dropped++;
@@ -10503,10 +10528,15 @@ SlabPanelSet panelsFromSlabLayers(DxfReport rep) {
       minY = math.min(minY, p[1]);
       maxY = math.max(maxY, p[1]);
     }
-    final sides = s.pts.length;
+    var pts = s.pts;
+    if (pts.length > 2) {
+      final a = pts.first, b = pts.last;
+      if ((a[0] - b[0]).abs() < 0.02 && (a[1] - b[1]).abs() < 0.02) pts = pts.sublist(0, pts.length - 1);
+    }
+    final sides = pts.length;
     if (sides != 4) notFour++;
     out.add(SlabPanelLayer(out.length + 1, s.layer, s.thickness, s.area, minX, maxX,
-        minY, maxY, sides, s.closed, s.pts));
+        minY, maxY, sides, true, pts));
   }
   return SlabPanelSet(out, dropped, notFour, rep.voidsArea);
 }
