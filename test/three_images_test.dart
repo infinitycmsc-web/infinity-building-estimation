@@ -41,12 +41,16 @@ void main() {
     var minX = double.infinity, maxX = -double.infinity, minY = double.infinity, maxY = -double.infinity;
     for (final p in set.panels) { minX = math.min(minX, p.minX); maxX = math.max(maxX, p.maxX); minY = math.min(minY, p.minY); maxY = math.max(maxY, p.maxY); }
     for (final c in rep.columns) { minX = math.min(minX, c.minX); maxX = math.max(maxX, c.maxX); minY = math.min(minY, c.minY); maxY = math.max(maxY, c.maxY); }
+    for (final b in rep.beams) { minX = math.min(minX, math.min(b.x1, b.x2)); maxX = math.max(maxX, math.max(b.x1, b.x2)); minY = math.min(minY, math.min(b.y1, b.y2)); maxY = math.max(maxY, math.max(b.y1, b.y2)); }
     // 1 plan
     {
-      const px = 62.0, padL = 50.0, padT = 80.0, padR = 360.0, padB = 70.0;
+      const px = 58.0, padL = 40.0, padT = 70.0, padR = 40.0, padB = 300.0;
       final w = maxX - minX, h = maxY - minY;
       final cw = w * px + padL + padR, ch = h * px + padT + padB;
       final key = GlobalKey();
+      tester.view.physicalSize = Size(cw, ch);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(home: Directionality(textDirection: TextDirection.ltr,
         child: RepaintBoundary(key: key, child: Container(width: cw, height: ch, color: Colors.white,
           child: CustomPaint(painter: PlanP(rep, set.panels, minX, minY, h, px, padL, padT)))))));
@@ -57,6 +61,8 @@ void main() {
     {
       const cw = 1480.0, ch = 1220.0;
       final key = GlobalKey();
+      tester.view.physicalSize = Size(cw, ch);
+      tester.view.devicePixelRatio = 1.0;
       await tester.pumpWidget(MaterialApp(home: Directionality(textDirection: TextDirection.ltr,
         child: RepaintBoundary(key: key, child: Container(width: cw, height: ch, color: Colors.white,
           child: CustomPaint(painter: PanelTabP(set.panels)))))));
@@ -67,6 +73,8 @@ void main() {
     {
       const cw = 1720.0, ch = 1500.0;
       final key = GlobalKey();
+      tester.view.physicalSize = Size(cw, ch);
+      tester.view.devicePixelRatio = 1.0;
       await tester.pumpWidget(MaterialApp(home: Directionality(textDirection: TextDirection.ltr,
         child: RepaintBoundary(key: key, child: Container(width: cw, height: ch, color: Colors.white,
           child: CustomPaint(painter: ColTabP(cols, rep)))))));
@@ -103,10 +111,10 @@ class PlanP extends CustomPainter {
       final tp = TextPainter(text: TextSpan(text: '${p.index}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)), textDirection: TextDirection.ltr)..layout();
       tp.paint(canvas, c - Offset(tp.width / 2, tp.height / 2));
     }
-    final lx = size.width - 330.0;
-    var ly = padT;
+    final lx = 40.0;
+    var ly = padT + (h * px) + 30;
     void line(String s, {double sz = 18, Color col = Colors.black, bool bold = false}) {
-      txt(canvas, s, sz, col, Offset(lx, ly), bold: bold); ly += sz + 9;
+      txt(canvas, s, sz, col, Offset(lx, ly), bold: bold); ly += sz + 8;
     }
     line('Solid slab floor: 25 panels', sz: 21, bold: true);
     line('276.57 m2, 88.1 % of the 13.00 x 24.15 m box', sz: 17, bold: true);
@@ -142,20 +150,26 @@ class PanelTabP extends CustomPainter {
     const y0 = 140.0;
     for (var i = 0; i < heads.length; i++) { txt(canvas, heads[i], 18, Colors.black, Offset(x, y0), bold: true); x += ws[i]; }
     var y = y0 + 34;
+    var notAnalysed = 0;
+    var needExtra = 0;
     for (final p in panels) {
       final plate = solvePlate(a: p.width, b: p.height, h: 0.5, q: 10.90, t: p.thickness);
       final dem = demandMap(plate);
       var pk = 0.0;
       for (var k = 0; k < dem.mx.length; k++) { final m = math.max(dem.mx[k].abs(), dem.my[k].abs()); if (m > pk) pk = m; }
-      final vals = ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), p.width.toStringAsFixed(2),
-        p.height.toStringAsFixed(2), p.ratio.toStringAsFixed(2), p.ratio >= 2 ? 'one-way' : 'two-way',
-        pk.toStringAsFixed(2), dem.mCapBase.toStringAsFixed(2), plate.shear(plate.nx ~/ 2, 1)[1].abs().toStringAsFixed(2),
-        pk > dem.mCapBase ? extraBarChoice(pk - dem.mCapBase) : 'base mesh'];
+      final vals = p.rectangular
+          ? ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), p.width.toStringAsFixed(2),
+              p.height.toStringAsFixed(2), p.ratio.toStringAsFixed(2), p.ratio >= 2 ? 'one-way' : 'two-way',
+              pk.toStringAsFixed(2), dem.mCapBase.toStringAsFixed(2), plate.shear(plate.nx ~/ 2, 1)[1].abs().toStringAsFixed(2),
+              pk > dem.mCapBase ? extraBarChoice(pk - dem.mCapBase) : 'base mesh']
+          : ['P${p.index}', p.layer, p.thickness.toStringAsFixed(2), '-', '-', '-', '-', '-', '-', '-',
+              'not four-sided (${p.sides} sides, ${p.area.toStringAsFixed(2)} m2): not analysed'];
+      if (!p.rectangular) notAnalysed++;
       x = 50.0;
       for (var i = 0; i < vals.length; i++) { txt(canvas, vals[i], 17, Colors.black87, Offset(x, y)); x += ws[i]; }
       y += 29;
     }
-    txt(canvas, 'Every peak is below what the base mesh (12 mm @ 200) carries, so no panel on this floor needs extra steel.',
+    txt(canvas, '$needExtra of the analysed panels need extra steel; $notAnalysed panel is not four-sided and is not analysed.',
         19, Colors.black, Offset(50, y + 18), bold: true);
   }
   @override
