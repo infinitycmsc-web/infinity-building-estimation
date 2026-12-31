@@ -9456,7 +9456,12 @@ class BeamMember {
   final double x1, y1, x2, y2;
   final int segments;
   final List<int> lines; // 1-based line numbers on the BEAM layer
-  const BeamMember(this.x1, this.y1, this.x2, this.y2, this.segments, this.lines);
+  /// 0 for a member drawn as a single line; the offset between the two lines
+  /// for a member whose two edges are drawn (his beams come in pairs 0.10 m
+  /// apart, and two such lines are one beam, not two).
+  final double width;
+  const BeamMember(this.x1, this.y1, this.x2, this.y2, this.segments, this.lines,
+      {this.width = 0});
   double get length {
     final dx = x2 - x1, dy = y2 - y1;
     return math.sqrt(dx * dx + dy * dy);
@@ -9466,8 +9471,15 @@ class BeamMember {
 /// Merge collinear, touching beam lines into members. `angleStep` is the angle
 /// quantum in radians (0.5 degrees by default), `offsetTol` how far off the same
 /// line two pieces may sit, `gapTol` how big a gap still counts as continuous.
+///
+/// `dirs` restricts the merge to lines lying on one of the plan's own directions;
+/// every other line is a stray and its number goes into `straysOut`. A member is
+/// split where a column sits on it and only there: `maxGapNoColumn` lets it run
+/// on across a crossing or a small gap when no column is in that gap.
 List<BeamMember> mergeBeamMembers(DxfReport rep,
-    {double angleStep = 0.0087266, double offsetTol = 0.06, double gapTol = 0.85}) {
+    {double angleStep = 0.0087266, double offsetTol = 0.06, double gapTol = 0.85,
+    List<double>? dirs, double dirTol = 5.0, double maxGapNoColumn = 0.0,
+    List<int>? straysOut, List<String>? bridgeOut}) {
   final groups = <String, List<List<double>>>{};
   for (var i = 0; i < rep.beams.length; i++) {
     final b = rep.beams[i];
@@ -9477,6 +9489,10 @@ List<BeamMember> mergeBeamMembers(DxfReport rep,
     var ang = math.atan2(dy, dx);
     if (ang < 0) ang += math.pi;
     if (ang >= math.pi - 1e-9) ang = 0;
+    if (dirs != null && !_onOneOf(ang * 180 / math.pi, dirs, dirTol)) {
+      straysOut?.add(i + 1);
+      continue;
+    }
     final ux = math.cos(ang), uy = math.sin(ang);
     final nx = -uy, ny = ux;
     final off = b.x1 * nx + b.y1 * ny;
@@ -9504,7 +9520,21 @@ List<BeamMember> mergeBeamMembers(DxfReport rep,
 
     for (var k = 1; k < g.length; k++) {
       final s = g[k];
-      if (s[0] <= curEnd + gapTol) {
+      final gap = s[0] - curEnd;
+      // pieces join unless a column sits between them
+      var join = gap <= 0.05;
+      if (!join && maxGapNoColumn > 0 && gap <= maxGapNoColumn) {
+        final ux = math.cos(curAng), uy = math.sin(curAng);
+        final nx = -uy, ny = ux;
+        final gx1 = curEnd * ux + curOff * nx, gy1 = curEnd * uy + curOff * ny;
+        final gx2 = s[0] * ux + curOff * nx, gy2 = s[0] * uy + curOff * ny;
+        if (!_columnInGap(rep, gx1, gy1, gx2, gy2)) {
+          join = true;
+          bridgeOut?.add('${gap.toStringAsFixed(2)} m gap at '
+              '(${gx1.toStringAsFixed(2)},${gy1.toStringAsFixed(2)})');
+        }
+      }
+      if (join) {
         if (s[1] > curEnd) curEnd = s[1];
         segs++;
         curLines.add(s[3].toInt() + 1);
@@ -9586,6 +9616,171 @@ List<BeamMember> dedupeMembers(List<BeamMember> members,
   return out;
 }
 
+/// The directions the plan's beam lines actually run in, found from the lines
+/// themselves: bucket every line's angle to the nearest degree and keep the
+/// buckets carrying a real share of them. A line at any other angle is a leader,
+/// a break line or a viewport edge, not a member of his structure.
+List<double> planDirections(DxfReport rep, {int minLines = 3}) {
+  final counts = <int, int>{};
+  for (final b in rep.beams) {
+    final dx = b.x2 - b.x1, dy = b.y2 - b.y1;
+    if (math.sqrt(dx * dx + dy * dy) < 0.3) continue;
+    var ang = math.atan2(dy, dx) * 180 / math.pi;
+    ang = ang % 180;
+    if (ang < 0) ang += 180;
+    final k = ang.round() % 180;
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  final hits = <double>[];
+  for (final e in counts.entries) {
+    if (e.value >= minLines) hits.add(e.key.toDouble());
+  }
+  hits.sort();
+  final out = <double>[];
+  for (final d in hits) {
+    if (out.isEmpty || (d - out.last).abs() > 2.0) out.add(d);
+  }
+  return out;
+}
+
+bool _onOneOf(double angDeg, List<double> dirs, double tol) {
+  for (final d in dirs) {
+    var dd = (angDeg - d).abs();
+    if (dd > 90) dd = 180 - dd;
+    if (dd <= tol) return true;
+  }
+  return false;
+}
+
+/// Is a column sitting inside this stretch of line?
+bool _columnInGap(DxfReport rep, double x1, double y1, double x2, double y2) {
+  final dx = x2 - x1, dy = y2 - y1;
+  final len = math.sqrt(dx * dx + dy * dy);
+  if (len < 1e-9) return false;
+  final ux = dx / len, uy = dy / len;
+  for (final c in rep.columns) {
+    final t = (c.cx - x1) * ux + (c.cy - y1) * uy;
+    final perp = ((c.cx - x1) * -uy + (c.cy - y1) * ux).abs();
+    final halfPerp = (c.w * uy.abs() + c.h * ux.abs()) / 2;
+    if (t >= -0.05 && t <= len + 0.05 && perp <= halfPerp + 0.05) return true;
+  }
+  return false;
+}
+
+class EdgePairResult {
+  final List<BeamMember> members;
+  final int pairs;
+  final int singles;
+  const EdgePairResult(this.members, this.pairs, this.singles);
+}
+
+/// His beams are drawn as two parallel lines about 0.10 m apart, so such a pair
+/// is one beam, not two: the member runs along the midline, covers both lines'
+/// extent, and carries the offset as its width. A line with no such partner is a
+/// single-line member.
+EdgePairResult pairEdges(List<BeamMember> runs,
+    {double minOff = 0.06, double maxOff = 0.16, double angleTol = 1.0,
+    double overlapMin = 0.5}) {
+  final order = List<int>.generate(runs.length, (i) => i)
+    ..sort((a, b) => runs[b].length.compareTo(runs[a].length));
+  final taken = <int>{};
+  final out = <BeamMember>[];
+  var pairs = 0, singles = 0;
+  for (final i in order) {
+    if (taken.contains(i)) continue;
+    final a = runs[i];
+    final al = a.length;
+    if (al < 1e-6) continue;
+    final ux = (a.x2 - a.x1) / al, uy = (a.y2 - a.y1) / al;
+    final nx = -uy, ny = ux;
+    var best = -1;
+    var bestOff = 0.0;
+    for (final j in order) {
+      if (j == i || taken.contains(j)) continue;
+      final b = runs[j];
+      final bl = b.length;
+      if (bl < 1e-6) continue;
+      final bux = (b.x2 - b.x1) / bl, buy = (b.y2 - b.y1) / bl;
+      var dot = ux * bux + uy * buy;
+      if (dot < 0) dot = -dot;
+      final da = math.acos(dot.clamp(-1.0, 1.0)) * 180 / math.pi;
+      if (da > angleTol) continue;
+      final o1 = (b.x1 - a.x1) * nx + (b.y1 - a.y1) * ny;
+      final o2 = (b.x2 - a.x1) * nx + (b.y2 - a.y1) * ny;
+      if ((o1 - o2).abs() > 0.05) continue;
+      final ao = o1.abs();
+      if (ao < minOff || ao > maxOff) continue;
+      final b1 = (b.x1 - a.x1) * ux + (b.y1 - a.y1) * uy;
+      final b2 = (b.x2 - a.x1) * ux + (b.y2 - a.y1) * uy;
+      final lo = math.max(0.0, math.min(b1, b2));
+      final hi = math.min(al, math.max(b1, b2));
+      if (hi - lo < overlapMin * math.min(al, bl)) continue;
+      if (best < 0 || ao < bestOff) {
+        best = j;
+        bestOff = ao;
+      }
+    }
+    if (best < 0) {
+      taken.add(i);
+      out.add(a);
+      singles++;
+      continue;
+    }
+    final b = runs[best];
+    taken.add(i);
+    taken.add(best);
+    final o1 = (b.x1 - a.x1) * nx + (b.y1 - a.y1) * ny;
+    final o2 = (b.x2 - a.x1) * nx + (b.y2 - a.y1) * ny;
+    final off = (o1 + o2) / 2;
+    final b1 = (b.x1 - a.x1) * ux + (b.y1 - a.y1) * uy;
+    final b2 = (b.x2 - a.x1) * ux + (b.y2 - a.y1) * uy;
+    final s1 = math.min(0.0, math.min(b1, b2));
+    final s2 = math.max(al, math.max(b1, b2));
+    final mo = off / 2;
+    out.add(BeamMember(
+        a.x1 + nx * mo + ux * s1, a.y1 + ny * mo + uy * s1,
+        a.x1 + nx * mo + ux * s2, a.y1 + ny * mo + uy * s2,
+        a.segments + b.segments, [...a.lines, ...b.lines],
+        width: off.abs()));
+    pairs++;
+  }
+  out.sort((x, y) => y.length.compareTo(x.length));
+  return EdgePairResult(out, pairs, singles);
+}
+
+/// Everything the reader concluded about the plan's members, with the numbers
+/// that got it there, so the counts on a sheet can be traced.
+class BeamModel {
+  final List<BeamMember> members;
+  final int lines;
+  final List<double> directions;
+  final List<int> strayLines;
+  final int runs;
+  final int pairs;
+  final int singles;
+  final int bridged;
+  final List<String> bridgeNotes;
+  const BeamModel(this.members, this.lines, this.directions, this.strayLines,
+      this.runs, this.pairs, this.singles, this.bridged, this.bridgeNotes);
+}
+
+/// Read the plan's members: keep the lines that lie on the plan's own
+/// directions, join collinear pieces across crossings and small gaps, split only
+/// where a column sits, then pair each beam's two drawn edges into one member.
+BeamModel buildBeamMembers(DxfReport rep, {double maxGapNoColumn = 2.0}) {
+  final dirs = planDirections(rep);
+  final strays = <int>[];
+  final bridges = <String>[];
+  final runs = dedupeMembers(mergeBeamMembers(rep,
+      dirs: dirs,
+      maxGapNoColumn: maxGapNoColumn,
+      straysOut: strays,
+      bridgeOut: bridges));
+  final pr = pairEdges(runs);
+  return BeamModel(pr.members, rep.beams.length, dirs, strays, runs.length,
+      pr.pairs, pr.singles, bridges.length, bridges);
+}
+
 double _distToSeg(double px, double py, BeamMember o) {
   final dx = o.x2 - o.x1, dy = o.y2 - o.y1;
   final l2 = dx * dx + dy * dy;
@@ -9602,24 +9797,8 @@ double _distToSeg(double px, double py, BeamMember o) {
 List<BeamCaseRow> assignBeamCases(DxfReport rep,
     {double supportTol = 0.25, double minOverhang = 0.30, double minSpan = 0.30,
     double endTol = 0.20}) {
-  var members = dedupeMembers(mergeBeamMembers(rep));
-  // A member that runs the length of the building at an angle while his perimeter
-  // is straight beside it is a construction or viewport line, not a beam. Drop it
-  // and say so, rather than detail it as a cantilever.
-  final diag = math.sqrt(rep.spanX * rep.spanX + rep.spanY * rep.spanY);
-  final kept = <BeamMember>[];
-  final strays = <int>[];
-  for (var i = 0; i < members.length; i++) {
-    final m = members[i];
-    final ang = math.atan2(m.y2 - m.y1, m.x2 - m.x1).abs() * 180 / math.pi;
-    final offAxis = math.min(ang % 90, 90 - (ang % 90));
-    if (offAxis > 3 && m.length > 0.6 * diag) {
-      strays.add(i + 1);
-      continue;
-    }
-    kept.add(m);
-  }
-  members = kept;
+  final model = buildBeamMembers(rep);
+  final members = model.members;
   final n = members.length;
   final colTs = <int, List<double>>{};
   for (var i = 0; i < n; i++) {

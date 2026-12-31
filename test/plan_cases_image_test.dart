@@ -15,6 +15,7 @@ void main() {
     final f = File('/workspace/fixtures/structural (1)-5df7a63a-b0cedb6f.dxf');
     final rep = analyseDxf(latin1.decode(f.readAsBytesSync()));
     final rows = assignBeamCases(rep);
+    final model = buildBeamMembers(rep);
 
     final fontData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
     final loader = FontLoader('Amiri')..addFont(Future.value(fontData));
@@ -54,10 +55,10 @@ void main() {
               Positioned(
                 left: 0, top: 0, right: 0, bottom: 0,
                 child: CustomPaint(
-                  painter: PlanCasesPainter(rep, rows, minX, minY, w, h, px, 520.0, 60.0),
+                  painter: PlanCasesPainter(rep, rows, minX, minY, w, h, px, 520.0, 60.0, model),
                 ),
               ),
-              Positioned(left: 20, top: 20, child: SizedBox(width: 480, child: LegendBlock(rows: rows))),
+              Positioned(left: 20, top: 20, child: SizedBox(width: 480, child: LegendBlock(rows: rows, model: model))),
             ]),
           ),
         ),
@@ -80,7 +81,8 @@ void main() {
 
 class LegendBlock extends StatelessWidget {
   final List<BeamCaseRow> rows;
-  const LegendBlock({super.key, required this.rows});
+  final BeamModel model;
+  const LegendBlock({super.key, required this.rows, required this.model});
   @override
   Widget build(BuildContext context) {
     String cat(BeamCaseRow r) {
@@ -120,6 +122,14 @@ class LegendBlock extends StatelessWidget {
       const Text('عدد الكمرات', textDirection: TextDirection.rtl,
           style: TextStyle(fontFamily: 'Amiri', fontSize: 30)),
       Text('${rows.length}', style: const TextStyle(fontFamily: 'Amiri', fontSize: 46)),
+      const SizedBox(height: 10),
+      Text('lines read ${model.lines}, stray lines dropped ${model.strayLines.length}, '
+          'runs ${model.runs}, joined across a gap ${model.bridged}',
+          style: const TextStyle(fontFamily: 'Amiri', fontSize: 19, color: Colors.black54)),
+      Text('if single lines: ${model.runs} members; if edge pairs: ${model.members.length}',
+          style: const TextStyle(fontFamily: 'Amiri', fontSize: 19, color: Colors.black54)),
+      Text('edge pairs ${model.pairs}, single lines ${model.singles}',
+          style: const TextStyle(fontFamily: 'Amiri', fontSize: 19, color: Colors.black54)),
     ]);
   }
 }
@@ -128,7 +138,8 @@ class PlanCasesPainter extends CustomPainter {
   final DxfReport rep;
   final List<BeamCaseRow> rows;
   final double minX, minY, w, h, px, leftPad, topPad;
-  PlanCasesPainter(this.rep, this.rows, this.minX, this.minY, this.w, this.h, this.px, this.leftPad, this.topPad);
+  final BeamModel model;
+  PlanCasesPainter(this.rep, this.rows, this.minX, this.minY, this.w, this.h, this.px, this.leftPad, this.topPad, this.model);
 
   Offset pt(double x, double y) => Offset(leftPad + (x - minX) * px, topPad + (h - (y - minY)) * px);
 
@@ -170,8 +181,19 @@ class PlanCasesPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       canvas.drawLine(pt(m.x1, m.y1), pt(m.x2, m.y2), p);
     }
-    // labels: off the line, boxed, and pushed apart so none overlaps another
+    // labels: off the line, boxed, clear of the columns and the junctions, and
+    // pushed apart so none overlaps another
+    final avoid = <Rect>[];
+    for (final c in rep.columns) {
+      avoid.add(Rect.fromPoints(pt(c.minX, c.maxY), pt(c.maxX, c.minY)).inflate(10));
+    }
+    for (final r in rows) {
+      for (final o in [pt(r.member.x1, r.member.y1), pt(r.member.x2, r.member.y2)]) {
+        avoid.add(Rect.fromCenter(center: o, width: 30, height: 30));
+      }
+    }
     final placed = <Rect>[];
+    var onColumn = 0;
     for (final r in rows) {
       final m = r.member;
       final mid = pt((m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2);
@@ -189,25 +211,37 @@ class PlanCasesPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      var pos = mid + Offset(nx * 22 - tp.width / 2, -ny * 22 - tp.height / 2);
-      var rect = Rect.fromLTWH(pos.dx - 4, pos.dy - 2, tp.width + 8, tp.height + 4);
-      var guard = 0;
-      while (placed.any((q) => q.overlaps(rect)) && guard < 60) {
-        rect = rect.translate(0, rect.height + 6);
-        if (rect.bottom > size.height - 10) {
-          rect = Rect.fromLTWH(rect.left + rect.width + 8, mid.dy - rect.height / 2,
-              rect.width, rect.height);
+      Rect? chosen;
+      for (final rad in [26.0, 46.0, 68.0, 94.0]) {
+        for (var k = 0; k < 8; k++) {
+          final a = math.atan2(ny, nx) + k * math.pi / 4;
+          final c = mid + Offset(math.cos(a) * rad, math.sin(a) * rad);
+          final rect = Rect.fromCenter(
+              center: c, width: tp.width + 10, height: tp.height + 6);
+          if (rect.left < leftPad - 8 || rect.right > size.width - 8) continue;
+          if (rect.top < 8 || rect.bottom > size.height - 8) continue;
+          if (placed.any((q) => q.overlaps(rect))) continue;
+          if (avoid.any((q) => q.overlaps(rect))) continue;
+          chosen = rect;
+          break;
         }
-        guard++;
+        if (chosen != null) break;
       }
-      placed.add(rect);
+      if (chosen == null) {
+        chosen = Rect.fromCenter(
+            center: mid, width: tp.width + 10, height: tp.height + 6);
+      }
+      if (avoid.any((q) => q.overlaps(chosen!))) onColumn++;
+      placed.add(chosen);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(5)),
+        RRect.fromRectAndRadius(chosen, const Radius.circular(5)),
         Paint()..color = Colors.white.withValues(alpha: 0.92),
       );
-      tp.paint(canvas, Offset(rect.left + 4, rect.top + 2));
-      labels.add(MapEntry(r, rect));
+      tp.paint(canvas, Offset(chosen.left + 5, chosen.top + 2));
+      labels.add(MapEntry(r, chosen));
     }
+    // ignore: avoid_print
+    print('labels on a column or a junction $onColumn of ${labels.length}');
     // report any overlap that survived, so it is checked by numbers not by eye
     var clashes = 0;
     for (var a = 0; a < labels.length; a++) {
