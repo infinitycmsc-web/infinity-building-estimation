@@ -10230,6 +10230,44 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
 
 
 
+
+// ------------------------------------------------------- structural systems
+// The structural system is a choice he makes, not an assumption the app makes.
+// The plate solver and the demand map are shared by all of them; the panel
+// rules, the design rules and the detailing are per system. Only solid slab is
+// built. The other five are named and unavailable, and never fall back to solid.
+enum StructuralSystem { solidSlab, flatSlab, hollowBlock, paneledBeam, postTension, prestressed }
+
+class SystemSpec {
+  final StructuralSystem system;
+  final String label;
+  final bool available;
+  final String note;
+  const SystemSpec(this.system, this.label, this.available, this.note);
+}
+
+const List<SystemSpec> kStructuralSystems = [
+  SystemSpec(StructuralSystem.solidSlab, 'Solid slab', true,
+      'built: plate analysis on a mesh, demand map, extra steel, shear'),
+  SystemSpec(StructuralSystem.flatSlab, 'Flat slab', false,
+      'not built: needs the drop panel and column strip rules, punching shear'),
+  SystemSpec(StructuralSystem.hollowBlock, 'Hollow block', false,
+      'not built: needs the rib and block rules and the one-way rib analysis'),
+  SystemSpec(StructuralSystem.paneledBeam, 'Paneled beam', false,
+      'not built: needs the paneled beam figure set from his drawing'),
+  SystemSpec(StructuralSystem.postTension, 'Post-tension', false,
+      'not built: needs tendon profiles and the balanced load method'),
+  SystemSpec(StructuralSystem.prestressed, 'Prestressed', false,
+      'not built: needs the prestress losses and the section check'),
+];
+
+SystemSpec systemFor(StructuralSystem s) =>
+    kStructuralSystems.firstWhere((e) => e.system == s);
+
+/// The analysis a system offers. Called only for an available system; asking for
+/// one that is not built throws rather than quietly returning solid-slab numbers.
+bool systemCanAnalyse(StructuralSystem s) => systemFor(s).available;
+
 // ------------------------------------------------------------- plate solver
 // Kirchhoff thin plate on a regular mesh, solved by finite differences with
 // successive over-relaxation. The stencil is the 13-point biharmonic one, and a
