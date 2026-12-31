@@ -10396,8 +10396,28 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
       }
     }
     if (framing.isEmpty) {
+      // inside a 20 cm slab with no beams it is a flat slab column, not a gap in
+      // the reading
+      var inFlat = false;
+      for (final sl in rep.slabs) {
+        if (sl.thickness < 0.18 || sl.pts.length < 3) continue;
+        var inside = false;
+        for (var i = 0, j = sl.pts.length - 1; i < sl.pts.length; j = i++) {
+          final xi = sl.pts[i][0], yi = sl.pts[i][1], xj = sl.pts[j][0], yj = sl.pts[j][1];
+          if (((yi > c.cy) != (yj > c.cy)) && (c.cx < (xj - xi) * (c.cy - yi) / (yj - yi) + xi)) {
+            inside = !inside;
+          }
+        }
+        if (inside) {
+          inFlat = true;
+          break;
+        }
+      }
       out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, 0, 0, 0, const [], 0,
-          'no beam frames into it', 0, 0, 0, false, 'not settled: no framing beam'));
+          'no beam frames into it', 0, 0, 0, false,
+          inFlat
+              ? 'flat slab column: sits inside the 20 cm slab area where no beam is drawn'
+              : 'not settled: no framing beam'));
       continue;
     }
     // tributary width of a member: half the distance to the next parallel member
