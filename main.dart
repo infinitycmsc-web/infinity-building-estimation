@@ -11205,7 +11205,14 @@ List<FrameLine> flatSlabFrames(FlatSlabInput inp, {double lineTol = 0.8, double 
       for (var i = 0; i < inp.columns.length; i++) {
         final c = inp.columns[i];
         final v = alongX ? c.cy : c.cx;
-        if ((v - at).abs() <= lineTol) idx.add(i);
+        // a column belongs to the line nearest it, so no column is ever left
+        // out of both frames by a tolerance. A column more than half the way to
+        // the next line belongs to the next line.
+        var nearest = lines.first;
+        for (final l in lines) {
+          if ((v - l).abs() < (v - nearest).abs()) nearest = l;
+        }
+        if (nearest == at) idx.add(i);
       }
       if (idx.length < 2) continue;
       idx.sort((a, b) => (alongX ? inp.columns[a].cx : inp.columns[a].cy)
