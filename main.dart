@@ -13897,11 +13897,14 @@ class SlabPanelDesign {
   final String coefficientNote;
   final String splitNote;
   final double spanOverD;
+  final bool hasMoments;
+  final String coeffsLabel;
   const SlabPanelDesign(this.panel, this.t, this.gOwn, this.gFin, this.gPart,
       this.qLive, this.wu, this.wx, this.wy, this.lx, this.ly, this.d,
       this.mxPos, this.myPos, this.mxNeg, this.myNeg, this.vx, this.vy,
       this.asMin, this.lines, this.support, this.coefficientNote,
-      this.splitNote, this.spanOverD);
+      this.splitNote, this.spanOverD,
+      {this.hasMoments = true, this.coeffsLabel = ''});
   double get g => gOwn + gFin + gPart;
   String get momentExpression =>
       'Mx+ = ${wx.toStringAsFixed(2)} x ${lx.toStringAsFixed(3)}^2 / 8 = ${mxPos.toStringAsFixed(2)}';
@@ -13941,10 +13944,38 @@ SlabBarChoice slabBar(double asReq, {int grid = 25, int maxSpacing = 200,
 double slabAsFromMoment(double momentKnm, double dMm, double fy) =>
     momentKnm * 1e6 / (0.87 * fy * 0.95 * dMm);
 
+/// How a panel is supported decides its coefficients. Interior panels are
+/// continuous on four sides; an edge or corner panel is not, and a panel whose
+/// edge condition cannot be read from the drawing gets no coefficient at all
+/// rather than the tidier one.
+enum SlabEdge { interior, edge, corner, ambiguous }
+
+/// Moment coefficients as fractions of w L^2, positive and negative.
+class SlabCoeffs {
+  final double pos, neg;
+  final String label;
+  final String source;
+  const SlabCoeffs(this.pos, this.neg, this.label, this.source);
+}
+
+/// Continuity, interior continuous panel on four sides.
+const SlabCoeffs interiorCoeffs = SlabCoeffs(1 / 16, 1 / 12,
+    'continuity, interior panel',
+    'M+ = w L^2 / 16 and M- = w L^2 / 12 for a panel continuous on four sides. '
+        'The fractions are the usual continuity values; the clause is not confirmed '
+        'against his copy, so none is printed.');
+
+/// Simply supported, with the support moment at a third of the positive one.
+const SlabCoeffs simpleCoeffs = SlabCoeffs(1 / 8, 1 / 24,
+    'simply supported, support at a third',
+    'M+ = w L^2 / 8, M- = M+ / 3. Kept for comparison only.');
+
 SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
     {double finishes = 1.50, double partitions = 1.00, double live = 2.00,
     double gammaConc = 25.0, double fcu = 25.0, double fy = 350.0,
-    double cover = 20.0, int barDia = 12, double negFactor = 1 / 3,
+    double cover = 20.0, int barDia = 12,
+    SlabCoeffs coeffs = interiorCoeffs,
+    SlabEdge edge = SlabEdge.interior,
     String support = ''}) {
   final t = p.thickness;
   final gOwn = gammaConc * t;
@@ -13965,9 +13996,11 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
         '(${lx.toStringAsFixed(3)}^4 + ${ly.toStringAsFixed(3)}^4) = ${wx.toStringAsFixed(2)}, '
         '${(100 * wx / wu).toStringAsFixed(0)} per cent to the short way';
   }
-  final mxPos = wx * lx * lx / 8;
-  final myPos = r >= 2.0 ? 0.0 : wy * ly * ly / 8;
-  final mxNeg = mxPos * negFactor, myNeg = myPos * negFactor;
+  final hasMoments = edge != SlabEdge.ambiguous;
+  final mxPos = hasMoments ? coeffs.pos * wx * lx * lx : 0.0;
+  final myPos = (hasMoments && r < 2.0) ? coeffs.pos * wy * ly * ly : 0.0;
+  final mxNeg = hasMoments ? coeffs.neg * wx * lx * lx : 0.0;
+  final myNeg = (hasMoments && r < 2.0) ? coeffs.neg * wy * ly * ly : 0.0;
   final vx = wx * lx / 2, vy = r >= 2.0 ? 0.0 : wy * ly / 2;
   final d = t * 1000 - cover - barDia / 2;
   final asMin = 0.0015 * 1000 * t * 1000;
@@ -13983,8 +14016,16 @@ SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
     mk('long, bottom', myPos),
     mk('long, top', myNeg),
   ];
+  final edgeNote = switch (edge) {
+    SlabEdge.interior => 'interior, continuous on four sides',
+    SlabEdge.edge => 'edge panel: one discontinuous side, the interior coefficients do not apply',
+    SlabEdge.corner => 'corner panel: two discontinuous sides, the interior coefficients do not apply',
+    SlabEdge.ambiguous =>
+      'edge condition could not be read from the drawing: no coefficient applied, this row is not a design',
+  };
   return SlabPanelDesign(p, t, gOwn, finishes, partitions, live, wu, wx, wy,
-      lx, ly, d, mxPos, myPos, mxNeg, myNeg, vx, vy, asMin, lines, support,
-      'M = w L^2 / 8, support moment at a third of it (negFactor ${negFactor.toStringAsFixed(2)})',
-      splitNote, lx * 1000 / d);
+      lx, ly, d, mxPos, myPos, mxNeg, myNeg, vx, vy, asMin, lines,
+      support.isEmpty ? edgeNote : '$support ($edgeNote)',
+      '${coeffs.label}: ${coeffs.source}', splitNote, lx * 1000 / d,
+      hasMoments: hasMoments, coeffsLabel: coeffs.label);
 }
