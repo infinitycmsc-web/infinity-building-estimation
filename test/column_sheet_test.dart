@@ -310,12 +310,15 @@ void main() {
           }
         }
         final nAx = (reactions[colNode[inp.columns.indexOf(c)]] ?? 0.0) / 1000.0; // N -> kN
+        // the ground group carries ten floors above it; the moment is ONE floor's
+        // moment, because a column takes the joint above and below, not ten floors
         final chk = checkColumnSection(
-            nAxial: nAx.abs(), mx: ay, my: ax,
+            nAxial: nAx.abs() * 10,
+            mx: ay, my: ax,
             b: sec.b * 1000, h: sec.h * 1000, as: 0.01 * sec.b * 1000 * sec.h * 1000,
             l0: 3.0);
         print('     CHECK col ${cx.toStringAsFixed(1)},${cy.toStringAsFixed(1)}  ${(sec.b * 1000).round()}x${(sec.h * 1000).round()}  '
-            'N ${nAx.toStringAsFixed(0)} kN  Mx ${chk.mx.toStringAsFixed(1)}  My ${chk.my.toStringAsFixed(1)}  '
+            'N ${(nAx * 10).toStringAsFixed(0)} kN (10 floors)  Mx ${chk.mx.toStringAsFixed(1)}  My ${chk.my.toStringAsFixed(1)}  '
             'Ncap ${chk.nCap.toStringAsFixed(0)}  lambda ${chk.lambda.toStringAsFixed(1)}  delta ${chk.delta.toStringAsFixed(2)}  '
             'util ${chk.utilBiax.toStringAsFixed(2)}  ${chk.passes ? "passes" : "FAILS"}');
         print('   column ${cx.toStringAsFixed(1)},${cy.toStringAsFixed(1)}  r ${rad.toStringAsFixed(2)} m  '
