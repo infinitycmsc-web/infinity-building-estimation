@@ -9974,6 +9974,36 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
     for (final m in members)
       [...snap(m.x1, m.y1), ...snap(m.x2, m.y2)]
   ];
+  // A beam that ends at a column divides the slab on past the column, to the
+  // next beam it meets. That is a modelling convention for panel division only:
+  // it does not lengthen his beam and it is stated on the sheet.
+  var carriedThrough = 0;
+  for (final m in members) {
+    final ml = m.length;
+    if (ml < 1e-6) continue;
+    final ux = (m.x2 - m.x1) / ml, uy = (m.y2 - m.y1) / ml;
+    for (final end in [0, 1]) {
+      final ex = end == 0 ? m.x1 : m.x2, ey = end == 0 ? m.y1 : m.y2;
+      final sx = end == 0 ? -ux : ux, sy = end == 0 ? -uy : uy;
+      final s = snap(ex, ey);
+      if ((s[0] - ex).abs() < 1e-9 && (s[1] - ey).abs() < 1e-9) continue; // no column
+      // nearest crossing on the far side, within 6 m
+      var bestT = double.infinity;
+      for (final o in members) {
+        if (identical(o, m)) continue;
+        final dx = o.x2 - o.x1, dy = o.y2 - o.y1;
+        final den = sx * dy - sy * dx;
+        if (den.abs() < 1e-12) continue;
+        final t = ((o.x1 - s[0]) * dy - (o.y1 - s[1]) * dx) / den;
+        final u = ((o.x1 - s[0]) * sy - (o.y1 - s[1]) * sx) / den;
+        if (t > 0.15 && t < 6.0 && u >= -0.02 && u <= 1.02 && t < bestT) bestT = t;
+      }
+      if (bestT.isFinite) {
+        segs.add([s[0], s[1], s[0] + sx * bestT, s[1] + sy * bestT]);
+        carriedThrough++;
+      }
+    }
+  }
   final pieces = <List<double>>[];
   for (var i = 0; i < segs.length; i++) {
     final a = segs[i];
