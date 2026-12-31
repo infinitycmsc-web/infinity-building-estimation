@@ -11492,6 +11492,173 @@ FloorPlate solveFloorPlate(FlatSlabInput inp,
       q * area, -reaction, liveCount, supCount);
 }
 
+
+// ------------------------------------------------ whole-floor plate, energy form
+// Pi = (D/2) int [ (w_xx + w_yy)^2 - 2(1-nu)(w_xx w_yy - w_xy^2) ] dA - int q w dA
+// Discretised per cell from its four corners. A cell with any corner not live
+// contributes nothing, which is what makes his perimeter and his openings free
+// edges and what carries nu, which a ghost row on the grad4 stencil cannot.
+class EnergyPlate {
+  final int nx, ny;
+  final double h, x0, y0, q, d, nu;
+  final List<bool> live, fixed;
+  final List<double> w;
+  final int iterations;
+  final double residual, totalLoad, totalReaction;
+  const EnergyPlate(this.nx, this.ny, this.h, this.x0, this.y0, this.q, this.d, this.nu,
+      this.live, this.fixed, this.w, this.iterations, this.residual, this.totalLoad,
+      this.totalReaction);
+  int idx(int i, int j) => j * (nx + 1) + i;
+  double wMax() {
+    var m = 0.0;
+    for (var k = 0; k < w.length; k++) {
+      if (live[k] && w[k].abs() > m) m = w[k].abs();
+    }
+    return m;
+  }
+}
+
+EnergyPlate solveEnergyPlate(int nx, int ny, double h, double q, double t,
+    {double eMod = 25e9,
+    double nu = 0.2,
+    bool Function(int i, int j)? isLive,
+    bool Function(int i, int j)? isFixed,
+    int maxIter = 4000,
+    double omega = 1.6}) {
+  final d = eMod * t * t * t / (12 * (1 - nu * nu));
+  final n = (nx + 1) * (ny + 1);
+  final live = List<bool>.filled(n, false);
+  final fixed = List<bool>.filled(n, false);
+  final w = List<double>.filled(n, 0.0);
+  for (var j = 0; j <= ny; j++) {
+    for (var i = 0; i <= nx; i++) {
+      final k = j * (nx + 1) + i;
+      live[k] = isLive == null ? true : isLive(i, j);
+      fixed[k] = isFixed == null ? false : isFixed(i, j);
+      if (fixed[k]) live[k] = true;
+    }
+  }
+  // the four corner coefficients of the three curvatures, per cell corner
+  const cx = [-1.0, 1, -1, 1]; // w_xx
+  const cy = [-1.0, -1, 1, 1]; // w_yy
+  const cxy = [1.0, -1, -1, 1]; // w_xy
+  // energy density of one cell from its four corner values
+  double density(List<double> v) {
+    double kx = 0, ky = 0, kxy = 0;
+    for (var m = 0; m < 4; m++) {
+      kx += cx[m] * v[m];
+      ky += cy[m] * v[m];
+      kxy += cxy[m] * v[m];
+    }
+    kx /= h * h;
+    ky /= h * h;
+    kxy /= h * h;
+    return (d / 2) * ((kx + ky) * (kx + ky) - 2 * (1 - nu) * (kx * ky - kxy * kxy));
+  }
+
+  // gradient of the total energy at node k, with the load subtracted
+  double grad(int i, int j, double wk) {
+    var g = 0.0;
+    for (var dj = -1; dj <= 0; dj++) {
+      for (var di = -1; di <= 0; di++) {
+        final ci = i + di, cj = j + dj;
+        if (ci < 0 || cj < 0 || ci + 1 > nx || cj + 1 > ny) continue;
+        final corners = [
+          [ci, cj],
+          [ci + 1, cj],
+          [ci, cj + 1],
+          [ci + 1, cj + 1]
+        ];
+        var allLive = true;
+        for (final c in corners) {
+          if (!live[c[1] * (nx + 1) + c[0]]) allLive = false;
+        }
+        if (!allLive) continue;
+        final v = <double>[];
+        var slot = -1;
+        for (var m = 0; m < 4; m++) {
+          final c = corners[m];
+          if (c[0] == i && c[1] == j) {
+            slot = m;
+            v.add(wk);
+          } else {
+            v.add(w[c[1] * (nx + 1) + c[0]]);
+          }
+        }
+        if (slot < 0) continue;
+        // central difference on this one corner, exact because the density is a
+        // quadratic form in the four corners
+        final up = [...v];
+        final dn = [...v];
+        final eps = 1e-7;
+        up[slot] = v[slot] + eps;
+        dn[slot] = v[slot] - eps;
+        g += (density(up) - density(dn)) / (2 * eps) * h * h;
+      }
+    }
+    return g;
+  }
+
+  final loads = List<double>.filled(n, 0.0);
+  for (var j = 0; j < ny; j++) {
+    for (var i = 0; i < nx; i++) {
+      var allLive = true;
+      for (final c in [
+        [i, j],
+        [i + 1, j],
+        [i, j + 1],
+        [i + 1, j + 1]
+      ]) {
+        if (!live[c[1] * (nx + 1) + c[0]]) allLive = false;
+      }
+      if (!allLive) continue;
+      for (final c in [
+        [i, j],
+        [i + 1, j],
+        [i, j + 1],
+        [i + 1, j + 1]
+      ]) {
+        loads[c[1] * (nx + 1) + c[0]] += q * h * h / 4;
+      }
+    }
+  }
+
+  var iter = 0;
+  var res = 1.0;
+  for (iter = 0; iter < maxIter; iter++) {
+    res = 0.0;
+    for (var j = 1; j < ny; j++) {
+      for (var i = 1; i < nx; i++) {
+        final k = j * (nx + 1) + i;
+        if (!live[k] || fixed[k]) continue;
+        final g0 = grad(i, j, 0.0);
+        final g1 = grad(i, j, 1.0);
+        final a = g1 - g0;
+        if (a.abs() < 1e-18) continue;
+        final target = (loads[k] - g0) / a;
+        final nw = w[k] + omega * (target - w[k]);
+        final diff = (nw - w[k]).abs();
+        if (diff > res) res = diff;
+        w[k] = nw;
+      }
+    }
+    if (res < 1e-14) break;
+  }
+  var load = 0.0;
+  for (final l in loads) {
+    load += l;
+  }
+  var reaction = 0.0;
+  for (var j = 0; j <= ny; j++) {
+    for (var i = 0; i <= nx; i++) {
+      final k = j * (nx + 1) + i;
+      if (!fixed[k]) continue;
+      reaction -= grad(i, j, w[k]) - loads[k];
+    }
+  }
+  return EnergyPlate(nx, ny, h, 0, 0, q, d, nu, live, fixed, w, iter, res, load, reaction);
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
