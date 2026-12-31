@@ -10766,25 +10766,49 @@ SlabPanelSet panelsFromSlabLayers(DxfReport rep) {
     }
     final sides = pts.length;
     if (sides != 4) notFour++;
-    // a thick outline with no beam anywhere inside it cannot be a solid slab
-    // panel: there is nothing for it to span to. That is the flat slab area.
+    // A thick outline with no beam spanning it cannot be a solid slab panel:
+    // nothing carries it across. A beam spans the outline when it enters one
+    // side and leaves another, which is a fact about his drawing and not a
+    // tolerance.
     var reason = '';
     if (s.thickness >= 0.18) {
-      var hasBeam = false;
-      for (final b in rep.beams) {
-        final bx = (b.x1 + b.x2) / 2, by = (b.y1 + b.y2) / 2;
-        var inside = false;
+      bool inside(double x, double y) {
+        var c = false;
         for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
           final xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
-          if (((yi > by) != (yj > by)) && (bx < (xj - xi) * (by - yi) / (yj - yi) + xi)) inside = !inside;
+          if (((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c;
         }
-        if (inside) {
-          hasBeam = true;
+        return c;
+      }
+
+      var spans = 0;
+      for (final b in rep.beams) {
+        final aIn = inside(b.x1, b.y1), bIn = inside(b.x2, b.y2);
+        if (aIn && bIn) {
+          spans++; // runs inside the outline
           break;
         }
+        if (aIn != bIn) {
+          // enters or leaves: count only if it crosses the outline again
+          var crossings = 0;
+          for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            final x1 = pts[j][0], y1 = pts[j][1], x2 = pts[i][0], y2 = pts[i][1];
+            final dx = b.x2 - b.x1, dy = b.y2 - b.y1;
+            final ex = x2 - x1, ey = y2 - y1;
+            final den = dx * ey - dy * ex;
+            if (den.abs() < 1e-12) continue;
+            final t = ((x1 - b.x1) * ey - (y1 - b.y1) * ex) / den;
+            final u = ((x1 - b.x1) * dy - (y1 - b.y1) * dx) / den;
+            if (t > 0 && t < 1 && u >= 0 && u <= 1) crossings++;
+          }
+          if (crossings >= 2) {
+            spans++;
+            break;
+          }
+        }
       }
-      if (!hasBeam) {
-        reason = '${(s.thickness * 100).round()} cm slab with no beams inside it - '
+      if (spans == 0) {
+        reason = '${(s.thickness * 100).round()} cm slab with no beam spanning it - '
             'flat slab area, not analysed by the solid slab engine';
       }
     }
