@@ -10443,9 +10443,13 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
       kBeam += ib / span;
     }
     if (unsettled > 0) {
+      final names = [
+        for (final r in framing)
+          if (!r.settled) 'M${r.index}'
+      ].join(', ');
       out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, n, 0, 0, reactions, 0,
-          '$unsettled framing member(s) not settled', 0, 0, 0, false,
-          'not settled: $unsettled framing beam(s) have no case'));
+          'framing members not settled', 0, 0, 0, false,
+          'not settled: $names has no case'));
       continue;
     }
     // column stiffness against beam stiffness, above and below the joint
