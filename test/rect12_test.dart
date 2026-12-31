@@ -223,11 +223,30 @@ void main() {
           if (cut) continue;
           live[k] = true;
           liveCount++;
-          for (final c in inp.columns) {
-            if (x >= c.minX && x <= c.maxX && y >= c.minY && y <= c.maxY) { fixed.add(k); break; }
-          }
+
         }
       }
+      // one constrained node per column, snapped to the nearest live node: a 0.3 m
+      // column footprint often contains no grid node at all, and a missed support
+      // is a mechanism, not a small error.
+      var missed = 0;
+      for (final c in inp.columns) {
+        final cx = (c.minX + c.maxX) / 2, cy = (c.minY + c.maxY) / 2;
+        var best = -1;
+        var bestD = double.infinity;
+        for (var j = 0; j <= ny; j++) {
+          for (var i = 0; i <= nx; i++) {
+            final k = j * (nx + 1) + i;
+            if (!live[k]) continue;
+            final dxp = inp.minX + i * dx - cx, dyp = inp.minY + j * dy - cy;
+            final dd = dxp * dxp + dyp * dyp;
+            if (dd < bestD) { bestD = dd; best = k; }
+          }
+        }
+        if (best >= 0) { fixed.add(best); } else { missed++; }
+      }
+      print('   t ${inp.thickness} m, E 25e9 Pa, D ${(25e9 * inp.thickness * inp.thickness * inp.thickness / (12 * (1 - 0.04))).toStringAsExponential(3)}  '
+          'columns ${inp.columns.length}  constrained ${fixed.length}  columns with no live node $missed');
       // elements with all four corners live
       final el = <List<int>>[];
       for (var j = 0; j < ny; j++) {
@@ -241,7 +260,7 @@ void main() {
       print('h $h  nodes $liveCount  elements ${el.length}  area ${area.toStringAsFixed(2)} m2  '
           'load ${(q * area / 1000).toStringAsFixed(0)} kN  reaction ${(res[1] / 1000).toStringAsFixed(0)} kN  '
           'ratio ${(res[1] / (q * area)).toStringAsFixed(4)}  wmax ${(res[0] * 1000).toStringAsFixed(2)} mm  '
-          'it ${res[2].toInt()}');
+          'it ${res[2].toInt()}  covered/floor ${(el.length * dx * dy / (inp.width * inp.height) * 100).toStringAsFixed(0)} %');
     }
   }, timeout: const Timeout(Duration(minutes: 8)));
 }
