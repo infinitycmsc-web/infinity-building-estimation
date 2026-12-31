@@ -1,0 +1,34 @@
+{
+  "file": "infinity-floor.dxf",
+  "dxf_version": "AC1009 (R12)",
+  "units_code": 6,
+  "layers": [
+    "COLUMNS",
+    "SLABS",
+    "BEAMS",
+    "NOTES"
+  ],
+  "columns_drawn": 31,
+  "beams_drawn": 50,
+  "slabs_drawn": 25,
+  "designed_marks": 40,
+  "undesigned": 10,
+  "column_deviation_mm": 0.0005,
+  "beam_deviation_mm": 0.0007,
+  "station_beam": "B8",
+  "span_measured_m": 4.7012,
+  "span_design_m": 4.7012,
+  "station_gap_to_column_centre_m": 0.1604,
+  "station_gap_to_column_face_m": 0.0,
+  "extent_w_m": 13.35,
+  "extent_h_m": 24.15,
+  "source_extent_w_m": 13.0,
+  "source_extent_h_m": 24.15,
+  "marks_crowded": [],
+  "band_widths": {
+    "layer 0b12": 40,
+    "layer 0b25": 10
+  },
+  "ok": true,
+  "failures": []
+}
