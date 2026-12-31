@@ -10272,7 +10272,10 @@ const List<SystemSpec> kStructuralSystems = [
   SystemSpec(StructuralSystem.solidSlab, 'Solid slab', true,
       'built: plate analysis on a mesh, demand map, extra steel, shear'),
   SystemSpec(StructuralSystem.flatSlab, 'Flat slab', false,
-      'not built: needs the drop panel and column strip rules, punching shear'),
+      'not built. First real input: the right-hand drawing in plan3.dxf (one 0s20 '
+      'outline, 13.00 x 24.15 m, openings, no beams). Needs column strips and middle '
+      'strips, the moment split between them, a punching check at every column, and '
+      'the drop or capital if his drawing has one'),
   SystemSpec(StructuralSystem.hollowBlock, 'Hollow block', false,
       'not built: needs the rib and block rules and the one-way rib analysis'),
   SystemSpec(StructuralSystem.paneledBeam, 'Paneled beam', false,
@@ -10301,8 +10304,12 @@ class DxfDrawing {
   final int index;
   final double minX, maxX, minY, maxY;
   final int columns, beams, slabs;
+  /// Which structural system this drawing is, read from what it draws: a floor
+  /// with beams and thin slab outlines is a solid slab; a floor with one thick
+  /// outline and no beams is a flat slab. Unknown when the drawing does not say.
+  final String system;
   const DxfDrawing(this.index, this.minX, this.maxX, this.minY, this.maxY,
-      this.columns, this.beams, this.slabs);
+      this.columns, this.beams, this.slabs, this.system);
   double get width => maxX - minX;
   double get height => maxY - minY;
   bool get hasPlan => columns > 0 && (slabs > 0 || beams > 3) && width > 3 && height > 3;
@@ -10323,6 +10330,54 @@ class DxfFileReport {
 /// Group the drawing's elements into separate drawings by a clear gap in x, then
 /// say what the file is.
 DxfFileReport inspectDxf(DxfReport rep, {double gap = 6.0}) {
+  // Slabs name the floor: each slab layer group is its own drawing, and the
+  // columns and beams inside its box belong to it. That separates two floors in
+  // one file without guessing at a distance.
+  final byLayer = <String, List<DxfSlabInfo>>{};
+  for (final sl in rep.slabs) {
+    // group by the system the slab belongs to, not by its exact layer: a solid
+    // floor carries 12 and 14 cm slabs and they are one floor, while a 20 cm
+    // slab with no beams is a flat slab and a floor of its own
+    final key = sl.thickness >= 0.18 ? 'thick' : 'thin';
+    byLayer.putIfAbsent(key, () => []).add(sl);
+  }
+  if (byLayer.length >= 2) {
+    final out = <DxfDrawing>[];
+    for (final e in byLayer.entries) {
+      var mnX = double.infinity, mxX = -double.infinity, mnY = double.infinity, mxY = -double.infinity;
+      for (final sl in e.value) {
+        for (final q in sl.pts) {
+          mnX = math.min(mnX, q[0]); mxX = math.max(mxX, q[0]);
+          mnY = math.min(mnY, q[1]); mxY = math.max(mxY, q[1]);
+        }
+      }
+      var nc = 0, nb = 0;
+      for (final c in rep.columns) {
+        if (c.cx >= mnX - 1 && c.cx <= mxX + 1 && c.cy >= mnY - 1 && c.cy <= mxY + 1) nc++;
+      }
+      for (final b in rep.beams) {
+        final bx = (b.x1 + b.x2) / 2, by = (b.y1 + b.y2) / 2;
+        if (bx >= mnX - 1 && bx <= mxX + 1 && by >= mnY - 1 && by <= mxY + 1) nb++;
+      }
+      final thick = e.value.first.thickness;
+      // one thick outline with no beams of its own is a flat slab; beams counted
+      // inside its box may belong to the floor drawn beside it
+      final sys = (e.value.length <= 2 && thick >= 0.18) ? 'flat slab' : (nb > 3 ? 'solid slab' : 'flat slab');
+      out.add(DxfDrawing(out.length + 1, mnX, mxX, mnY, mxY, nc, nb, e.value.length,
+          '$sys (${(thick * 100).round()} cm slab, $nb beams)'));
+    }
+    out.sort((a, b) => a.minX.compareTo(b.minX));
+    final plans = out.where((d) => d.hasPlan).length;
+    return DxfFileReport(out, rep.layers, out.first.minX, out.last.maxX,
+        out.map((d) => d.minY).reduce(math.min), out.map((d) => d.maxY).reduce(math.max),
+        plans > 1 ? 'several drawings' : (plans == 1 ? 'plan' : 'no plan'),
+        [
+          'layers: ${rep.layers.length}',
+          'columns ${rep.columns.length}, beams ${rep.beams.length}, slabs ${rep.slabs.length}',
+          'drawings found ${out.length} by slab layer, of which $plans hold a plan',
+          'each drawing names its system from what it draws',
+        ]);
+  }
   final xs = <double>[];
   for (final c in rep.columns) { xs.add(c.cx); }
   for (final b in rep.beams) { xs.add((b.x1 + b.x2) / 2); }
@@ -10368,7 +10423,10 @@ DxfFileReport inspectDxf(DxfReport rep, {double gap = 6.0}) {
       }
     }
     if (nc + nb + ns == 0) continue;
-    drawings.add(DxfDrawing(drawings.length + 1, minX, maxX, minY, maxY, nc, nb, ns));
+    final sys = ns > 0 && nb <= 3
+        ? 'flat slab'
+        : (ns > 0 && nb > 3 ? 'solid slab' : (nc > 0 ? 'columns only' : 'unknown'));
+    drawings.add(DxfDrawing(drawings.length + 1, minX, maxX, minY, maxY, nc, nb, ns, sys));
   }
   final plans = drawings.where((d) => d.hasPlan).length;
   final reasons = <String>[
