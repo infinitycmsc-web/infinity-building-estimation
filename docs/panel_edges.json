@@ -1,0 +1,145 @@
+[
+  {
+    "index": 8,
+    "t_mm": 12,
+    "area": 5.51,
+    "sides": {
+      "south": 0.0,
+      "north": 1.0,
+      "west": 0.61,
+      "east": 1.0
+    },
+    "continuous": 2,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 12,
+    "t_mm": 14,
+    "area": 10.77,
+    "sides": {
+      "south": 1.0,
+      "north": 0.26,
+      "west": 0.65,
+      "east": 1.0
+    },
+    "continuous": 2,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 13,
+    "t_mm": 14,
+    "area": 10.51,
+    "sides": {
+      "south": 1.0,
+      "north": 0.0,
+      "west": 1.0,
+      "east": 1.0
+    },
+    "continuous": 3,
+    "cls": "edge"
+  },
+  {
+    "index": 14,
+    "t_mm": 14,
+    "area": 12.41,
+    "sides": {
+      "south": 0.0,
+      "north": 0.0,
+      "west": 0.0,
+      "east": 0.91
+    },
+    "continuous": 1,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 15,
+    "t_mm": 14,
+    "area": 8.31,
+    "sides": {
+      "south": 1.0,
+      "north": 0.0,
+      "west": 0.65,
+      "east": 0.0
+    },
+    "continuous": 1,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 16,
+    "t_mm": 14,
+    "area": 15.01,
+    "sides": {
+      "south": 0.43,
+      "north": 0.74,
+      "west": 1.0,
+      "east": 1.0
+    },
+    "continuous": 2,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 17,
+    "t_mm": 14,
+    "area": 14.76,
+    "sides": {
+      "south": 0.43,
+      "north": 1.0,
+      "west": 1.0,
+      "east": 1.0
+    },
+    "continuous": 3,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 19,
+    "t_mm": 14,
+    "area": 15.01,
+    "sides": {
+      "south": 0.43,
+      "north": 0.74,
+      "west": 1.0,
+      "east": 1.0
+    },
+    "continuous": 2,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 20,
+    "t_mm": 14,
+    "area": 7.39,
+    "sides": {
+      "south": 0.43,
+      "north": 0.74,
+      "west": 0.0,
+      "east": 1.0
+    },
+    "continuous": 1,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 21,
+    "t_mm": 14,
+    "area": 6.87,
+    "sides": {
+      "south": 0.43,
+      "north": 0.74,
+      "west": 1.0,
+      "east": 0.83
+    },
+    "continuous": 1,
+    "cls": "ambiguous"
+  },
+  {
+    "index": 22,
+    "t_mm": 14,
+    "area": 9.68,
+    "sides": {
+      "south": 0.43,
+      "north": 0.65,
+      "west": 0.0,
+      "east": 0.0
+    },
+    "continuous": 0,
+    "cls": "ambiguous"
+  }
+]
