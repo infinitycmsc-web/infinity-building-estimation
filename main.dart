@@ -5453,6 +5453,10 @@ Bbs buildBbs({
   /// rather than defaulted: a spacing assumed here is a spacing nobody designed,
   /// and it was 0.20 for every beam in the app until this parameter existed.
   required double beamStirrupSpacing,
+  /// One entry per beam type. When given, the schedule carries a mark per type
+  /// with that type's own bars and its own designed stirrup spacing, instead of
+  /// one mark standing for every beam in the building.
+  List<BeamBbsSpec>? beamSpecs,
   List<Footing>? feet,
 }) {
   final rows = <BbsRow>[];
@@ -5515,12 +5519,26 @@ Bbs buildBbs({
     rows.add(BbsRow('S2-03', 'بلاطة سوليد — علوي عند الكمرات', slD, 'L 90', nx, 1.20, fl * nyStations));
     final lapB = code.lap * 0.016;
     final beamTieLen = 2 * ((beamB - 2 * cc) + (beamH - 2 * cc)) + 0.20;
+    if (beamSpecs != null && beamSpecs.isNotEmpty) {
+      for (final sp in beamSpecs) {
+        final n = (sp.lengthM / sp.stirrupSpacing).floor() + 1;
+        rows.add(BbsRow('${sp.mark}-01', '${sp.mark} — سفلي', sp.bottomDia, 'مستقيم',
+            sp.bottomCount, sp.lengthM + 2 * code.dev * sp.bottomDia / 1000, fl));
+        rows.add(BbsRow('${sp.mark}-02', '${sp.mark} — علوي', sp.topDia, 'مستقيم',
+            sp.topCount, sp.lengthM + 2 * code.dev * sp.topDia / 1000, fl));
+        rows.add(BbsRow('${sp.mark}-03', '${sp.mark} — كانات', 10, 'مغلق', n, beamTieLen, fl));
+      }
+    }
+    if (beamSpecs == null || beamSpecs.isEmpty) {
     rows.add(BbsRow('B1-01', 'كمرة // الطول — سفلي', 16, 'مستقيم', 3, length + 2 * lapB, nyStations * fl));
     rows.add(BbsRow('B1-02', 'كمرة // الطول — علوي', 16, 'مستقيم', 2, length + 2 * lapB, nyStations * fl));
+    if (beamSpecs == null || beamSpecs.isEmpty) {
     rows.add(BbsRow('B1-03', 'كمرة // الطول — كانات', 10, 'مغلق', (length / beamStirrupSpacing).floor() + 1, beamTieLen, nyStations * fl));
     rows.add(BbsRow('B2-01', 'كمرة // العرض — سفلي', 16, 'مستقيم', 3, width + 2 * lapB, nxStations * fl));
     rows.add(BbsRow('B2-02', 'كمرة // العرض — علوي', 16, 'مستقيم', 2, width + 2 * lapB, nxStations * fl));
     rows.add(BbsRow('B2-03', 'كمرة // العرض — كانات', 10, 'مغلق', (width / beamStirrupSpacing).floor() + 1, beamTieLen, nxStations * fl));
+    }
+    }
   }
 
   double sum(String prefix) =>
@@ -6704,6 +6722,16 @@ class BeamDesign {
   const BeamDesign(this.index, this.span, this.h, this.momentPos, this.momentNeg, this.shear,
       this.tributary, this.condition, this.depthRule, this.bottom, this.top, this.depthRaised,
       {this.width = 0.25, this.spans = const [], this.continuous = false});
+}
+
+/// One beam type as the bar schedule needs it: its mark, its bars, its length and
+/// the stirrup spacing its shear design produced.
+class BeamBbsSpec {
+  final String mark;
+  final int bottomDia, bottomCount, topDia, topCount;
+  final double stirrupSpacing, lengthM;
+  const BeamBbsSpec(this.mark, this.bottomDia, this.bottomCount, this.topDia,
+      this.topCount, this.stirrupSpacing, this.lengthM);
 }
 
 /// Positive moment coefficient for a slab panel continuous on four sides:
