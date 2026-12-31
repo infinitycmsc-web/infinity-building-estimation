@@ -11167,12 +11167,14 @@ List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> 
   final capPerMm2 = 0.35 * fcu * (1 - steelRatio) + 0.67 * fy * steelRatio; // N/mm2
   final out = <FlatColumnResult>[];
   for (final p in punch) {
+    // the section is the shape he drew, never the axis-aligned box
+    final shape = columnSectionOf(inp.columns[p.index - 1]);
     // the column carries the storeys above it, so the design load is this
     // floor's tributary load repeated over the storeys he gave us
     final nTotal = p.n * storeys;
     final acReq = nTotal * 1000 / capPerMm2;
-    final drawnArea = p.a * 1000 * p.b * 1000;
-    final ratio = p.b <= 0 ? 1.0 : p.a / p.b;
+    final drawnArea = shape.b * 1000 * shape.h * 1000;
+    final ratio = shape.h <= 0 ? 1.0 : shape.b / shape.h;
     // keep the drawn shape and scale it until the area carries the load
     var h = math.sqrt(acReq / ratio);
     var b = ratio * h;
@@ -11183,7 +11185,7 @@ List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> 
     final utilDrawn = nTotal * 1000 / (capPerMm2 * drawnArea);
     final utilDerived = nTotal * 1000 / (capPerMm2 * derivedArea);
     final capDrawnKn = capPerMm2 * drawnArea / 1000;
-    out.add(FlatColumnResult(p.index, p.cx, p.cy, p.a, p.b, nTotal, acReq, b / 1000, h / 1000,
+    out.add(FlatColumnResult(p.index, p.cx, p.cy, shape.b, shape.h, nTotal, acReq, b / 1000, h / 1000,
         utilDrawn, utilDerived, p.n <= 0 ? 0 : capDrawnKn / p.n,
         'axial over $storeys storeys; the frame moment is added when the equivalent frame is built'));
   }
