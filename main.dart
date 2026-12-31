@@ -9448,6 +9448,168 @@ List<FootingDesign> designFootings(List<ColumnDesign> columns,
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Detailing cases, as data.
+//
+// A sheet is one detailing CASE from the code, not a beam type. Everything that
+// differs between cases lives here: the figure number, the Arabic title, the
+// TYPE | Length rule table, the bar callouts, the sections the case needs and
+// the notes block. The renderer reads this; adding a case is a new entry.
+//
+// Only cases whose figure and rule table have actually been seen are filled in.
+// Everything else is listed as pending and must not be drawn.
+// ---------------------------------------------------------------------------
+
+class RuleRow {
+  final String letter; // a, b, d, e, f, h, k, m, n
+  final String rule; // as printed in the guide
+  const RuleRow(this.letter, this.rule);
+}
+
+class DetailingCase {
+  final String id;
+  final String? figure; // e.g. '3-4'; null when the figure is not in hand
+  final String titleAr;
+  final String titleEn;
+  final List<RuleRow> rules;
+  final List<String> callouts; // bar callouts the case draws, in Arabic/Latin mix
+  final List<String> sections; // 'قطاع (س - س)', 'قطاع رأسي', ...
+  final List<String> notes;
+  final bool ready; // false: listed on the sheet index as pending, never drawn
+  const DetailingCase({
+    required this.id,
+    required this.figure,
+    required this.titleAr,
+    required this.titleEn,
+    this.rules = const [],
+    this.callouts = const [],
+    this.sections = const [],
+    this.notes = const [],
+    this.ready = false,
+  });
+}
+
+const kNoteShear =
+    'يراعى دراسة اجهادات القص لتحديد كمية و مسافة توزيع الكانات المقاومة للقص';
+const kNoteExtraTies =
+    'يراعى حساب الكانات الاضافية الخاصة بإمكان توقيع الأبعاد طبقا للبند (4-1-5-3)';
+
+const kCaseSimpleCantilever = DetailingCase(
+  id: 'beam.simple_cantilever',
+  figure: '3-4',
+  titleAr: 'شكل رقم (3-4) تفاصيل تسليح الكمرات البسيطة ذات الكوابيل المعرضة لأحمال رأسية',
+  titleEn: 'Simple beam with cantilevers',
+  rules: [
+    RuleRow('a', 'Max. 0.10 Ln1'),
+    RuleRow('b', 'Max. 0.125 Ln1'),
+    RuleRow('d', 'Min. 1.00 Ln2'),
+    RuleRow('e', 'Bigger of (12Ø or 25 cm)'),
+  ],
+  callouts: ['2Ø16', '4Ø16', '1Ø16'],
+  sections: ['قطاع (س - س)'],
+  notes: [kNoteShear, kNoteExtraTies],
+  ready: true,
+);
+
+const kCaseSimpleBeam = DetailingCase(
+  id: 'beam.simple',
+  figure: '3-9',
+  titleAr: 'شكل رقم (3-9) تفاصيل تسليح الكمرات البسيطة المعرضة لأحمال رأسية فقط',
+  titleEn: 'Simple beam, vertical loads only',
+  rules: [
+    RuleRow('a', 'Min. 0.15 Ln'),
+    RuleRow('b', 'Max. 0.10 Ln'),
+    RuleRow('e', 'Bigger of (12Ø or 25 cm)'),
+  ],
+  callouts: ['2Ø16', '4Ø16'],
+  sections: ['قطاع (س - س)', 'قطاع رأسي', 'تفصيلة توضح استمرار كانات الأعمدة داخل عمق الكمرات'],
+  notes: [kNoteShear, kNoteExtraTies],
+  ready: true,
+);
+
+const kCaseContinuousBeam = DetailingCase(
+  id: 'beam.continuous',
+  figure: '5-6',
+  titleAr: 'شكل رقم (5-6) تفاصيل تسليح الكمرات المستمرة ذات البحور و الأعمال التي لا يزيد الفرق بينها عن 20% المعرضة لأحمال رأسية فقط',
+  titleEn: 'Continuous beam, adjacent spans within 20 percent',
+  rules: [
+    RuleRow('d', 'Min. 0.10 Ln1'),
+    RuleRow('e', 'Min. 0.10 Ln2'),
+    RuleRow('f', 'Min. 0.10 Ln3'),
+    RuleRow('h', 'Max. 0.10 Ln1'),
+    RuleRow('k', 'Min. 0.15 Ln2'),
+    RuleRow('m', 'Min. 0.15 Ln3'),
+    RuleRow('n', 'Bigger of (12Ø or 25 cm)'),
+  ],
+  callouts: ['2Ø16', '4Ø16', '1Ø16'],
+  sections: ['قطاع (س - س)'],
+  notes: [kNoteShear, kNoteExtraTies],
+  ready: true,
+);
+
+/// Cases his DXF shows that we hold no figure for yet. These are listed, never
+/// drawn: no invented figure number, no invented rule table.
+const kPendingCases = <DetailingCase>[
+  DetailingCase(
+    id: 'column.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح الأعمدة',
+    titleEn: 'Columns',
+    sections: ['قطاع'],
+  ),
+  DetailingCase(
+    id: 'footing.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح القواعد',
+    titleEn: 'Footings',
+  ),
+  DetailingCase(
+    id: 'slab.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح البلاطات',
+    titleEn: 'Slabs',
+  ),
+  DetailingCase(
+    id: 'waffle.detail',
+    figure: null,
+    titleAr: 'تفاصيل البلاطات المرفوعة (الوافل)',
+    titleEn: 'Waffle slabs',
+  ),
+  DetailingCase(
+    id: 'wall.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح الحوائط',
+    titleEn: 'Walls',
+  ),
+  DetailingCase(
+    id: 'stair.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح السلالم',
+    titleEn: 'Stairs',
+  ),
+  DetailingCase(
+    id: 'deepbeam.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح الكمرات العميقة',
+    titleEn: 'Deep beams',
+  ),
+  DetailingCase(
+    id: 'paneled.detail',
+    figure: null,
+    titleAr: 'تفاصيل تسليح الكمرات المبروزة',
+    titleEn: 'Paneled beams',
+  ),
+  DetailingCase(
+    id: 'precast.detail',
+    figure: null,
+    titleAr: 'تفاصيل الخرسانة السابقة التجهيز',
+    titleEn: 'Pre-cast',
+  ),
+];
+
+/// The three beam cases, in the order the guide presents them.
+const kBeamCases = <DetailingCase>[kCaseSimpleCantilever, kCaseSimpleBeam, kCaseContinuousBeam];
+
 /// Column detail sheet in his convention: the section per type with its bars
 /// marked, the tie callout on the cut, and his table row underneath.
 Future<Uint8List> buildColumnDetailSheetsPdf(List<ColumnDesign> columns,
