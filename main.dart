@@ -14145,3 +14145,100 @@ bool _inPoly(List<List<double>> poly, double x, double y) {
   }
   return c;
 }
+
+// ------------------------------------------------------------ reader conventions
+// What the reader expects of any drawing it is handed, declared in the app rather
+// than kept in anyone's head. A drawing that does not meet them gets a refusal
+// naming the rule it broke, not a guess.
+class DxfConvention {
+  final String rule;
+  final String detail;
+  const DxfConvention(this.rule, this.detail);
+}
+
+const List<DxfConvention> dxfConventions = [
+  DxfConvention('slab layers',
+      'A slab outline is a closed polyline on a layer whose name starts with 0s. The two digits after '
+          'the s are the thickness in centimetres: 0s12 is 120 mm, 0s20 is 200 mm.'),
+  DxfConvention('panel',
+      'A panel is the closed area between beams. The app takes each closed slab outline as one panel '
+          'and does not invent panels where none is drawn.'),
+  DxfConvention('column',
+      'A column is a closed shape on the column layer. Its section is the shape drawn, not its '
+          'bounding box: a stepped or rotated column keeps its own outline.'),
+  DxfConvention('beam',
+      'A beam is a pair of parallel edge lines; its axis is the centreline between them and its width '
+          'is the distance between them. A single line is not a beam.'),
+  DxfConvention('openings',
+      'An opening is a closed outline on a layer whose name contains void. Openings are read as holes '
+          'that free the slab edge; they are not subtracted from the slab area, because the panels are '
+          'drawn around them.'),
+  DxfConvention('overlap',
+      'Where two slab outlines overlap, the overlap is counted once and reported as a warning. '
+          'Overlapping outlines are normal in a drawing and fatal in a quantity.'),
+  DxfConvention('units',
+      'Coordinates are metres. A drawing in millimetres is scaled by the units code when the file '
+          'declares one, and refused when the resulting span is not building-sized.'),
+];
+
+/// What the reader found wrong or worth warning about on this file.
+class DxfReading {
+  final List<String> refusals; // the drawing cannot be read under the conventions
+  final List<String> warnings; // read, but the quantity or the analysis is affected
+  final double panelAreaSum; // sum of the outlines as drawn
+  final double coveredArea; // each point counted once
+  final double overlapArea;
+  const DxfReading(this.refusals, this.warnings, this.panelAreaSum,
+      this.coveredArea, this.overlapArea);
+  bool get readable => refusals.isEmpty;
+}
+
+/// [step] is the grid the coverage is measured on. It is an argument so the sheet
+/// can print the resolution the number came from.
+DxfReading readDxfUnderConventions(DxfReport rep, {double step = 0.05}) {
+  final panels = panelsFromSlabLayers(rep).panels.where((p) => p.index != 0).toList();
+  final refusals = <String>[];
+  final warnings = <String>[];
+  if (panels.isEmpty) {
+    refusals.add('no closed slab outline found on a layer starting with 0s: '
+        'the app cannot tell which floor it is looking at');
+  }
+  if (rep.beams.where((b) => b.length > 0.5).isEmpty) {
+    refusals.add('no beam found as a pair of parallel edge lines: a panel is the area '
+        'between beams, so without beams there are no panels');
+  }
+  if (rep.columns.isEmpty) {
+    refusals.add('no closed shape on the column layer: nothing can be loaded or founded');
+  }
+  final sum = panels.fold<double>(0, (a, p) => a + p.area);
+  if (panels.isEmpty) {
+    return DxfReading(refusals, warnings, 0, 0, 0);
+  }
+  final minX = panels.map((p) => p.minX).reduce((a, b) => a < b ? a : b);
+  final maxX = panels.map((p) => p.maxX).reduce((a, b) => a > b ? a : b);
+  final minY = panels.map((p) => p.minY).reduce((a, b) => a < b ? a : b);
+  final maxY = panels.map((p) => p.maxY).reduce((a, b) => a > b ? a : b);
+  var covered = 0, multi = 0;
+  for (var x = minX; x <= maxX; x += step) {
+    for (var y = minY; y <= maxY; y += step) {
+      var hits = 0;
+      for (final p in panels) {
+        if (_inPoly(p.pts, x, y)) hits++;
+      }
+      if (hits == 0) continue;
+      covered++;
+      if (hits > 1) multi++;
+    }
+  }
+  final coveredArea = covered * step * step;
+  final overlapArea = multi * step * step;
+  if (overlapArea > 0.01) {
+    warnings.add('slab outlines overlap: ${overlapArea.toStringAsFixed(2)} m2 is inside more '
+        'than one outline, counted once here and reported so it is not priced twice');
+  }
+  if ((sum - coveredArea).abs() > 0.02 * coveredArea) {
+    warnings.add('the sum of the outlines is ${sum.toStringAsFixed(2)} m2 but the floor covers '
+        '${coveredArea.toStringAsFixed(2)} m2; quantities use the covered area');
+  }
+  return DxfReading(refusals, warnings, sum, coveredArea, overlapArea);
+}
