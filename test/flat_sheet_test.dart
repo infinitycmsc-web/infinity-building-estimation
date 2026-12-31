@@ -65,7 +65,7 @@ class SheetP extends CustomPainter {
     var x = 400.0;
     var y = 168.0;
     final heads = ['Col', 'section he drew', 'load kN', 'storeys it carries', 'used at 10', 'spare storeys', 'section the app sets'];
-    final ws = [52.0, 190, 110, 130, 105, 110, 250];
+    final ws = [52.0, 190, 110, 130, 105, 110, 200];
     for (var i = 0; i < heads.length; i++) {
       txt(canvas, heads[i], 15, Colors.black, Offset(x, y), bold: true);
       x += ws[i];
@@ -82,7 +82,7 @@ class SheetP extends CustomPainter {
         c.storeysDrawn > 200 ? 'no information' : c.storeysDrawn.toStringAsFixed(1),
         '${(c.utilDrawn * 100).toStringAsFixed(0)} %',
         c.storeysDrawn > 200 ? '-' : (c.storeysDrawn - 10).toStringAsFixed(1),
-        'being computed: axial + moment + slenderness',
+        'being computed',
       ];
       x = 400.0;
       for (var i = 0; i < vals.length; i++) {
@@ -107,8 +107,9 @@ class SheetP extends CustomPainter {
     line('Load: this floor\'s own tributary load from the closed gate below, times the 10 floors he gave.',
         sz: 14, col: Colors.black54, gap: 2);
     line('   Storeys carried: the drawn area times capacity 0.35 fcu (Ac - As) + 0.67 fy As with As = 1 %, divided by that load.', sz: 14, col: Colors.black54, gap: 2);
-    line('It is blank until the plate moment exists: a half number would be worse than a blank. (wall segment): the section is a wall drawn on the column layer - 110x47, 120x30, 130x30, 30x130, 80x30. Its storey count is a column formula applied to a wall, not a column figure.', sz: 14, col: Colors.black54, gap: 2);
-    line('Section the app sets: axial from the closed tributary assignment, plus the plate moment, plus slenderness, then rounded to a size that can be built.',
+    line('Blank until the plate moment exists: a half number would be worse than a blank.', sz: 14, col: Colors.black54, gap: 2);
+    line('(wall segment): a wall drawn on the column layer - 110x47, 120x30, 130x30, 30x130, 80x30. Its storey count is a column formula applied to a wall.', sz: 14, col: Colors.black54, gap: 2);
+    line('Section the app sets: axial + plate moment + slenderness, rounded to a buildable size.',
         sz: 14, col: Colors.black54, gap: 12);
     line('Punching: perimeter at d/2 from the column face, u = 2(a + b) + pi d with d = 172 mm; beta = 1.15;',
         sz: 15, bold: true, gap: 2);
@@ -135,7 +136,7 @@ void main() {
       ..sort((a, b) => a.storeysDrawn.compareTo(b.storeysDrawn));
     final fontData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
     await (FontLoader('Amiri')..addFont(Future.value(fontData))).load();
-    const cw = 1320.0, ch = 1180.0;
+    const cw = 1440.0, ch = 1180.0;
     final key = GlobalKey();
     tester.view.physicalSize = Size(cw, ch);
     tester.view.devicePixelRatio = 1.0;
