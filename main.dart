@@ -14327,3 +14327,39 @@ ColumnCheck checkColumnSection({
   return ColumnCheck(nAxial, mxd, myd, b, h, as, nCap, mCapX, mCapY, lambda,
       nCr, delta, utilAxial, utilBiax, slender, utilBiax <= 1.0);
 }
+
+// ------------------------------------------------------ minimum flexural steel
+// The minimum is a code rule, not a practical floor. Beams and slabs do not share
+// one value: the beam minimum is higher, and ECP 203 revised the percentages in
+// the 2025 edition, so the edition decides and the user's own copy is the
+// authority. Until a clause is confirmed against that copy the value is printed
+// with the rule and marked unverified - never with an invented clause number.
+class MinSteelRule {
+  final double ratio; // fraction of b d
+  final String rule;
+  final String source;
+  final bool clauseVerified;
+  const MinSteelRule(this.ratio, this.rule, this.source, this.clauseVerified);
+  double forSection(double bMm, double dMm) => ratio * bMm * dMm;
+}
+
+/// Beam minimum. 0.25 per cent of b d is the value used here; the higher figure
+/// (about 0.28 per cent at fcu 25, fy 400) is what ECP 203 gives for beams, and
+/// the 2025 edition changed these percentages again. Confirm against his copy.
+const MinSteelRule beamMinSteel = MinSteelRule(0.0025,
+    'As,min = 0.25 % b d for beams, and not less than 1.3 x the area required by the moment',
+    'ECP 203 beam minimum; the 2025 edition revised the percentages. Clause not confirmed '
+        'against his copy - value printed, clause number withheld.', false);
+
+/// Slab minimum, the value already used on the panel sheets.
+const MinSteelRule slabMinSteel = MinSteelRule(0.0015,
+    'As,min = 0.15 % b t for slabs',
+    'ECP 203 slab minimum. Clause not confirmed against his copy.', false);
+
+/// The governing minimum for a member: the ratio, or 1.3 x the area the moment
+/// needs, whichever is larger.
+double governingMinSteel(MinSteelRule rule, double bMm, double dMm, double asFromMoment) {
+  final byRatio = rule.forSection(bMm, dMm);
+  final byMoment = 1.3 * asFromMoment;
+  return byRatio > byMoment ? byRatio : byMoment;
+}
