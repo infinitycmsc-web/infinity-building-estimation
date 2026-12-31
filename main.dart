@@ -11039,8 +11039,23 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
       return best.isFinite ? best : 0;
     }
 
-    final tx = (nearestBelow(c.cx, true) + nearestAbove(c.cx, true)) / 2;
-    final ty = (nearestBelow(c.cy, false) + nearestAbove(c.cy, false)) / 2;
+    // a column with no neighbour on a side reaches to the floor edge on that
+    // side, not to zero: counting a missing neighbour as zero halves the
+    // tributary of every edge column and makes a 110 x 47 column carry 18 kN
+    double edgeGap(double v, bool inX, int sign) {
+      const step = 0.05;
+      for (var d = step; d < 8.0; d += step) {
+        final x = inX ? c.cx + sign * d : c.cx;
+        final y = inX ? c.cy : c.cy + sign * d;
+        if (!inp.inside(x, y)) return d;
+      }
+      return 8.0;
+    }
+
+    final bx = nearestBelow(c.cx, true), ax = nearestAbove(c.cx, true);
+    final by = nearestBelow(c.cy, false), ay = nearestAbove(c.cy, false);
+    final tx = ((bx > 0 ? bx : edgeGap(c.cx, true, -1)) + (ax > 0 ? ax : edgeGap(c.cx, true, 1))) / 2;
+    final ty = ((by > 0 ? by : edgeGap(c.cy, false, -1)) + (ay > 0 ? ay : edgeGap(c.cy, false, 1))) / 2;
     final trib = tx * ty;
     final n = wu * trib;
     final uFull = 2 * (a + b) + math.pi * d;
