@@ -198,8 +198,11 @@ RectPlate solveRectPlate(double lx, double ly, int nx, int ny, double q, double 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('check 3: his flat slab floor, equilibrium and deflection together', () {
-    final rep = analyseDxf(latin1.decode(File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync()));
-    final inp = readFlatSlab(rep)!;
+    final text = latin1.decode(File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync());
+    final whole = analyseDxf(text);
+    print('whole-file call now returns ${readFlatSlab(whole) == null ? "refused (more than one outline)" : "an input"}');
+    final inp = readFlatSlab(analyseDxfWindow(text, minX: 45, maxX: 70, minY: -5, maxY: 35))!;
+    print('window call: ${inp.width.toStringAsFixed(2)} x ${inp.height.toStringAsFixed(2)}  columns ${inp.columns.length}  openings ${inp.openings.length}');
     const q = 10900.0, e = 25e9, nu = 0.2;
     for (final h in [1.0, 0.75]) {
       final nx = (inp.width / h).round(), ny = (inp.height / h).round();
@@ -330,5 +333,7 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
   }
   var wm = 0.0;
   for (var n = 0; n < nd; n++) { if (u[n * 3].abs() > wm) wm = u[n * 3].abs(); }
-  return [wm, reaction, it.toDouble()];
+  // reactions positive upward: the internal force at a support is negative of the
+  // applied load it carries, so the reported reaction is the magnitude
+  return [wm, -reaction, it.toDouble()];
 }
