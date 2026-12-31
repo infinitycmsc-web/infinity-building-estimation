@@ -122,3 +122,13 @@ text are unchanged and our entities are present on the right layers. Report the 
 Also: his file already carries steel on BOT-RFT, RT and RIENF in places. Do not overwrite it
 silently - list the members that already have steel and let him decide.
 Step 4 SHEETS from the same data, case grammar, Arabic.
+
+## Step 1 result: per-member case assignment (first pass)
+148 lines on BEAM -> 88 collinear runs -> 69 members after dropping lines within 0.10 m of another.
+Settled 25: simple 15, simple with cantilever 3, continuous 7, continuous with cantilever 0.
+Open 44: one column only 22, no column but meets other beams 14, nothing meets the line 8.
+OPEN QUESTION that decides the count: many members have a parallel partner 0.05-0.25 m away. Either
+his BEAM layer draws each beam as its two edges, or the file carries duplicate lines. Until that is
+settled the member count (69) is provisional and the earlier "131 beams" (one line = one beam) is wrong.
+Supports are taken from columns only. Two beams crossing at the same level do not say which carries
+the other, so crossings are counted in the reason text and never used as supports.

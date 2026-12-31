@@ -9448,6 +9448,229 @@ List<FootingDesign> designFootings(List<ColumnDesign> columns,
   return out;
 }
 
+// ------------------------------------------------------- beam members from lines
+// His drawing draws a beam as one line per segment between columns, so a
+// continuous beam arrives as several collinear pieces. A member is a run of
+// collinear pieces that touch: merge them first, then ask what supports it.
+class BeamMember {
+  final double x1, y1, x2, y2;
+  final int segments;
+  final List<int> lines; // 1-based line numbers on the BEAM layer
+  const BeamMember(this.x1, this.y1, this.x2, this.y2, this.segments, this.lines);
+  double get length {
+    final dx = x2 - x1, dy = y2 - y1;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+}
+
+/// Merge collinear, touching beam lines into members. `angleStep` is the angle
+/// quantum in radians (0.5 degrees by default), `offsetTol` how far off the same
+/// line two pieces may sit, `gapTol` how big a gap still counts as continuous.
+List<BeamMember> mergeBeamMembers(DxfReport rep,
+    {double angleStep = 0.0087266, double offsetTol = 0.06, double gapTol = 0.85}) {
+  final groups = <String, List<List<double>>>{};
+  for (var i = 0; i < rep.beams.length; i++) {
+    final b = rep.beams[i];
+    final dx = b.x2 - b.x1, dy = b.y2 - b.y1;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 0.3) continue;
+    var ang = math.atan2(dy, dx);
+    if (ang < 0) ang += math.pi;
+    if (ang >= math.pi - 1e-9) ang = 0;
+    final ux = math.cos(ang), uy = math.sin(ang);
+    final nx = -uy, ny = ux;
+    final off = b.x1 * nx + b.y1 * ny;
+    final key = '${(ang / angleStep).round()}|${(off / offsetTol).round()}';
+    final s1 = b.x1 * ux + b.y1 * uy, s2 = b.x2 * ux + b.y2 * uy;
+    groups.putIfAbsent(key, () => []).add([
+      math.min(s1, s2), math.max(s1, s2), off, i.toDouble(), ang,
+    ]);
+  }
+  final out = <BeamMember>[];
+  for (final g in groups.values) {
+    g.sort((a, b) => a[0].compareTo(b[0]));
+    var curStart = g.first[0], curEnd = g.first[1], curOff = g.first[2], curAng = g.first[4];
+    var curLines = <int>[g.first[3].toInt() + 1];
+    var segs = 1;
+    void flush() {
+      final ux = math.cos(curAng), uy = math.sin(curAng);
+      final nx = -uy, ny = ux;
+      out.add(BeamMember(
+        curStart * ux + curOff * nx, curStart * uy + curOff * ny,
+        curEnd * ux + curOff * nx, curEnd * uy + curOff * ny,
+        segs, List<int>.from(curLines),
+      ));
+    }
+
+    for (var k = 1; k < g.length; k++) {
+      final s = g[k];
+      if (s[0] <= curEnd + gapTol) {
+        if (s[1] > curEnd) curEnd = s[1];
+        segs++;
+        curLines.add(s[3].toInt() + 1);
+      } else {
+        flush();
+        curStart = s[0];
+        curEnd = s[1];
+        curOff = s[2];
+        curAng = s[4];
+        curLines = <int>[s[3].toInt() + 1];
+        segs = 1;
+      }
+    }
+    flush();
+  }
+  out.sort((a, b) => b.length.compareTo(a.length));
+  return out;
+}
+
+/// One row of the member table: the member, the supports found on it, and the
+/// code case it belongs to. Where the drawing does not settle the case the row
+/// stays open with the reason, so nothing is silently assigned.
+class BeamCaseRow {
+  final int index;
+  final BeamMember member;
+  final List<double> supportTs;
+  final List<double> spans;
+  final double overhangStart, overhangEnd;
+  final String caseName; // simple | simple_cantilever | continuous | continuous_cantilever | open
+  final String reason;
+  const BeamCaseRow(this.index, this.member, this.supportTs, this.spans,
+      this.overhangStart, this.overhangEnd, this.caseName, this.reason);
+  bool get settled => caseName != 'open';
+  double get length => member.length;
+}
+
+/// Drop members that are drawn twice: same line, same place, overlapping.
+List<BeamMember> dedupeMembers(List<BeamMember> members,
+    {double angleTol = 0.035, double offsetTol = 0.10, double overlapMin = 0.70}) {
+  final out = <BeamMember>[];
+  for (final m in members) {
+    final dx = m.x2 - m.x1, dy = m.y2 - m.y1;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 1e-6) continue;
+    final ang = math.atan2(dy, dx);
+    final nx = -math.sin(ang), ny = math.cos(ang);
+    final off = m.x1 * nx + m.y1 * ny;
+    var dup = false;
+    for (final o in out) {
+      final odx = o.x2 - o.x1, ody = o.y2 - o.y1;
+      final olen = math.sqrt(odx * odx + ody * ody);
+      final oang = math.atan2(ody, odx);
+      var da = (ang - oang).abs();
+      if (da > math.pi / 2) da = math.pi - da;
+      if (da > angleTol) continue;
+      final ooff = o.x1 * nx + o.y1 * ny;
+      if ((off - ooff).abs() > offsetTol) continue;
+      // overlap along the member
+      final ux = math.cos(ang), uy = math.sin(ang);
+      final a1 = m.x1 * ux + m.y1 * uy, a2 = m.x2 * ux + m.y2 * uy;
+      final b1 = o.x1 * ux + o.y1 * uy, b2 = o.x2 * ux + o.y2 * uy;
+      final lo = math.max(math.min(a1, a2), math.min(b1, b2));
+      final hi = math.min(math.max(a1, a2), math.max(b1, b2));
+      final ov = hi - lo;
+      if (ov > 0 && ov > overlapMin * math.min(len, olen)) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) out.add(m);
+  }
+  return out;
+}
+
+/// Assign every merged member to a code case from the supports the drawing puts
+/// on it: the columns that sit on the line, and the other beams that cross it or
+/// land on it. Nothing is forced: an undecidable member comes back open.
+List<BeamCaseRow> assignBeamCases(DxfReport rep,
+    {double supportTol = 0.25, double minOverhang = 0.30, double minSpan = 0.30}) {
+  final members = dedupeMembers(mergeBeamMembers(rep));
+  final out = <BeamCaseRow>[];
+  for (var i = 0; i < members.length; i++) {
+    final m = members[i];
+    final dx = m.x2 - m.x1, dy = m.y2 - m.y1;
+    final len = m.length;
+    final ux = dx / len, uy = dy / len;
+    final nx = -uy, ny = ux;
+    final ts = <double>[];
+    // columns on the line
+    for (final col in rep.columns) {
+      final px = col.cx - m.x1, py = col.cy - m.y1;
+      final t = px * ux + py * uy;
+      final perp = (px * nx + py * ny).abs();
+      final halfPerp = (col.w * nx.abs() + col.h * ny.abs()) / 2;
+      if (perp <= math.max(supportTol, halfPerp + 0.10) && t >= -1.2 && t <= len + 1.2) {
+        ts.add(t.clamp(0.0, len));
+      }
+    }
+    // other members that meet this one: counted, not treated as supports. Two
+    // beams crossing at the same level do not say which one carries the other,
+    // and guessing that is exactly the kind of silent error to avoid.
+    var crossings = 0;
+    for (var k = 0; k < members.length; k++) {
+      if (k == i) continue;
+      final o = members[k];
+      final odx = o.x2 - o.x1, ody = o.y2 - o.y1;
+      final olen = o.length;
+      if (olen < 1e-6) continue;
+      final oux = odx / olen, ouy = ody / olen;
+      final denom = ux * ouy - uy * oux;
+      final ex = o.x1 - m.x1, ey = o.y1 - m.y1;
+      if (denom.abs() > 1e-6) {
+        final t = (ex * ouy - ey * oux) / denom;
+        final sAlong = (ex * uy - ey * ux) / denom;
+        if (t > minSpan && t < len - minSpan && sAlong > -0.2 && sAlong < olen + 0.2) crossings++;
+      }
+      for (final e in [
+        [o.x1, o.y1],
+        [o.x2, o.y2],
+      ]) {
+        final px = e[0] - m.x1, py = e[1] - m.y1;
+        final t = px * ux + py * uy;
+        final perp = (px * nx + py * ny).abs();
+        if (perp < 0.25 && t > minSpan && t < len - minSpan) crossings++;
+      }
+    }
+    ts.sort();
+    final sup = <double>[];
+    for (final t in ts) {
+      if (sup.isEmpty || (t - sup.last).abs() > minSpan) sup.add(t);
+    }
+    if (sup.isEmpty) {
+      out.add(BeamCaseRow(i + 1, m, const [], const [], 0, 0, 'open',
+          crossings > 0
+              ? 'no column on this line; it meets $crossings other beams, but the drawing does not say which one carries it'
+              : 'no column and nothing else meets this line'));
+      continue;
+    }
+    if (sup.length == 1) {
+      out.add(BeamCaseRow(i + 1, m, sup, const [], sup.first, len - sup.first, 'open',
+          'one column on this line${crossings > 0 ? ", and it meets $crossings other beams" : ""}: the span is not defined'));
+      continue;
+    }
+    final oStart = sup.first;
+    final oEnd = len - sup.last;
+    final spans = <double>[for (var k = 1; k < sup.length; k++) sup[k] - sup[k - 1]];
+    final hasCant = oStart > minOverhang || oEnd > minOverhang;
+    final String name;
+    final String why;
+    if (sup.length == 2) {
+      name = hasCant ? 'simple_cantilever' : 'simple';
+      why = hasCant
+          ? 'two supports; cantilever ${oStart > minOverhang ? oStart.toStringAsFixed(2) : "0"} m at the start, '
+              '${oEnd > minOverhang ? oEnd.toStringAsFixed(2) : "0"} m at the end'
+          : 'two supports at the ends';
+    } else {
+      name = hasCant ? 'continuous_cantilever' : 'continuous';
+      why = '${sup.length} supports, ${spans.length} spans'
+          '${hasCant ? ", cantilever ${oStart > minOverhang ? oStart.toStringAsFixed(2) : "0"}/${oEnd > minOverhang ? oEnd.toStringAsFixed(2) : "0"} m" : ""}';
+    }
+    out.add(BeamCaseRow(i + 1, m, sup, spans,
+        oStart > minOverhang ? oStart : 0, oEnd > minOverhang ? oEnd : 0, name, why));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Detailing cases, as data.
 //
