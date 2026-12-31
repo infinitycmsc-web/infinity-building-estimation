@@ -132,3 +132,15 @@ his BEAM layer draws each beam as its two edges, or the file carries duplicate l
 settled the member count (69) is provisional and the earlier "131 beams" (one line = one beam) is wrong.
 Supports are taken from columns only. Two beams crossing at the same level do not say which carries
 the other, so crossings are counted in the reason text and never used as supports.
+
+## Beam-on-beam junctions (his answer: NOT simple)
+Simple = a beam between two columns, not connected to any other beams. So the 14 members that meet
+other beams stay OPEN; they are never promoted to simple.
+Evidence gathered from plan-details.dxf: no figure covers a beam framing into a beam (23 titled
+figures checked: conventions 1-2..4-2, slabs 1-5..5-8, cantilevers 1-11/2-11, columns 1-13..6-13,
+precast 5-17). "ثانوي" appears 10 times, always about secondary reinforcement, never a secondary
+beam. Geometry: of 715 beam lines > 1 m, 509 have both ends landing exactly on another beam line
+(median end-to-end distance 0.000 m) - his beams stop on the beam they meet, a T-junction, no detail
+given. Open question for him: which case applies to those members.
+Scope note: the reader takes the plan region by an x cut and finds 148 beam lines there; the layer
+holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the plan's beams".
