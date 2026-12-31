@@ -402,7 +402,11 @@ double _finishingMultiplier(String level) {
   return 1.0;
 }
 
-Estimate computeEstimate(AppModel m) {
+/// [beamDesigns] are the designed beams from the drawing analysis. When they are
+/// supplied the bar schedule is built from them, so the schedule and the detail
+/// sheet come off the same objects. When they are not, the schedule is a template
+/// and says so - it is never presented as a design.
+Estimate computeEstimate(AppModel m, {List<BeamDesign>? beamDesigns}) {
   final v = m.v;
   final area = m.length * m.width;
   final totalArea = area * m.floors;
@@ -466,6 +470,7 @@ Estimate computeEstimate(AppModel m) {
     beamB: 0.25,
     beamH: 0.60,
     beamStirrupSpacing: 0.20,
+    beamSpecs: beamDesigns == null ? null : beamBbsSpecsFrom(beamDesigns),
       feet: feet,
 );
   final sFoot = bbs.footKg;
