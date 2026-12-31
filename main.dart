@@ -9524,21 +9524,29 @@ List<BeamMember> mergeBeamMembers(DxfReport rep,
   return out;
 }
 
-/// One row of the member table: the member, the supports found on it, and the
-/// code case it belongs to. Where the drawing does not settle the case the row
-/// stays open with the reason, so nothing is silently assigned.
+/// One row of the member table: the member, the supports found on it with their
+/// type at each end, and the code case it belongs to. Where the drawing does not
+/// settle the case the row stays open with the reason, so nothing is silently
+/// assigned.
 class BeamCaseRow {
   final int index;
   final BeamMember member;
   final List<double> supportTs;
+  final List<String> supportKinds; // 'column' or 'beam', parallel to supportTs
   final List<double> spans;
   final double overhangStart, overhangEnd;
   final String caseName; // simple | simple_cantilever | continuous | continuous_cantilever | open
   final String reason;
-  const BeamCaseRow(this.index, this.member, this.supportTs, this.spans,
+  const BeamCaseRow(this.index, this.member, this.supportTs, this.supportKinds, this.spans,
       this.overhangStart, this.overhangEnd, this.caseName, this.reason);
   bool get settled => caseName != 'open';
   double get length => member.length;
+  String get endsKind {
+    if (supportKinds.isEmpty) return '-';
+    final a = supportKinds.first == 'column' ? 'C' : 'B';
+    final b = supportKinds.last == 'column' ? 'C' : 'B';
+    return '$a-$b';
+  }
 }
 
 /// Drop members that are drawn twice: same line, same place, overlapping.
@@ -9562,7 +9570,6 @@ List<BeamMember> dedupeMembers(List<BeamMember> members,
       if (da > angleTol) continue;
       final ooff = o.x1 * nx + o.y1 * ny;
       if ((off - ooff).abs() > offsetTol) continue;
-      // overlap along the member
       final ux = math.cos(ang), uy = math.sin(ang);
       final a1 = m.x1 * ux + m.y1 * uy, a2 = m.x2 * ux + m.y2 * uy;
       final b1 = o.x1 * ux + o.y1 * uy, b2 = o.x2 * ux + o.y2 * uy;
@@ -9579,96 +9586,233 @@ List<BeamMember> dedupeMembers(List<BeamMember> members,
   return out;
 }
 
-/// Assign every merged member to a code case from the supports the drawing puts
-/// on it: the columns that sit on the line, and the other beams that cross it or
-/// land on it. Nothing is forced: an undecidable member comes back open.
+double _distToSeg(double px, double py, BeamMember o) {
+  final dx = o.x2 - o.x1, dy = o.y2 - o.y1;
+  final l2 = dx * dx + dy * dy;
+  if (l2 < 1e-9) return math.sqrt(math.pow(px - o.x1, 2) + math.pow(py - o.y1, 2));
+  var t = ((px - o.x1) * dx + (py - o.y1) * dy) / l2;
+  t = t.clamp(0.0, 1.0);
+  return math.sqrt(math.pow(px - (o.x1 + t * dx), 2) + math.pow(py - (o.y1 + t * dy), 2));
+}
+
+/// Assign every member to a code case from the supports the drawing puts on it.
+/// A column on the line is a column support. A beam support is only counted when
+/// the beam it lands on is itself carried by columns: a secondary beam bears on
+/// two beams, or on a beam and a column, and nothing chains further than that.
 List<BeamCaseRow> assignBeamCases(DxfReport rep,
-    {double supportTol = 0.25, double minOverhang = 0.30, double minSpan = 0.30}) {
+    {double supportTol = 0.25, double minOverhang = 0.30, double minSpan = 0.30,
+    double endTol = 0.20}) {
   final members = dedupeMembers(mergeBeamMembers(rep));
-  final out = <BeamCaseRow>[];
-  for (var i = 0; i < members.length; i++) {
+  final n = members.length;
+  final colTs = <int, List<double>>{};
+  for (var i = 0; i < n; i++) {
     final m = members[i];
-    final dx = m.x2 - m.x1, dy = m.y2 - m.y1;
-    final len = m.length;
-    final ux = dx / len, uy = dy / len;
+    final ux = (m.x2 - m.x1) / m.length, uy = (m.y2 - m.y1) / m.length;
     final nx = -uy, ny = ux;
     final ts = <double>[];
-    // columns on the line
     for (final col in rep.columns) {
       final px = col.cx - m.x1, py = col.cy - m.y1;
       final t = px * ux + py * uy;
       final perp = (px * nx + py * ny).abs();
       final halfPerp = (col.w * nx.abs() + col.h * ny.abs()) / 2;
-      if (perp <= math.max(supportTol, halfPerp + 0.10) && t >= -1.2 && t <= len + 1.2) {
-        ts.add(t.clamp(0.0, len));
-      }
-    }
-    // other members that meet this one: counted, not treated as supports. Two
-    // beams crossing at the same level do not say which one carries the other,
-    // and guessing that is exactly the kind of silent error to avoid.
-    var crossings = 0;
-    for (var k = 0; k < members.length; k++) {
-      if (k == i) continue;
-      final o = members[k];
-      final odx = o.x2 - o.x1, ody = o.y2 - o.y1;
-      final olen = o.length;
-      if (olen < 1e-6) continue;
-      final oux = odx / olen, ouy = ody / olen;
-      final denom = ux * ouy - uy * oux;
-      final ex = o.x1 - m.x1, ey = o.y1 - m.y1;
-      if (denom.abs() > 1e-6) {
-        final t = (ex * ouy - ey * oux) / denom;
-        final sAlong = (ex * uy - ey * ux) / denom;
-        if (t > minSpan && t < len - minSpan && sAlong > -0.2 && sAlong < olen + 0.2) crossings++;
-      }
-      for (final e in [
-        [o.x1, o.y1],
-        [o.x2, o.y2],
-      ]) {
-        final px = e[0] - m.x1, py = e[1] - m.y1;
-        final t = px * ux + py * uy;
-        final perp = (px * nx + py * ny).abs();
-        if (perp < 0.25 && t > minSpan && t < len - minSpan) crossings++;
+      if (perp <= math.max(supportTol, halfPerp + 0.10) && t >= -1.2 && t <= m.length + 1.2) {
+        ts.add(t.clamp(0.0, m.length));
       }
     }
     ts.sort();
+    colTs[i] = ts;
+  }
+  final carried = <int>{for (var i = 0; i < n; i++) if ((colTs[i] ?? const []).isNotEmpty) i};
+
+  final out = <BeamCaseRow>[];
+  for (var i = 0; i < n; i++) {
+    final m = members[i];
+    final ux = (m.x2 - m.x1) / m.length, uy = (m.y2 - m.y1) / m.length;
+    final nx = -uy, ny = ux;
+    final ts = <double>[...(colTs[i] ?? const <double>[])];
+    final kinds = <String>[for (final _ in colTs[i] ?? const <double>[]) 'column'];
+    // beam supports: only at the ends, and only on a beam that columns carry
+    final onSameBeam = <int, int>{};
+    for (final end in [0, 1]) {
+      final ex = end == 0 ? m.x1 : m.x2;
+      final ey = end == 0 ? m.y1 : m.y2;
+      var bestD = double.infinity;
+      var bestK = -1;
+      for (var k = 0; k < n; k++) {
+        if (k == i) continue;
+        final d = _distToSeg(ex, ey, members[k]);
+        if (d < endTol && d < bestD) {
+          bestD = d;
+          bestK = k;
+        }
+      }
+      if (bestK >= 0 && carried.contains(bestK)) {
+        final t = end == 0 ? 0.0 : m.length;
+        // do not double count a column that is already at that end
+        final clash = ts.any((v) => (v - t).abs() < minSpan);
+        if (!clash) {
+          ts.add(t);
+          kinds.add('beam');
+          onSameBeam[bestK] = (onSameBeam[bestK] ?? 0) + 1;
+        }
+      }
+    }
+    // keep the pairs together after sorting
+    final order = List<int>.generate(ts.length, (k) => k)
+      ..sort((a, b) => ts[a].compareTo(ts[b]));
+    final st = <double>[for (final k in order) ts[k]];
+    final sk = <String>[for (final k in order) kinds[k]];
     final sup = <double>[];
-    for (final t in ts) {
-      if (sup.isEmpty || (t - sup.last).abs() > minSpan) sup.add(t);
+    final supKinds = <String>[];
+    for (var k = 0; k < st.length; k++) {
+      if (sup.isEmpty || (st[k] - sup.last).abs() > minSpan) {
+        sup.add(st[k]);
+        supKinds.add(sk[k]);
+      }
     }
     if (sup.isEmpty) {
-      out.add(BeamCaseRow(i + 1, m, const [], const [], 0, 0, 'open',
-          crossings > 0
-              ? 'no column on this line; it meets $crossings other beams, but the drawing does not say which one carries it'
-              : 'no column and nothing else meets this line'));
+      out.add(BeamCaseRow(i + 1, m, const [], const [], const [], 0, 0, 'open',
+          'no column and no carried beam at either end'));
       continue;
     }
     if (sup.length == 1) {
-      out.add(BeamCaseRow(i + 1, m, sup, const [], sup.first, len - sup.first, 'open',
-          'one column on this line${crossings > 0 ? ", and it meets $crossings other beams" : ""}: the span is not defined'));
+      out.add(BeamCaseRow(i + 1, m, sup, supKinds, const [], sup.first, m.length - sup.first, 'open',
+          'one support only (${supKinds.first}): the span is not defined'));
+      continue;
+    }
+    if (onSameBeam.values.any((v) => v > 1)) {
+      out.add(BeamCaseRow(i + 1, m, sup, supKinds, const [], 0, 0, 'open',
+          'both ends land on the same beam: its span is not defined by this drawing'));
       continue;
     }
     final oStart = sup.first;
-    final oEnd = len - sup.last;
+    final oEnd = m.length - sup.last;
     final spans = <double>[for (var k = 1; k < sup.length; k++) sup[k] - sup[k - 1]];
     final hasCant = oStart > minOverhang || oEnd > minOverhang;
     final String name;
     final String why;
+    final supportText = supKinds.every((k) => k == 'column')
+        ? 'columns'
+        : supKinds.every((k) => k == 'beam')
+            ? 'beams'
+            : 'a column and a beam';
     if (sup.length == 2) {
       name = hasCant ? 'simple_cantilever' : 'simple';
       why = hasCant
-          ? 'two supports; cantilever ${oStart > minOverhang ? oStart.toStringAsFixed(2) : "0"} m at the start, '
+          ? 'two supports ($supportText); cantilever ${oStart > minOverhang ? oStart.toStringAsFixed(2) : "0"} m at the start, '
               '${oEnd > minOverhang ? oEnd.toStringAsFixed(2) : "0"} m at the end'
-          : 'two supports at the ends';
+          : 'two supports ($supportText)';
     } else {
       name = hasCant ? 'continuous_cantilever' : 'continuous';
-      why = '${sup.length} supports, ${spans.length} spans'
+      why = '${sup.length} supports ($supportText), ${spans.length} spans'
           '${hasCant ? ", cantilever ${oStart > minOverhang ? oStart.toStringAsFixed(2) : "0"}/${oEnd > minOverhang ? oEnd.toStringAsFixed(2) : "0"} m" : ""}';
     }
-    out.add(BeamCaseRow(i + 1, m, sup, spans,
+    out.add(BeamCaseRow(i + 1, m, sup, supKinds, spans,
         oStart > minOverhang ? oStart : 0, oEnd > minOverhang ? oEnd : 0, name, why));
   }
   return out;
+}
+
+// ------------------------------------------------------------- detailing engine
+// Turns a member and its code case into a bar list: every bar with its mark, its
+// diameter, its count, where it runs along the member, its lap and its cut point.
+// The sheets and the DXF writer both read this; nothing is drawn from anything else.
+class BarRun {
+  final String mark; // B1, T1 ...
+  final int dia; // mm
+  final int count;
+  final double fromM, toM; // along the member, metres from its start
+  final String role; // bottom | top | side
+  final String note;
+  const BarRun(this.mark, this.dia, this.count, this.fromM, this.toM, this.role, this.note);
+  double get lengthM => toM - fromM;
+}
+
+class MemberDetailing {
+  final int memberIndex;
+  final String caseName;
+  final List<double> spans;
+  final Map<String, double> ruleValues; // a, b, d, e ... in mm
+  final List<BarRun> bars;
+  final int stirrupDia;
+  final double stirrupSpacing;
+  final String notes;
+  const MemberDetailing(this.memberIndex, this.caseName, this.spans, this.ruleValues,
+      this.bars, this.stirrupDia, this.stirrupSpacing, this.notes);
+}
+
+/// Evaluate one printed rule such as "Max. 0.10 Ln1", "Min. 0.15 Ln",
+/// "Bigger of (12Ø or 25 cm)", "Max. 50 mm" against the member's real spans.
+/// Returns a length in millimetres. Nothing is invented: an unreadable rule
+/// returns null and the caller leaves that letter off the sheet.
+double? evalRule(String rule, List<double> spansM, int dia) {
+  final r = rule.replaceAll('Ø', 'D').replaceAll('ø', 'D');
+  final m = RegExp(r'(Max\.|Min\.)?\s*([0-9.]+)\s*(Ln[0-9]?)?').firstMatch(r);
+  final big = RegExp(r'Bigger of\s*\(?\s*([0-9.]+)\s*D\s*or\s*([0-9.]+)\s*cm', caseSensitive: false)
+      .firstMatch(r);
+  if (big != null) {
+    final byDia = double.parse(big.group(1)!) * dia;
+    final byCm = double.parse(big.group(2)!) * 10;
+    return math.max(byDia, byCm);
+  }
+  final plainMm = RegExp(r'([0-9.]+)\s*mm', caseSensitive: false).firstMatch(r);
+  if (plainMm != null && m == null) return double.parse(plainMm.group(1)!);
+  if (m == null) return null;
+  final coef = double.parse(m.group(2)!);
+  final lnTag = m.group(3);
+  if (lnTag == null) {
+    final mm = RegExp(r'([0-9.]+)\s*mm', caseSensitive: false).firstMatch(r);
+    return mm == null ? coef : double.parse(mm.group(1)!);
+  }
+  final idx = lnTag.length > 2 ? int.tryParse(lnTag.substring(2)) ?? 1 : 1;
+  final span = (idx - 1) < spansM.length ? spansM[idx - 1] : spansM.last;
+  return coef * span * 1000;
+}
+
+/// Detail one settled member to its case.
+MemberDetailing detailMember(BeamCaseRow row, DetailingCase kase,
+    {int bottomDia = 16,
+    int topDia = 16,
+    int stirrupDia = 10,
+    double stirrupSpacing = 200,
+    double cover = 40,
+    int barMin = 13,
+    int barMax = 25}) {
+  final spans = row.spans.isEmpty ? [row.length] : row.spans;
+  final rules = <String, double>{};
+  for (final rr in kase.rules) {
+    final v = evalRule(rr.rule, spans, topDia);
+    if (v != null) rules[rr.letter] = v;
+  }
+  final lap = math.max(12 * topDia.toDouble(), 250.0);
+  final bars = <BarRun>[];
+  final total = row.length;
+  // bottom: two bars running the member, plus the extra bars curtailed at the
+  // 0.40 L zone from each end (his zone C)
+  bars.add(BarRun('B1', bottomDia, 2, 0, total, 'bottom', 'full length, anchored ${lap.round()} mm past each support'));
+  final curtail = rules['d'] ?? (0.40 * spans.first * 1000);
+  if (total * 1000 > curtail * 2 + 500) {
+    bars.add(BarRun('B2', bottomDia, 2, curtail / 1000, total - curtail / 1000, 'bottom',
+        'curtailed at ${(curtail / 10).round() * 10} mm from each support (zone C)'));
+  }
+  // top: over each support, width from the case rule (a/b at an end, d/e at an
+  // interior support), never less than the lap
+  final a = rules['a'] ?? rules['h'] ?? (0.10 * spans.first * 1000);
+  final b = rules['b'] ?? rules['k'] ?? (0.15 * spans.first * 1000);
+  var markNo = 1;
+  var acc = 0.0;
+  for (var s = 0; s < row.supportTs.length; s++) {
+    final at = row.supportTs[s];
+    final isEnd = s == 0 || s == row.supportTs.length - 1;
+    final each = math.max(lap, isEnd ? a : b);
+    final from = math.max(0.0, at - each / 1000);
+    final to = math.min(total, at + each / 1000);
+    bars.add(BarRun('T${markNo++}', topDia, 2, from, to, 'top',
+        'over the ${isEnd ? "end" : "interior"} support, ${(each / 10).round() * 10} mm each side'));
+    acc += each;
+  }
+  return MemberDetailing(row.index, row.caseName, spans, rules, bars, stirrupDia, stirrupSpacing,
+      'lap the greater of 12 db or 25 cm; stirrups T$stirrupDia at ${stirrupSpacing.round()} mm');
 }
 
 // ---------------------------------------------------------------------------

@@ -11,13 +11,17 @@ void main() {
     final rep = analyseDxf(latin1.decode(f.readAsBytesSync()));
     final rows = assignBeamCases(rep);
     final counts = <String, int>{};
-    for (final r in rows) { counts[r.caseName] = (counts[r.caseName] ?? 0) + 1; }
-    print('lines ${rep.beams.length} members ${rows.length} columns ${rep.columns.length}');
-    print('CASES $counts');
-    final buf = StringBuffer('member,length_m,segments,supports,spans_m,cant_start_m,cant_end_m,case,reason\n');
+    final kinds = <String, int>{};
+    for (final r in rows) {
+      counts[r.caseName] = (counts[r.caseName] ?? 0) + 1;
+      kinds[r.endsKind] = (kinds[r.endsKind] ?? 0) + 1;
+    }
+    print('members ${rows.length} CASES $counts');
+    print('END KINDS $kinds');
+    final buf = StringBuffer('member,length_m,segments,supports,ends,spans_m,cant_start_m,cant_end_m,case,reason\n');
     for (final r in rows) {
       buf.writeln('M${r.index},${r.length.toStringAsFixed(2)},${r.member.segments},${r.supportTs.length},'
-          '"${r.spans.map((v) => v.toStringAsFixed(2)).join("+")}",'
+          '${r.endsKind},"${r.spans.map((v) => v.toStringAsFixed(2)).join("+")}",'
           '${r.overhangStart.toStringAsFixed(2)},${r.overhangEnd.toStringAsFixed(2)},'
           '${r.caseName},"${r.reason}"');
     }
