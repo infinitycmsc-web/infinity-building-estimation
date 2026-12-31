@@ -48,3 +48,20 @@ closure artefact to be debugged away. His beams stop at columns and often do not
 continue on the far side, so a beam inside a region is a slit rather than a
 divider, and the faces come out with 7 to 48 sides. The irregularity is his
 layout, and re-litigating it as a bug wastes the one thing we cannot get back.
+
+## One file, two floors, two systems
+
+plan3.dxf holds two drawings side by side, and Ahmed confirmed the reading: the
+left one is the solid slab floor (slabs on 0s12 at 12 cm and 0s14 at 14 cm, tiled
+with beams on 0b12 and 0b25), and the right one is a flat slab floor (a single
+0s20 outline, 13.00 x 24.15 m, with the openings in it, and no beams).
+
+How they are told apart, from what the drawing itself contains: a drawing with
+slab outlines and more than a few beams is a solid slab; a drawing with slab
+outlines and no beams is a flat slab. The file check names the system of every
+drawing it finds, so a file that holds two floors cannot be analysed as one.
+
+The flat slab drawing is parked as the first input to the flat slab engine, which
+is named and unavailable. It needs the column strip and middle strip widths, the
+moment split between them, a punching check at each column, and the drop or
+capital if his drawing shows one.
