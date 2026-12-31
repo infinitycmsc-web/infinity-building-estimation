@@ -64,8 +64,8 @@ class SheetP extends CustomPainter {
 
     var x = 400.0;
     var y = 168.0;
-    final heads = ['Col', 'section he drew', 'storeys it carries', 'used at 10', 'spare storeys', 'section at 10 (reference only)'];
-    final ws = [56.0, 120, 120, 110, 115, 330];
+    final heads = ['Col', 'section he drew', 'load kN', 'storeys it carries', 'used at 10', 'spare storeys'];
+    final ws = [56.0, 200, 130, 160, 130, 150];
     for (var i = 0; i < heads.length; i++) {
       txt(canvas, heads[i], 15, Colors.black, Offset(x, y), bold: true);
       x += ws[i];
@@ -77,11 +77,11 @@ class SheetP extends CustomPainter {
       final wall = (c.drawnB > 1.0 || c.drawnH > 1.0);
       final vals = [
         'C${c.index}',
-        '${(c.drawnB * 100).round()}x${(c.drawnH * 100).round()}',
+        '${(c.drawnB * 100).round()}x${(c.drawnH * 100).round()}${wall ? "  (wall segment)" : ""}',
+        c.n.toStringAsFixed(0),
         c.storeysDrawn > 200 ? 'no information' : c.storeysDrawn.toStringAsFixed(1),
         '${(c.utilDrawn * 100).toStringAsFixed(0)} %',
         c.storeysDrawn > 200 ? '-' : (c.storeysDrawn - 10).toStringAsFixed(1),
-        '${(c.derivedB * 100).round()}x${(c.derivedH * 100).round()}${wall ? "  wall segment, storey count not a column figure" : ""}',
       ];
       x = 400.0;
       for (var i = 0; i < vals.length; i++) {
@@ -99,14 +99,15 @@ class SheetP extends CustomPainter {
     }
     line('* storeys the drawn section carries: the drawn area x capacity, divided by this floor\'s own tributary load repeated. His sections are NOT changed.',
         sz: 14, col: Colors.black54, gap: 2);
-    line('   Where a column stops being enough, this column is the answer; the last column is a reference section and not a proposal.',
+    line('   Where a column stops being enough, this column is the answer. Axial only: the frame moment is not in it.',
         sz: 14, col: Colors.black54, gap: 2);
     line('   This is the slab load only, not a frame result. The frame moments are this floor\'s own and are added separately.',
         sz: 14, col: Colors.black54, gap: 12);
-    line('Derived section for 10 storeys, the number he gave: N = 10 x this floor\'s tributary load, capacity 0.35 fcu (Ac - As) + 0.67 fy As,',
+    line('Load: this floor\'s own tributary load from the closed gate below, times the 10 floors he gave.',
         sz: 14, col: Colors.black54, gap: 2);
-    line('   As = 1 % of the section, fcu 25, fy 350, drawn shape kept, rounded up to 50 mm.', sz: 14, col: Colors.black54, gap: 2);
-    line('The 250 mm side is a PRACTICAL FLOOR, not a code minimum, and it is what governs 28 of the 29 derived sections.',
+    line('   Storeys carried: the drawn area times capacity 0.35 fcu (Ac - As) + 0.67 fy As with As = 1 %, divided by that load.', sz: 14, col: Colors.black54, gap: 2);
+    line('(wall segment): the section is a wall drawn on the column layer - 110x47, 120x30, 130x30, 30x130, 80x30. Its storey count is a column formula applied to a wall, not a column figure.', sz: 14, col: Colors.black54, gap: 2);
+    line('No proposed section is on this sheet. A section is proposed only when the moment and slenderness are in it.',
         sz: 14, col: Colors.black54, gap: 12);
     line('Punching: perimeter at d/2 from the column face, u = 2(a + b) + pi d with d = 172 mm; beta = 1.15;',
         sz: 15, bold: true, gap: 2);
