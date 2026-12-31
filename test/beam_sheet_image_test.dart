@@ -33,8 +33,11 @@ class BeamTabP extends CustomPainter {
         'M+ = 1/8 wL2 simple, 1/14 wL2 end span, 1/16 wL2 interior span.',
         17, Colors.black54, const Offset(50, 62));
     txt(canvas, 'M- = wL2/10 where the member is in a continuous chain with a column at both ends: the same rule and the same test '
-        'as the column sheet, so the two agree.',
+        'as the column sheet, so the two agree. A simply supported member prints 0.0, not a dash.',
         17, Colors.black54, const Offset(50, 86));
+    txt(canvas, 'Every beam carries top steel: the greater of the moment requirement, a tenth of the bottom steel, or two bars. '
+        'A dash only ever means the member is not settled.',
+        17, Colors.black54, const Offset(50, 158));
     txt(canvas, 'Steel: ECP singly reinforced, b = 250 mm, fcu 25, fy 350, cover 40. As,min = 0.25 % b h. '
         'Links 8 mm two legs, vc = 0.16 sqrt(fcu/1.5), vmax = 0.70 sqrt(fcu/1.5), spacing max 200 mm.',
         17, Colors.black54, const Offset(50, 110));
@@ -44,7 +47,7 @@ class BeamTabP extends CustomPainter {
         'As+ mm2', 'bottom', 'As- mm2', 'top', 'V kN', 'links'];
     final ws = <double>[70, 130, 60, 100, 60, 80, 80, 80, 80, 80, 80, 70, 70, 110];
     var x = 50.0;
-    const y0 = 176.0;
+    const y0 = 194.0;
     for (var i = 0; i < heads.length; i++) {
       txt(canvas, heads[i], 17, Colors.black, Offset(x, y0), bold: true);
       x += ws[i];
@@ -61,10 +64,10 @@ class BeamTabP extends CustomPainter {
         b.tributary.toStringAsFixed(2),
         b.wLine.toStringAsFixed(1),
         b.mPos.toStringAsFixed(1),
-        b.mNeg > 0 ? b.mNeg.toStringAsFixed(1) : '-',
+        b.mNeg.toStringAsFixed(1),
         b.asBottom.toStringAsFixed(0),
         b.barsBottom,
-        b.mNeg > 0 ? b.asTop.toStringAsFixed(0) : '-',
+        b.asTop.toStringAsFixed(0),
         b.barsTop,
         b.shear.toStringAsFixed(1),
         'T${b.linkDia}@${b.linkSpacing.round()}',
@@ -109,7 +112,7 @@ void main() {
     final fontData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
     await (FontLoader('Amiri')..addFont(Future.value(fontData))).load();
     const cw = 1480.0;
-    final ch = 320.0 + beams.length * 27 + 90 + out.length * 24 + 60;
+    final ch = 340.0 + beams.length * 27 + 90 + out.length * 24 + 60;
     final key = GlobalKey();
     tester.view.physicalSize = Size(cw, ch);
     tester.view.devicePixelRatio = 1.0;
