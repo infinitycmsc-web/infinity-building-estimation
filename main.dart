@@ -11727,6 +11727,49 @@ int floorsAboveGroup(ColumnGroup g, int topFloor) => math.max(0, topFloor - g.hi
   return longIsB ? (b: reduced, h: h, atFloor: atFloor) : (b: b, h: reduced, atFloor: atFloor);
 }
 
+
+/// One row per floor group: the floors above it, the cumulative axial on the
+/// governing column, the section his step gives at that group, and that
+/// section's utilisation under that axial load. AXIAL ONLY - the moment is not
+/// in this row, and the row says so. The moment adds columns to these rows
+/// rather than replacing them.
+class ColumnGroupRow {
+  final String label;
+  final int floorsAbove;
+  final double n; // kN on the governing column at this group
+  final double b, h; // his stepped section, metres
+  final bool atFloor;
+  final double nCap, utilisation;
+  const ColumnGroupRow(this.label, this.floorsAbove, this.n, this.b, this.h, this.atFloor,
+      this.nCap, this.utilisation);
+  double get spare => nCap - n;
+}
+
+List<ColumnGroupRow> columnGroupTable(FlatSlabInput inp, List<PunchingCheck> punch,
+    {required int topFloor,
+    double fcu = 25,
+    double fy = 350,
+    double steelRatio = 0.01,
+    double step = 0.10,
+    double minSide = 0.25}) {
+  final groups = columnGroups(topFloor);
+  // the governing column is the one carrying the most at this floor
+  final worst = punch.reduce((a, b) => a.n >= b.n ? a : b);
+  final perFloor = worst.n;
+  final capPerMm2 = 0.35 * fcu * (1 - steelRatio) + 0.67 * fy * steelRatio;
+  final out = <ColumnGroupRow>[];
+  for (var i = 0; i < groups.length; i++) {
+    final g = groups[i];
+    final above = floorsAboveGroup(g, topFloor);
+    final n = perFloor * (above + 1);
+    final sec = steppedSection(worst.a, worst.b, i, step: step, minSide: minSide);
+    final ac = sec.b * 1000 * sec.h * 1000;
+    final nCap = capPerMm2 * ac / 1000;
+    out.add(ColumnGroupRow(g.label, above, n, sec.b, sec.h, sec.atFloor, nCap, n / nCap));
+  }
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
