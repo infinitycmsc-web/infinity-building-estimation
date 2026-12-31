@@ -64,8 +64,8 @@ class SheetP extends CustomPainter {
 
     var x = 400.0;
     var y = 168.0;
-    final heads = ['Col', 'section he drew', 'storeys it carries', 'used at 10 floors', 'storeys left', 'section at 10 (reference only)'];
-    final ws = [56.0, 110, 110, 100, 105, 330];
+    final heads = ['Col', 'section he drew', 'storeys it carries', 'used at 10', 'spare storeys', 'section at 10 (reference only)'];
+    final ws = [56.0, 120, 120, 110, 115, 330];
     for (var i = 0; i < heads.length; i++) {
       txt(canvas, heads[i], 15, Colors.black, Offset(x, y), bold: true);
       x += ws[i];
