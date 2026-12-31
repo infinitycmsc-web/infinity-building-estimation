@@ -8,7 +8,8 @@ void main() {
   test('columns', () async {
     final rep = analyseDxf(latin1.decode(File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync()));
     final rows = assignBeamCases(rep);
-    final cols = designColumnsFromFrames(rep, rows);
+    final chains = buildChains(rows, rep);
+    final cols = designColumnsFromFrames(rep, rows, chains: chains);
     final set = panelsFromSlabLayers(rep);
     var minX = double.infinity, maxX = -double.infinity;
     for (final p in set.panels) { minX = minX < p.minX ? minX : p.minX; maxX = maxX > p.maxX ? maxX : p.maxX; }

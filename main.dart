@@ -10254,6 +10254,88 @@ List<SlabPanel> findSlabPanels(List<BeamMember> members,
 
 
 
+
+// ------------------------------------------------------------ continuity chains
+// His drawing splits a beam at every column, but the structure is one beam over
+// those supports. Members that are collinear and meet at the same column are
+// joined into one chain; a chain of two or more is continuous and its interior
+// supports carry a real moment. A chain of one stays simply supported.
+class BeamChain {
+  final int index;
+  final List<int> rows; // 1-based BeamCaseRow indices
+  final int spans;
+  final double length;
+  const BeamChain(this.index, this.rows, this.spans, this.length);
+  bool get continuous => rows.length > 1;
+}
+
+List<BeamChain> buildChains(List<BeamCaseRow> rows, DxfReport rep,
+    {double angleTol = 3.0, double offTol = 0.15, double colTol = 0.9}) {
+  final parent = List<int>.generate(rows.length, (i) => i);
+  int find(int a) {
+    while (parent[a] != a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  }
+
+  void union(int a, int b) {
+    final ra = find(a), rb = find(b);
+    if (ra != rb) parent[rb] = ra;
+  }
+
+  bool nearColumn(double x, double y) {
+    for (final c in rep.columns) {
+      if (math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2)) < colTol) return true;
+    }
+    return false;
+  }
+
+  for (var i = 0; i < rows.length; i++) {
+    final a = rows[i].member;
+    final al = a.length;
+    if (al < 1e-6) continue;
+    final aux = (a.x2 - a.x1) / al, auy = (a.y2 - a.y1) / al;
+    final anx = -auy, any = aux;
+    final aoff = a.x1 * anx + a.y1 * any;
+    for (var j = i + 1; j < rows.length; j++) {
+      final b = rows[j].member;
+      final bl = b.length;
+      if (bl < 1e-6) continue;
+      final bux = (b.x2 - b.x1) / bl, buy = (b.y2 - b.y1) / bl;
+      var dot = aux * bux + auy * buy;
+      if (dot < 0) dot = -dot;
+      final da = math.acos(dot.clamp(-1.0, 1.0)) * 180 / math.pi;
+      if (da > angleTol) continue;
+      final o1 = b.x1 * anx + b.y1 * any - aoff;
+      final o2 = b.x2 * anx + b.y2 * any - aoff;
+      if (o1.abs() > offTol || o2.abs() > offTol) continue;
+      // they must meet at a shared column
+      final meets = <bool>[
+        nearColumn(a.x1, a.y1) && (math.sqrt(math.pow(b.x1 - a.x1, 2) + math.pow(b.y1 - a.y1, 2)) < colTol * 2 ||
+            math.sqrt(math.pow(b.x2 - a.x1, 2) + math.pow(b.y2 - a.y1, 2)) < colTol * 2),
+        nearColumn(a.x2, a.y2) && (math.sqrt(math.pow(b.x1 - a.x2, 2) + math.pow(b.y1 - a.y2, 2)) < colTol * 2 ||
+            math.sqrt(math.pow(b.x2 - a.x2, 2) + math.pow(b.y2 - a.y2, 2)) < colTol * 2),
+      ];
+      if (meets.any((e) => e)) union(i, j);
+    }
+  }
+  final groups = <int, List<int>>{};
+  for (var i = 0; i < rows.length; i++) {
+    groups.putIfAbsent(find(i), () => []).add(i);
+  }
+  final out = <BeamChain>[];
+  for (final g in groups.values) {
+    var len = 0.0;
+    for (final i in g) {
+      len += rows[i].member.length;
+    }
+    out.add(BeamChain(out.length + 1, [for (final i in g) rows[i].index], g.length, len));
+  }
+  return out;
+}
+
 // ------------------------------------------------------------- column design
 // The moment at a column comes from the beams that frame into it, by the cases
 // already used on the beam sheet; it is shared between the column above and the
@@ -10280,7 +10362,8 @@ class ColumnResult {
 
 /// Design every column of the floor from the members that frame into it.
 List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows,
-    {double wuSlab = 10.90,
+    {List<BeamChain> chains = const [],
+    double wuSlab = 10.90,
     double fcu = 25,
     double fy = 350,
     double cover = 40,
@@ -10337,8 +10420,23 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
       final vEnd = wLine * span / 2;
       n += vEnd;
       reactions.add('M${r.index} V ${vEnd.toStringAsFixed(1)}');
-      // end moment only where the member is continuous over the support
-      final cont = r.caseName.startsWith('continuous');
+      // end moment only where the member is part of a continuous chain and this
+      // column is one of that chain's interior supports
+      var cont = false;
+      for (final ch in chains) {
+        if (!ch.rows.contains(r.index) || !ch.continuous) continue;
+        // the member's far end must also land on a column for this to be interior
+        final m2 = r.member;
+        final d1 = math.sqrt(math.pow(m2.x1 - c.cx, 2) + math.pow(m2.y1 - c.cy, 2));
+        final fx = d1 < 0.9 ? m2.x2 : m2.x1, fy = d1 < 0.9 ? m2.y2 : m2.y1;
+        for (final cc in rep.columns) {
+          if (math.sqrt(math.pow(cc.cx - fx, 2) + math.pow(cc.cy - fy, 2)) < 0.9) {
+            cont = true;
+            break;
+          }
+        }
+        if (cont) break;
+      }
       final mEnd = cont ? endMomentFactor * wLine * span * span : 0.0;
       mTotal += mEnd;
       final ib = math.pow(r.member.width <= 0 ? 0.25 : 0.25, 1) * 0.0 + 0.25 * math.pow(0.5, 3) / 12;
