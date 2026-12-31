@@ -204,7 +204,7 @@ void main() {
     final inp = readFlatSlab(analyseDxfWindow(text, minX: 45, maxX: 70, minY: -5, maxY: 35))!;
     print('window call: ${inp.width.toStringAsFixed(2)} x ${inp.height.toStringAsFixed(2)}  columns ${inp.columns.length}  openings ${inp.openings.length}');
     const q = 10900.0, e = 25e9, nu = 0.2;
-    for (final h in [1.0, 0.75]) {
+    for (final h in [0.5, 0.4]) {
       final nx = (inp.width / h).round(), ny = (inp.height / h).round();
       final dx = inp.width / nx, dy = inp.height / ny;
       final nd = (nx + 1) * (ny + 1);
@@ -296,79 +296,91 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 8)));
 }
 
-/// returns [wmax, totalReaction(N), iterations]
+/// matrix-free: the element stiffness is built once and the matvec is a loop
+/// over elements, so the mesh can be refined without a dense global matrix.
 List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
     double q, double t, double eMod, double nu, Set<int> fixed,
     List<List<double>> momentOut, double x0, double y0) {
   final d = eMod * t * t * t / (12 * (1 - nu * nu));
   final a = a2 / 2, b = b2 / 2;
   final dof = nd * 3;
-  final K = List<List<double>>.generate(dof, (_) => List<double>.filled(dof, 0.0));
-  final f = List<double>.filled(dof, 0.0);
   final gp = [-1 / math.sqrt(3), 1 / math.sqrt(3)];
   final Db = [[1.0, nu, 0.0], [nu, 1.0, 0.0], [0.0, 0.0, (1 - nu) / 2]];
   final ke = List<List<double>>.generate(12, (_) => List<double>.filled(12, 0.0));
   final fe = List<double>.filled(12, 0.0);
+  final Nc = acm(D2(0, 1, 0), D2(0, 0, 1), a, b);
   for (final g1 in gp) {
     for (final g2 in gp) {
       final Nv = acm(D2(g1, 1, 0), D2(g2, 0, 1), a, b);
       final B = [for (final n in Nv) [n.xx / (a * a), n.yy / (b * b), 2 * n.xy / (a * b)]];
       for (var i = 0; i < 12; i++) {
         for (var j = 0; j < 12; j++) {
-          var s = 0.0;
+          var sum = 0.0;
           for (var r = 0; r < 3; r++) {
             for (var c = 0; c < 3; c++) {
-              s += B[i][r] * Db[r][c] * B[j][c];
+              sum += B[i][r] * Db[r][c] * B[j][c];
             }
           }
-          ke[i][j] += s * d * a * b;
+          ke[i][j] += sum * d * a * b;
         }
         fe[i] += q * Nv[i].v * a * b;
       }
     }
   }
+  final maps = <List<int>>[];
   for (final nodes in el) {
     final map = <int>[];
     for (final n in nodes) { map.addAll([n * 3, n * 3 + 1, n * 3 + 2]); }
-    for (var i = 0; i < 12; i++) {
-      f[map[i]] += fe[i];
-      for (var j = 0; j < 12; j++) { K[map[i]][map[j]] += ke[i][j]; }
-    }
+    maps.add(map);
+  }
+  final f = List<double>.filled(dof, 0.0);
+  for (final map in maps) {
+    for (var i = 0; i < 12; i++) { f[map[i]] += fe[i]; }
   }
   final cons = <int>{};
-  final savedRows = <int, List<double>>{};
   final savedF = <int, double>{};
   for (final n in fixed) {
     final r0 = n * 3;
-    savedRows[r0] = List<double>.from(K[r0]);
-    savedF[r0] = f[r0];
-    for (var c = 0; c < dof; c++) { K[r0][c] = 0; }
-    K[r0][r0] = 1;
-    f[r0] = 0;
     cons.add(r0);
-  }
-  final u = List<double>.filled(dof, 0.0);
-  double dot(List<double> x, List<double> y) {
-    var s = 0.0;
-    for (var i = 0; i < x.length; i++) { s += x[i] * y[i]; }
-    return s;
+    savedF[r0] = f[r0];
+    f[r0] = 0;
   }
   List<double> mv(List<double> x) {
     final out = List<double>.filled(dof, 0.0);
-    for (var i = 0; i < dof; i++) {
-      if (cons.contains(i)) { out[i] = x[i]; continue; }
-      var s = 0.0;
-      final row = K[i];
-      for (var j = 0; j < dof; j++) { if (row[j] != 0) s += row[j] * x[j]; }
-      out[i] = s;
+    for (final map in maps) {
+      for (var i = 0; i < 12; i++) {
+        var sum = 0.0;
+        final row = ke[i];
+        for (var j = 0; j < 12; j++) { sum += row[j] * x[map[j]]; }
+        out[map[i]] += sum;
+      }
+    }
+    for (final r0 in cons) { out[r0] = x[r0]; }
+    return out;
+  }
+  List<double> mvRaw(List<double> x) {
+    final out = List<double>.filled(dof, 0.0);
+    for (final map in maps) {
+      for (var i = 0; i < 12; i++) {
+        var sum = 0.0;
+        final row = ke[i];
+        for (var j = 0; j < 12; j++) { sum += row[j] * x[map[j]]; }
+        out[map[i]] += sum;
+      }
     }
     return out;
   }
+  double dot(List<double> p1, List<double> p2) {
+    var sum = 0.0;
+    for (var i = 0; i < p1.length; i++) { sum += p1[i] * p2[i]; }
+    return sum;
+  }
+  final u = List<double>.filled(dof, 0.0);
   final r = List<double>.from(f), p = List<double>.from(r);
   var rs = dot(r, r);
   final rs0 = rs;
   var it = 0;
-  for (it = 0; it < 5000 && rs > 1e-20 * rs0; it++) {
+  for (it = 0; it < 5000 && rs > 1e-18 * rs0; it++) {
     final Ap = mv(p);
     final al = rs / dot(p, Ap);
     for (var i = 0; i < dof; i++) { u[i] += al * p[i]; r[i] -= al * Ap[i]; }
@@ -377,35 +389,23 @@ List<double> solveMesh(List<List<int>> el, int nd, int nx, double a2, double b2,
     for (var i = 0; i < dof; i++) { p[i] = r[i] + be * p[i]; }
     rs = rsN;
   }
-  // reaction at a support = the load applied there minus the internal force the
-  // plate delivers to it, using the original row and the original load
+  // reactions: load applied at the support minus the internal force delivered there
+  final ku = mvRaw(u);
   var reaction = 0.0;
-  for (final r0 in cons) {
-    final row = savedRows[r0]!;
-    var s = 0.0;
-    for (var j = 0; j < dof; j++) { if (row[j] != 0) s += row[j] * u[j]; }
-    reaction += savedF[r0]! - s;
-  }
+  for (final r0 in cons) { reaction += savedF[r0]! - ku[r0]; }
   var wm = 0.0;
   for (var n = 0; n < nd; n++) { if (u[n * 3].abs() > wm) wm = u[n * 3].abs(); }
-  // reaction = load applied at the support minus the internal force delivered
-  // there, so it is already positive upward and is returned as it is
-  // moments at element centres: kappa = B u_e, M = Db kappa in N.m/m, /1000 for kN.m/m
   var mxMax = 0.0, myMax = 0.0;
-  for (final nodes in el) {
-    final map = <int>[];
-    for (final n in nodes) { map.addAll([n * 3, n * 3 + 1, n * 3 + 2]); }
-    final ue = [for (final m in map) u[m]];
-    final Nv = acm(D2(0, 1, 0), D2(0, 0, 1), a, b);
-    final B = [for (final n in Nv) [n.xx / (a * a), n.yy / (b * b), 2 * n.xy / (a * b)]];
+  for (var e = 0; e < maps.length; e++) {
+    final ue = [for (final m in maps[e]) u[m]];
+    final B = [for (final n in Nc) [n.xx / (a * a), n.yy / (b * b), 2 * n.xy / (a * b)]];
     var kx = 0.0, ky = 0.0;
     for (var i = 0; i < 12; i++) { kx += B[i][0] * ue[i]; ky += B[i][1] * ue[i]; }
     final mx = (d * (kx + nu * ky)).abs() / 1000;
     final my = (d * (ky + nu * kx)).abs() / 1000;
     if (mx > mxMax) mxMax = mx;
     if (my > myMax) myMax = my;
-    // remember where each element moment sits, so it can be averaged over a column
-    final ci = nodes[0] % (nx + 1), cj = nodes[0] ~/ (nx + 1);
+    final ci = el[e][0] % (nx + 1), cj = el[e][0] ~/ (nx + 1);
     momentOut.add([x0 + (ci + 0.5) * a2, y0 + (cj + 0.5) * b2, mx, my]);
   }
   return [wm, reaction, it.toDouble(), mxMax, myMax];
