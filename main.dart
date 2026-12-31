@@ -10726,6 +10726,354 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
   return out;
 }
 
+
+// ---------------------------------------------------------------- flat slab
+// A flat slab is not a solid slab with the beams left out: there are no beams,
+// so the moment is the panel moment w L2 Ln^2 / 8, split between the support
+// and the span and then between the column strip and the middle strip, and the
+// floor is checked for punching at every column. Nothing here is taken from the
+// solid slab engine and nothing from it is printed with a flat slab label.
+class FlatSlabOpening {
+  final double minX, maxX, minY, maxY, area;
+  const FlatSlabOpening(this.minX, this.maxX, this.minY, this.maxY, this.area);
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+  double get cx => (minX + maxX) / 2;
+  double get cy => (minY + maxY) / 2;
+}
+
+/// What the flat slab drawing holds, read from the drawing and nothing else.
+class FlatSlabInput {
+  final List<List<double>> outline;
+  final double area, thickness, minX, maxX, minY, maxY;
+  final List<DxfEnt> columns;
+  final List<FlatSlabOpening> openings;
+  final List<double> xLines, yLines;
+  final String source;
+  const FlatSlabInput(this.outline, this.area, this.thickness, this.minX, this.maxX,
+      this.minY, this.maxY, this.columns, this.openings, this.xLines, this.yLines,
+      this.source);
+  double get width => maxX - minX;
+  double get height => maxY - minY;
+  double get boxArea => width * height;
+  bool inside(double x, double y) {
+    var c = false;
+    for (var i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      final xi = outline[i][0], yi = outline[i][1], xj = outline[j][0], yj = outline[j][1];
+      if (((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c;
+    }
+    return c;
+  }
+}
+
+/// Group near-equal coordinates into column lines.
+List<double> _clusterLines(List<double> v, {double tol = 0.35}) {
+  if (v.isEmpty) return const [];
+  final s = [...v]..sort();
+  final out = <double>[s.first];
+  var sum = s.first;
+  var n = 1;
+  for (var i = 1; i < s.length; i++) {
+    if (s[i] - out.last <= tol) {
+      sum += s[i];
+      n++;
+      out[out.length - 1] = sum / n;
+    } else {
+      out.add(s[i]);
+      sum = s[i];
+      n = 1;
+    }
+  }
+  return out;
+}
+
+/// Read the flat slab floor out of a report: the one closed 20 cm outline, the
+/// columns and the openings inside it.
+FlatSlabInput? readFlatSlab(DxfReport rep, {String source = ''}) {
+  DxfSlabInfo? outline;
+  for (final s in rep.slabs) {
+    if (s.thickness < 0.18 || s.pts.length < 3) continue;
+    if (outline == null || s.area > outline.area) outline = s;
+  }
+  if (outline == null) return null;
+  var mnX = double.infinity, mxX = -double.infinity, mnY = double.infinity, mxY = -double.infinity;
+  for (final p in outline.pts) {
+    mnX = math.min(mnX, p[0]);
+    mxX = math.max(mxX, p[0]);
+    mnY = math.min(mnY, p[1]);
+    mxY = math.max(mxY, p[1]);
+  }
+  bool inside(double x, double y) {
+    var c = false;
+    for (var i = 0, j = outline!.pts.length - 1; i < outline.pts.length; j = i++) {
+      final xi = outline.pts[i][0], yi = outline.pts[i][1];
+      final xj = outline.pts[j][0], yj = outline.pts[j][1];
+      if (((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c;
+    }
+    return c;
+  }
+
+  final cols = [
+    for (final c in rep.columns)
+      if (inside(c.cx, c.cy)) c
+  ];
+  final openings = <FlatSlabOpening>[];
+  for (final v in rep.voids) {
+    var a = double.infinity, b = -double.infinity, cc = double.infinity, d = -double.infinity;
+    for (final p in v.pts) {
+      a = math.min(a, p[0]);
+      b = math.max(b, p[0]);
+      cc = math.min(cc, p[1]);
+      d = math.max(d, p[1]);
+    }
+    if (!inside((a + b) / 2, (cc + d) / 2)) continue;
+    openings.add(FlatSlabOpening(a, b, cc, d, v.area));
+  }
+  return FlatSlabInput(outline.pts, outline.area, outline.thickness, mnX, mxX, mnY, mxY,
+      cols, openings, _clusterLines([for (final c in cols) c.cx]),
+      _clusterLines([for (final c in cols) c.cy]), source);
+}
+
+class FlatSlabPanel {
+  final int index;
+  final double x1, x2, y1, y2;
+  final int corners; // how many of the four corners carry a column
+  final bool designed;
+  final String reason;
+  // direction x: bending across the span lx, strip width across ly
+  final double lx, ly, wu;
+  final double m0x, negX, posX, mNegColX, mNegMidX, mPosColX, mPosMidX;
+  final double colStripX, midStripX;
+  final double m0y, negY, posY, mNegColY, mNegMidY, mPosColY, mPosMidY;
+  final double colStripY, midStripY;
+  const FlatSlabPanel(this.index, this.x1, this.x2, this.y1, this.y2, this.corners,
+      this.designed, this.reason, this.lx, this.ly, this.wu, this.m0x, this.negX,
+      this.posX, this.mNegColX, this.mNegMidX, this.mPosColX, this.mPosMidX,
+      this.colStripX, this.midStripX, this.m0y, this.negY, this.posY, this.mNegColY,
+      this.mNegMidY, this.mPosColY, this.mPosMidY, this.colStripY, this.midStripY);
+  double get area => (x2 - x1) * (y2 - y1);
+}
+
+/// Direct design method on the bays his columns actually frame.
+///
+/// M0 = w L2 Ln^2 / 8 per direction. Interior panel: 65 % of M0 to the support,
+/// 35 % to the span. Column strip takes 75 % of the support moment and 55 % of
+/// the span moment, the rest goes to the middle strip. The column strip is
+/// 0.25 L each side of the column line, so 0.5 L wide, and the middle strip is
+/// what is left. Those proportions are the direct design method's; no clause
+/// number is printed on the sheet because his guide has not been read for this
+/// table, and a number that was not read does not go on a sheet.
+List<FlatSlabPanel> flatSlabPanels(FlatSlabInput inp,
+    {double wu = 10.90,
+    double negFrac = 0.65,
+    double posFrac = 0.35,
+    double colNegFrac = 0.75,
+    double colPosFrac = 0.55,
+    double columnTol = 0.45}) {
+  final out = <FlatSlabPanel>[];
+  var k = 0;
+  for (var i = 0; i + 1 < inp.xLines.length; i++) {
+    for (var j = 0; j + 1 < inp.yLines.length; j++) {
+      k++;
+      final x1 = inp.xLines[i], x2 = inp.xLines[i + 1];
+      final y1 = inp.yLines[j], y2 = inp.yLines[j + 1];
+      final lx = x2 - x1, ly = y2 - y1;
+      var corners = 0;
+      for (final c in [
+        [x1, y1],
+        [x2, y1],
+        [x1, y2],
+        [x2, y2]
+      ]) {
+        for (final col in inp.columns) {
+          if ((col.cx - c[0]).abs() <= columnTol && (col.cy - c[1]).abs() <= columnTol) {
+            corners++;
+            break;
+          }
+        }
+      }
+      final midX = (x1 + x2) / 2, midY = (y1 + y2) / 2;
+      final onFloor = inp.inside(midX, midY);
+      final m0x = wu * ly * lx * lx / 8;
+      final m0y = wu * lx * ly * ly / 8;
+      final negX = negFrac * m0x, posX = posFrac * m0x;
+      final negY = negFrac * m0y, posY = posFrac * m0y;
+      final colX = 0.5 * ly, midXw = ly - colX;
+      final colY = 0.5 * lx, midYw = lx - colY;
+      final designed = corners == 4 && onFloor;
+      final reason = designed
+          ? ''
+          : (corners < 4
+              ? 'only $corners of the four corners carry a column'
+              : 'the bay is outside the floor outline');
+      out.add(FlatSlabPanel(k, x1, x2, y1, y2, corners, designed, reason, lx, ly, wu,
+          m0x, negX, posX, colNegFrac * negX / colX, (1 - colNegFrac) * negX / midXw,
+          colPosFrac * posX / colX, (1 - colPosFrac) * posX / midXw, colX, midXw,
+          m0y, negY, posY, colNegFrac * negY / colY, (1 - colNegFrac) * negY / midYw,
+          colPosFrac * posY / colY, (1 - colPosFrac) * posY / midYw, colY, midYw));
+    }
+  }
+  return out;
+}
+
+/// Whether the direct design method may be used on this drawing at all. Three
+/// conditions, each answered with his own numbers, printed on the sheet whether
+/// it passes or fails. A method used outside its conditions produces a number
+/// nobody can defend, so the check comes before the design.
+class DdmCondition {
+  final String name;
+  final String value;
+  final bool pass;
+  const DdmCondition(this.name, this.value, this.pass);
+}
+
+List<DdmCondition> flatSlabApplicability(FlatSlabInput inp, {double lineTol = 0.75}) {
+  // the spans that matter are the real ones, measured from each column to the
+  // nearest column beside it, not the gaps between clustered lines
+  final xSpans = <double>[];
+  final ySpans = <double>[];
+  for (final c in inp.columns) {
+    var bx = double.infinity, by = double.infinity;
+    for (final o in inp.columns) {
+      if (identical(o, c)) continue;
+      final dx = (o.cx - c.cx).abs(), dy = (o.cy - c.cy).abs();
+      if (dy < 1.5 && dx > 0.1 && dx < bx) bx = dx;
+      if (dx < 1.5 && dy > 0.1 && dy < by) by = dy;
+    }
+    if (bx.isFinite) xSpans.add(bx);
+    if (by.isFinite) ySpans.add(by);
+  }
+  final allSpans = [...xSpans, ...ySpans];
+  final longest = allSpans.isEmpty ? 0.0 : allSpans.reduce(math.max);
+  final shortest = allSpans.isEmpty ? 0.0 : allSpans.reduce(math.min);
+  final xs = _clusterLines([for (final c in inp.columns) c.cx], tol: lineTol);
+  final ys = _clusterLines([for (final c in inp.columns) c.cy], tol: lineTol);
+  final out = <DdmCondition>[];
+  out.add(DdmCondition(
+      'at least three spans in each direction',
+      'x: ${xs.length} column lines, ${xSpans.length} spans measured; y: ${ys.length} lines, ${ySpans.length} spans',
+      xSpans.length >= 3 && ySpans.length >= 3));
+  out.add(DdmCondition(
+      'longer span no more than twice the shorter, in every panel',
+      'real spans run ${shortest.toStringAsFixed(2)} m to ${longest.toStringAsFixed(2)} m, '
+          'a ratio of ${shortest <= 0 ? 0 : (longest / shortest).toStringAsFixed(2)}',
+      shortest > 0 && longest / shortest <= 2));
+  var worstOff = 0.0;
+  for (final c in inp.columns) {
+    var dx = double.infinity, dy = double.infinity;
+    for (final l in xs) {
+      dx = math.min(dx, (c.cx - l).abs());
+    }
+    for (final l in ys) {
+      dy = math.min(dy, (c.cy - l).abs());
+    }
+    worstOff = math.max(worstOff, math.max(dx, dy));
+  }
+  out.add(DdmCondition(
+      'column offset from the panel line no more than a tenth of the span',
+      'worst column sits ${worstOff.toStringAsFixed(2)} m off the line; a tenth of the shortest span '
+          'is ${(0.10 * shortest).toStringAsFixed(2)} m',
+      worstOff <= 0.10 * shortest));
+  final panels = flatSlabPanels(inp);
+  final four = panels.where((p) => p.corners == 4).length;
+  out.add(DdmCondition(
+      'a panel matrix bounded by four columns',
+      'bays formed on the column lines: ${panels.length}, of which $four carry a column at all four corners',
+      four >= panels.length * 0.8));
+  return out;
+}
+
+class PunchingCheck {
+  final int index;
+  final double cx, cy, a, b, d, uFull, uUsed, n, beta, q, qCap;
+  final String note;
+  const PunchingCheck(this.index, this.cx, this.cy, this.a, this.b, this.d, this.uFull,
+      this.uUsed, this.n, this.beta, this.q, this.qCap, this.note);
+  bool get passes => q <= qCap;
+  double get ratio => qCap <= 0 ? 0 : q / qCap;
+  double get extraPerim => q <= qCap ? 0 : 0;
+}
+
+/// Punching at every column. The critical perimeter is taken at d/2 from the
+/// column face: u = 2(a + b) + pi d. An opening that cuts the perimeter takes
+/// its length off u, and the reduced perimeter is what the stress is computed
+/// with. The load is the column's tributary area times w, and the moment
+/// transfer factor beta is printed.
+List<PunchingCheck> punchingChecks(FlatSlabInput inp,
+    {double wu = 10.90,
+    double fcu = 25,
+    double gammaC = 1.5,
+    double cover = 20,
+    double barDia = 16,
+    double beta = 1.15}) {
+  final d = inp.thickness * 1000 - cover - barDia / 2;
+  final qCap = 0.316 * math.sqrt(fcu / gammaC);
+  final out = <PunchingCheck>[];
+  for (var i = 0; i < inp.columns.length; i++) {
+    final c = inp.columns[i];
+    final a = (c.maxX - c.minX) * 1000, b = (c.maxY - c.minY) * 1000;
+    // tributary: half the clear distance to the nearest column on each side,
+    // taken from the columns themselves and not from a grid this drawing does
+    // not have
+    double nearestBelow(double v, bool inX) {
+      var best = double.infinity;
+      for (final o in inp.columns) {
+        if (identical(o, c)) continue;
+        final u = inX ? o.cx : o.cy;
+        final other = inX ? (o.cy - c.cy).abs() : (o.cx - c.cx).abs();
+        if (other > 3.0) continue; // not in the same band
+        if (u < v - 0.05 && v - u < best) best = v - u;
+      }
+      return best.isFinite ? best : 0;
+    }
+
+    double nearestAbove(double v, bool inX) {
+      var best = double.infinity;
+      for (final o in inp.columns) {
+        if (identical(o, c)) continue;
+        final u = inX ? o.cx : o.cy;
+        final other = inX ? (o.cy - c.cy).abs() : (o.cx - c.cx).abs();
+        if (other > 3.0) continue;
+        if (u > v + 0.05 && u - v < best) best = u - v;
+      }
+      return best.isFinite ? best : 0;
+    }
+
+    final tx = (nearestBelow(c.cx, true) + nearestAbove(c.cx, true)) / 2;
+    final ty = (nearestBelow(c.cy, false) + nearestAbove(c.cy, false)) / 2;
+    final trib = tx * ty;
+    final n = wu * trib;
+    final uFull = 2 * (a + b) + math.pi * d;
+    // an opening that cuts the critical perimeter takes its length off it
+    var cut = 0.0;
+    final px1 = c.cx * 1000 - a / 2 - d / 2, px2 = c.cx * 1000 + a / 2 + d / 2;
+    final py1 = c.cy * 1000 - b / 2 - d / 2, py2 = c.cy * 1000 + b / 2 + d / 2;
+    for (final o in inp.openings) {
+      final ox1 = o.minX * 1000, ox2 = o.maxX * 1000, oy1 = o.minY * 1000, oy2 = o.maxY * 1000;
+      // the opening has to reach the perimeter rectangle at all; being far in
+      // either direction means it does not touch it
+      if (ox1 > px2 || ox2 < px1 || oy1 > py2 || oy2 < py1) continue;
+      double overlap(double a1, double a2, double b1, double b2) =>
+          math.max(0.0, math.min(a2, b2) - math.max(a1, b1));
+      // a side is cut only when the opening crosses that side's own line
+      if (oy1 <= py1 && oy2 >= py1) cut += overlap(ox1, ox2, px1, px2);
+      if (oy1 <= py2 && oy2 >= py2) cut += overlap(ox1, ox2, px1, px2);
+      if (ox1 <= px1 && ox2 >= px1) cut += overlap(oy1, oy2, py1, py2);
+      if (ox1 <= px2 && ox2 >= px2) cut += overlap(oy1, oy2, py1, py2);
+      cut = math.min(cut, uFull * 0.75);
+    }
+    final uUsed = math.max(uFull - cut, uFull * 0.25);
+    final q = beta * n * 1000 / (uUsed * d);
+    final notes = <String>[
+      'tributary ${tx.toStringAsFixed(2)} x ${ty.toStringAsFixed(2)} = ${trib.toStringAsFixed(2)} m2',
+      if (cut > 0) 'an opening cuts ${cut.round()} mm off the perimeter',
+    ];
+    out.add(PunchingCheck(i + 1, c.cx, c.cy, a / 1000, b / 1000, d, uFull, uUsed, n, beta,
+        q, qCap, notes.join('; ')));
+  }
+  return out;
+}
+
 // ------------------------------------------------------- structural systems
 // The structural system is a choice he makes, not an assumption the app makes.
 // The plate solver and the demand map are shared by all of them; the panel
@@ -10799,6 +11147,56 @@ class DxfFileReport {
   bool get analysable => verdict == 'plan' || verdict == 'several drawings';
   int get planDrawings => drawings.where((d) => d.hasPlan).length;
 }
+
+/// Read one drawing out of a file that holds more than one, by cutting the file
+/// to a window before it is read. A file with two floors on it is read twice,
+/// once per floor, and neither reading borrows the other's columns.
+String cropDxfText(String text, double minX, double maxX, double minY, double maxY) {
+  final lines = text.split('\n');
+  final out = <String>[];
+  var i = 0;
+  while (i + 1 < lines.length) {
+    final code = lines[i].trim();
+    if (code != '0') {
+      out.add(lines[i]);
+      i++;
+      continue;
+    }
+    final start = i;
+    var j = i + 2;
+    final xs = <double>[];
+    final ys = <double>[];
+    while (j + 1 < lines.length && lines[j].trim() != '0') {
+      final c2 = lines[j].trim();
+      final v = double.tryParse(lines[j + 1].trim());
+      if (v != null) {
+        if (c2 == '10') xs.add(v);
+        if (c2 == '20') ys.add(v);
+      }
+      j += 2;
+    }
+    var keep = xs.isEmpty;
+    for (var k = 0; k < xs.length && !keep; k++) {
+      final y = k < ys.length ? ys[k] : null;
+      if (xs[k] >= minX && xs[k] <= maxX && (y == null || (y >= minY && y <= maxY))) keep = true;
+    }
+    if (keep) {
+      for (var k = start; k < j; k++) {
+        out.add(lines[k]);
+      }
+    }
+    i = j;
+  }
+  return out.join('\n');
+}
+
+/// Read the drawing inside a window of the file, as its own report.
+DxfReport analyseDxfWindow(String text,
+        {required double minX,
+        required double maxX,
+        required double minY,
+        required double maxY}) =>
+    analyseDxf(cropDxfText(text, minX, maxX, minY, maxY));
 
 /// Group the drawing's elements into separate drawings by a clear gap in x, then
 /// say what the file is.
