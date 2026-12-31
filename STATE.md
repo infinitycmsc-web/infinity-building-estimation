@@ -178,3 +178,21 @@ holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the 
   0.84 t to 0.75 t. Not shipped: `_barChoice` has no width fit check, and 2T20 in a
   120 mm beam needs 136 mm of width. The sheet stays at 250 mm until that check
   exists and the correction is agreed.
+
+## The bar fit check, and what a 120 mm beam can hold
+- `barsInOneLayer`, `maxBarDiaForWidth`, `asInOneLayer`, `barArrangement`,
+  `minWidthForSteel`, `twoLayerDepth`, `beamBarFit`, `designBeamsInWidth` in main.dart.
+  Rules: clear width = b - 2 cover - 2 link; clear spacing between bars in one layer =
+  max(25 mm, bar diameter). Clause numbers not verified; the rule and value are printed.
+- At 120 mm with the design's 40 mm cover and 8 mm links the clear width is 24 mm:
+  one bar per layer of any diameter, and no diameter leaves room for two. At 25 mm
+  cover with 6 mm links it is 58 mm: 2T12 or 2T16 side by side.
+- The delivered sheet's arrangement fits its own drawn width on 9 of the 40 members.
+  Even on the 250 mm layer B4's 5T12 needs 160 mm of clear width against 154.
+- With the layer capacity as the constraint: 40 mm cover -> 30 of 40 in two stacked
+  layers, steel 0.77 t, B6 needs 450 mm deep (400 is not enough once the second layer
+  shortens the lever arm), highest v 1.21. 25 mm cover with 6 mm links -> 39 of 40 in
+  one layer, steel 0.66 t, highest v 1.34. Every member passes both ways.
+- One layer for every member at 40 mm cover needs 200 mm of width.
+- `docs/BAR_FIT.md` holds the tables. The delivered sheet and drawing are unchanged;
+  `designBeamsFromCases` defaults still reproduce 0.84 t exactly.

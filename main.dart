@@ -10685,6 +10685,297 @@ class FrameBeam {
 
 /// The lightest practical arrangement that carries the steel asked for: two
 /// bars minimum, diameters 12 to 25 mm, no more than eight in a layer.
+// ------------------------------------------------- how many bars fit a width
+// A bar schedule that names more bars than stand side by side in the width is
+// not a design. These are the rules it is checked against, with their values:
+//   clear width = b - 2 cover - 2 link diameter
+//   clear spacing between bars in one layer = the larger of 25 mm and the bar
+//   diameter
+// The clause numbers are not verified here; the rule and the value are.
+
+double beamClearWidth(double widthM, {double cover = 40, int linkDia = 8}) =>
+    widthM * 1000 - 2 * cover - 2 * linkDia;
+
+double minBarSpacing(int dia) => math.max(25.0, dia.toDouble());
+
+/// How many bars of this diameter stand side by side in one layer.
+int barsInOneLayer(double widthM, int dia, {double cover = 40, int linkDia = 8}) {
+  final clear = beamClearWidth(widthM, cover: cover, linkDia: linkDia);
+  final s = minBarSpacing(dia);
+  var n = 0;
+  while ((n + 1) * dia + n * s <= clear + 1e-9) {
+    n++;
+  }
+  return n;
+}
+
+/// The largest standard diameter that leaves room for [bars] side by side.
+int maxBarDiaForWidth(double widthM,
+    {int bars = 2, double cover = 40, int linkDia = 8}) {
+  var best = 0;
+  for (final d in const [12, 16, 18, 20, 25, 32]) {
+    if (barsInOneLayer(widthM, d, cover: cover, linkDia: linkDia) >= bars) best = d;
+  }
+  return best;
+}
+
+/// The lightest single-layer arrangement that carries [asReq] and also stands
+/// side by side in [widthM]. 'does not fit' when no single layer can carry it.
+String barChoiceInWidth(double asReq, double widthM,
+    {int minBars = 2, int maxBars = 8, double cover = 40, int linkDia = 8}) {
+  var best = double.infinity;
+  var label = 'does not fit';
+  for (final dia in const [12, 16, 18, 20, 25]) {
+    final a1 = math.pi / 4 * dia * dia;
+    final cap = math.min(maxBars, barsInOneLayer(widthM, dia, cover: cover, linkDia: linkDia));
+    for (var n = minBars; n <= cap; n++) {
+      final a = n * a1;
+      if (a + 1e-6 < asReq) continue;
+      if (a < best) {
+        best = a;
+        label = '${n}T$dia';
+      }
+      break;
+    }
+  }
+  return label;
+}
+
+/// The steel one layer of this diameter can hold in this width.
+double asInOneLayer(double widthM, int dia, {double cover = 40, int linkDia = 8}) =>
+    barsInOneLayer(widthM, dia, cover: cover, linkDia: linkDia) *
+    (math.pi / 4 * dia * dia);
+
+/// The arrangement that carries [asReq] in this width: one layer, then two, then
+/// nothing. 'does not fit' means no arrangement of [maxLayers] layers will do it.
+String barArrangement(double asReq, double widthM,
+    {double cover = 40, int linkDia = 8, int maxLayers = 2, int minBars = 2}) {
+  var best = double.infinity;
+  var label = 'does not fit';
+  for (final dia in const [12, 16, 18, 20, 25]) {
+    final a1 = math.pi / 4 * dia * dia;
+    final perLayer = barsInOneLayer(widthM, dia, cover: cover, linkDia: linkDia);
+    if (perLayer < 1) continue;
+    for (var layers = 1; layers <= maxLayers; layers++) {
+      // one bar per layer is a normal arrangement in a narrow beam: what has to
+      // reach two is the total, not the layer
+      for (var n = 1; n <= perLayer; n++) {
+        if (n * layers < minBars) continue;
+        final a = layers * n * a1;
+        if (a + 1e-6 < asReq) continue;
+        if (a < best) {
+          best = a;
+          label = layers == 1 ? '${n}T$dia' : '${n}T$dia x$layers';
+        }
+        break;
+      }
+    }
+  }
+  return label;
+}
+
+/// The narrowest standard width (in 50 mm steps) in which one layer carries
+/// [asReq], or 0 when even 400 mm does not.
+double minWidthForSteel(double asReq, {double cover = 40, int linkDia = 8}) {
+  for (var w = 0.10; w <= 0.401; w += 0.05) {
+    for (final dia in const [12, 16, 18, 20, 25]) {
+      if (asInOneLayer(w, dia, cover: cover, linkDia: linkDia) + 1e-6 >= asReq &&
+          barsInOneLayer(w, dia, cover: cover, linkDia: linkDia) >= 2) {
+        return (w * 1000).roundToDouble();
+      }
+    }
+  }
+  return 0;
+}
+
+/// Effective depth of a two-layer bottom mat: the centroid of the two layers,
+/// which is half a bar and half a clear gap below the inner layer.
+double twoLayerDepth(double hM, int dia, {double cover = 40, int linkDia = 8}) =>
+    hM * 1000 - cover - linkDia - dia - (dia + minBarSpacing(dia)) / 2;
+
+/// A beam designed with the width of the section as a real constraint: the bars
+/// have to stand side by side in the width he draws, in one layer or two.
+class FittedBeam {
+  final int index;
+  final String mark;
+  final double width, h, dEff;
+  final String bottom, top;
+  final int bottomLayers, topLayers;
+  final double asBottom, asTop, v, vc, linkSpacing;
+  final int linkDia;
+  final bool ok;
+  final String note;
+  final double span;
+  FittedBeam(this.index, this.mark, this.width, this.h, this.dEff, this.bottom,
+      this.top, this.bottomLayers, this.topLayers, this.asBottom, this.asTop, this.v,
+      this.vc, this.linkDia, this.linkSpacing, this.ok, this.note, this.span);
+  double get barKg {
+    double kg(String bars, int layers, double len) {
+      final m = RegExp(r'(\d+)T(\d+)').firstMatch(bars);
+      if (m == null) return 0;
+      final n = int.parse(m.group(1)!) * layers, dia = int.parse(m.group(2)!);
+      return n * (math.pi / 4 * dia * dia) * len * 7850 / 1e6;
+    }
+
+    final links = (span / (linkSpacing / 1000)).floor() + 1;
+    final linkLen = 2 * ((width - 0.08) + (h - 0.08)) + 0.2;
+    return kg(bottom, bottomLayers, span) +
+        kg(top, topLayers, span) +
+        links * (math.pi / 4 * linkDia * linkDia) * linkLen * 7850 / 1e6;
+  }
+}
+
+/// Design every member at the width it is drawn, with the layer capacity as the
+/// constraint instead of a fixed bar count.
+List<FittedBeam> designBeamsInWidth(DxfReport rep, List<BeamCaseRow> rows,
+    List<FrameBeam> frame,
+    {double cover = 40, int linkDia = 8, double fcu = 25, double fy = 350,
+    double minH = 0.40, double maxH = 1.20, double maxLinkSpacing = 200}) {
+  final out = <FittedBeam>[];
+  final designed = <int, FrameBeam>{for (final g in frame) g.index: g};
+  for (final r in rows) {
+    final g = designed[r.index];
+    if (g == null) continue;
+    final width = beamDrawnWidth(rep, r.member, g.width).width;
+    final span = g.span;
+    var h = g.h;
+    var ok = false;
+    var bottom = 'does not fit', top = 'does not fit';
+    var bottomLayers = 1, topLayers = 1;
+    var asB = 0.0, asT = 0.0, d = 0.0;
+    var note = '';
+    for (var guard = 0; guard < 20; guard++) {
+      final asMin = 0.0025 * width * 1000 * h * 1000;
+      // one layer first: the deepest lever arm this width can give
+      d = h * 1000 - cover - linkDia - 8;
+      final bReq = steelForMoment(g.mPos, d, fcu, fy, b: width * 1000);
+      asB = math.max(bReq.isFinite ? bReq : double.infinity, asMin);
+      var arr = barArrangement(asB, width, cover: cover, linkDia: linkDia);
+      if (arr.contains('x2')) {
+        // the bars go to a second layer, so the lever arm is shorter and the
+        // steel it needs is more: that has to be worked out, not assumed
+        final dia = int.parse(RegExp(r'T(\d+)').firstMatch(arr)!.group(1)!);
+        final d2 = twoLayerDepth(h, dia, cover: cover, linkDia: linkDia);
+        final b2 = steelForMoment(g.mPos, d2, fcu, fy, b: width * 1000);
+        final as2 = math.max(b2.isFinite ? b2 : double.infinity, asMin);
+        final arr2 = barArrangement(as2, width, cover: cover, linkDia: linkDia);
+        if (arr2 == 'does not fit') {
+          if (h >= maxH - 1e-9) {
+            note = 'no arrangement of two layers carries the steel in '
+                '${(width * 1000).round()} mm, even at ${(maxH * 1000).round()} mm deep';
+            break;
+          }
+          h = math.min(maxH, h + 0.05);
+          continue;
+        }
+        d = d2;
+        asB = as2;
+        arr = arr2;
+      } else if (arr == 'does not fit') {
+        if (h >= maxH - 1e-9) {
+          note = 'no arrangement of two layers carries the steel in '
+              '${(width * 1000).round()} mm, even at ${(maxH * 1000).round()} mm deep';
+          break;
+        }
+        h = math.min(maxH, h + 0.05);
+        continue;
+      }
+      bottom = arr;
+      bottomLayers = arr.contains('x2') ? 2 : 1;
+      final tReq = steelForMoment(g.mNeg, d, fcu, fy, b: width * 1000);
+      final tMoment = g.mNeg <= 0 ? 0.0 : math.max(tReq.isFinite ? tReq : double.infinity, asMin);
+      asT = math.max(tMoment, math.max(0.10 * asB, 2 * math.pi / 4 * 12 * 12));
+      top = barArrangement(asT, width, cover: cover, linkDia: linkDia);
+      if (top == 'does not fit') {
+        if (h >= maxH - 1e-9) {
+          note = 'the top steel does not fit ${(width * 1000).round()} mm at any depth';
+          break;
+        }
+        h = math.min(maxH, h + 0.05);
+        continue;
+      }
+      topLayers = top.contains('x2') ? 2 : 1;
+      ok = true;
+      if (h > g.h + 1e-9) {
+        note = 'depth raised from ${(g.h * 1000).round()} to ${(h * 1000).round()} mm for the steel';
+      }
+      break;
+    }
+    final v = d <= 0 ? 0.0 : g.shear * 1000 / (width * 1000 * d);
+    final vc = 0.16 * math.sqrt(fcu / 1.5);
+    final vMax = 0.70 * math.sqrt(fcu / 1.5);
+    final asv = 2 * math.pi / 4 * linkDia * linkDia;
+    var sp = maxLinkSpacing.toDouble();
+    if (v > vc) sp = math.min(sp, asv * fy / (width * 1000 * (v - vc)));
+    sp = (sp / 25).floor() * 25.0;
+    sp = sp.clamp(75.0, maxLinkSpacing);
+    out.add(FittedBeam(r.index, 'B${r.index + 1}', width, h, d, bottom, top, bottomLayers,
+        topLayers, asB, asT, v, vc, linkDia, sp, ok && v <= vMax, note, span));
+  }
+  return out;
+}
+
+/// One member's bars checked against the width he draws.
+class BeamBarFit {
+  final int index;
+  final String mark;
+  final double width, h, asBottom, asTop;
+  final String designedBottom, designedTop;
+  final int fitBottom, fitTop; // bars of the designed diameter that stand side by side
+  final int maxDia; // largest diameter that leaves room for two bars
+  final String bottomInWidth, topInWidth; // what fits the width at this steel
+  final String widthSource;
+  const BeamBarFit(this.index, this.mark, this.width, this.h, this.asBottom, this.asTop,
+      this.designedBottom, this.designedTop, this.fitBottom, this.fitTop, this.maxDia,
+      this.bottomInWidth, this.topInWidth, this.widthSource);
+  bool get designedFits =>
+      !designedBottom.startsWith('section') &&
+      !designedTop.startsWith('section') &&
+      fitBottom >= _barCount(designedBottom) &&
+      fitTop >= _barCount(designedTop);
+  bool get fitsInWidth => bottomInWidth != 'does not fit' && topInWidth != 'does not fit';
+}
+
+int _barCount(String label) {
+  final m = RegExp(r'^(\d+)T\d+$').firstMatch(label.trim());
+  return m == null ? 0 : int.parse(m.group(1)!);
+}
+
+/// Every designed member, its bars, and what its own width can hold.
+List<BeamBarFit> beamBarFit(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> frame,
+    {double cover = 40, int linkDia = 8}) {
+  final out = <BeamBarFit>[];
+  final designed = <int, FrameBeam>{for (final g in frame) g.index: g};
+  for (final r in rows) {
+    final g = designed[r.index];
+    if (g == null) continue;
+    final bw = beamDrawnWidth(rep, r.member, g.width);
+    final asB = g.asBottom, asT = g.asTop;
+    final dBot = _barCount(g.barsBottom), dTop = _barCount(g.barsTop);
+    final diaB = int.tryParse(RegExp(r'T(\d+)').firstMatch(g.barsBottom)?.group(1) ?? '') ?? 12;
+    final diaT = int.tryParse(RegExp(r'T(\d+)').firstMatch(g.barsTop)?.group(1) ?? '') ?? 12;
+    out.add(BeamBarFit(
+      r.index,
+      'B${r.index + 1}',
+      bw.width,
+      g.h,
+      asB,
+      asT,
+      g.barsBottom,
+      g.barsTop,
+      barsInOneLayer(bw.width, diaB, cover: cover, linkDia: linkDia),
+      barsInOneLayer(bw.width, diaT, cover: cover, linkDia: linkDia),
+      maxBarDiaForWidth(bw.width, cover: cover, linkDia: linkDia),
+      barChoiceInWidth(asB, bw.width, cover: cover, linkDia: linkDia),
+      barChoiceInWidth(asT, bw.width, cover: cover, linkDia: linkDia),
+      bw.source,
+    ));
+    // the counts the sheet printed, so a wrong one is visible here
+    if (dBot == 0 || dTop == 0) continue;
+  }
+  return out;
+}
+
 String _barChoice(double asReq, {int minBars = 2, int maxBars = 8}) {
   var best = double.infinity;
   var label = 'section too small';
@@ -10713,6 +11004,7 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
     double endMomentFactor = 0.10, // w L^2 / 10, the column sheet's support moment
     double width = 0.25,
     double Function(BeamMember)? widthOf,
+    bool fitBars = false,
     double minH = 0.40,
     double maxH = 1.20,
     int linkDia = 8,
@@ -10774,8 +11066,12 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
       // requirement, a tenth of the bottom steel, and two bars
       final asTopMoment = mNeg <= 0 ? 0.0 : math.max(tAs.isFinite ? tAs : double.infinity, asMin);
       asTop = math.max(asTopMoment, math.max(0.10 * asBottom, 2 * math.pi / 4 * 12 * 12));
-      barsBottom = _barChoice(asBottom);
-      barsTop = _barChoice(asTop);
+      barsBottom = fitBars
+          ? barChoiceInWidth(asBottom, width, linkDia: linkDia)
+          : _barChoice(asBottom);
+      barsTop = fitBars
+          ? barChoiceInWidth(asTop, width, linkDia: linkDia)
+          : _barChoice(asTop);
       if (barsBottom != 'section too small' && barsTop != 'section too small') break;
       if (h >= maxH - 1e-9) break;
       h = math.min(maxH, h + 0.05);
