@@ -111,7 +111,9 @@ jobs:
           "${BT}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1
           echo "apksigner verify rc=$?" | tee -a build.log
           cat /tmp/certs.txt | tee -a build.log
-          grep -qi "A5:D8:B0:65:FC:C2:BD:82:B1:63:49:B7:F7:68:91:17:13:77:39:AB:58:7A:8A:2F:80:89:C9:32:7B:15:DC:BF" /tmp/certs.txt \
+          DIGEST=$(grep -i "SHA-256 digest" /tmp/certs.txt | head -1 | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "cert sha256=$DIGEST" | tee -a build.log
+          [ "$DIGEST" = "a5d8b065fcc2bd82b16349b7f7689117137739ab587a8a2f8089c9327b15dcbf" ] \
             || { echo "APK is not signed with the INFINITY upload key" | tee -a build.log; exit 1; }
           echo "signed with the INFINITY upload key" | tee -a build.log
 
