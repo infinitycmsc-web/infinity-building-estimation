@@ -10915,6 +10915,69 @@ List<FittedBeam> designBeamsInWidth(DxfReport rep, List<BeamCaseRow> rows,
   return out;
 }
 
+/// The rows the beam sheet is built from, with every member's bars checked against
+/// the width his file draws. Where the width can hold the designed steel, the row
+/// carries the arrangement that fits; where it cannot - the 120 mm question - the
+/// row keeps the design and says so, so the sheet never claims a section that
+/// cannot be built.
+List<Map<String, dynamic>> beamSheetRows(DxfReport rep, List<BeamCaseRow> rows,
+    List<FrameBeam> frame,
+    {double cover = 40, int linkDia = 8}) {
+  double barKg(String bars, double lengthM) {
+    final m = RegExp(r'(\d+)T(\d+)').firstMatch(bars);
+    if (m == null) return 0;
+    final n = int.parse(m.group(1)!), dia = int.parse(m.group(2)!);
+    return n * (math.pi / 4 * dia * dia) * lengthM * 7850 / 1e6;
+  }
+
+  final out = <Map<String, dynamic>>[];
+  for (final f in frame) {
+    final r = rows.firstWhere((q) => q.index == f.index);
+    final bw = beamDrawnWidth(rep, r.member, f.width);
+    var bot = f.barsBottom, top = f.barsTop;
+    var note = '';
+    var pending = false;
+    final fitBot = barChoiceInWidth(f.asBottom, bw.width, cover: cover, linkDia: linkDia);
+    final fitTop = barChoiceInWidth(f.asTop, bw.width, cover: cover, linkDia: linkDia);
+    if (fitBot == 'does not fit' || fitTop == 'does not fit') {
+      pending = true;
+      note = 'the ${(bw.width * 1000).round()} mm the file draws cannot hold these bars in '
+          'one layer: the arrangement is not settled';
+    } else if (fitBot != f.barsBottom || fitTop != f.barsTop) {
+      note = 'bars changed from ${f.barsBottom}/${f.barsTop} to fit '
+          '${(bw.width * 1000).round()} mm';
+      bot = fitBot;
+      top = fitTop;
+    }
+    final links = (f.span / (f.linkSpacing / 1000)).floor() + 1;
+    final linkLen = 2 * ((f.width - 0.08) + (f.h - 0.08)) + 0.2;
+    final kg = barKg(bot, f.span) +
+        barKg(top, f.span) +
+        links * (math.pi / 4 * f.linkDia * f.linkDia) * linkLen * 7850 / 1e6;
+    out.add({
+      'i': f.index,
+      'case': f.caseName,
+      'span': double.parse(f.span.toStringAsFixed(2)),
+      'w': f.width,
+      'wDrawn': bw.width,
+      'widthSource': bw.source,
+      'widthPending': pending,
+      'h': f.h,
+      'bot': bot,
+      'top': top,
+      'linkDia': f.linkDia,
+      'linkSpacing': f.linkSpacing,
+      'links': links,
+      'vApplied': double.parse(f.vApplied.toStringAsFixed(3)),
+      'vConcrete': double.parse(f.vConcrete.toStringAsFixed(3)),
+      'kg': double.parse(kg.toStringAsFixed(1)),
+      'ok': f.ok,
+      'note': [if (note.isNotEmpty) note, if (f.note.isNotEmpty) f.note].join('; '),
+    });
+  }
+  return out;
+}
+
 /// One member's bars checked against the width he draws.
 class BeamBarFit {
   final int index;
@@ -14896,6 +14959,13 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
   void pt(double x, double y) => used.add([x, y]);
   String f(double v) => v.toStringAsFixed(6);
 
+  void line(String layer, double x1, double y1, double x2, double y2) {
+    e.write('0\nLINE\n8\n$layer\n10\n${f(x1)}\n20\n${f(y1)}\n30\n0.0\n'
+        '11\n${f(x2)}\n21\n${f(y2)}\n31\n0.0\n');
+    pt(x1, y1);
+    pt(x2, y2);
+  }
+
   void poly(String layer, List<List<double>> pts, bool closed) {
     if (pts.length < 3) return;
     e.write('0\nPOLYLINE\n8\n$layer\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n${closed ? 1 : 0}\n');
@@ -15055,6 +15125,76 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
     }
   }
 
+  // ---- the grid lines and the dimensions between them
+  // His file carries no axis names: plan3 has no TEXT and no CIRCLE at all, and the
+  // names in the other drawing are SHX bytes that do not read. So the grid lines are
+  // drawn where his columns sit and are not named, and every dimension is measured
+  // between two of those lines.
+  final xs = rep.xAxes.where((v) => v.isFinite).toList()..sort();
+  final ys = rep.yAxes.where((v) => v.isFinite).toList()..sort();
+  var drawnMinX = double.infinity, drawnMaxX = -double.infinity;
+  var drawnMinY = double.infinity, drawnMaxY = -double.infinity;
+  for (final q in used) {
+    drawnMinX = math.min(drawnMinX, q[0]);
+    drawnMaxX = math.max(drawnMaxX, q[0]);
+    drawnMinY = math.min(drawnMinY, q[1]);
+    drawnMaxY = math.max(drawnMaxY, q[1]);
+  }
+  final overhang = 1.1;
+  for (final x in xs) {
+    line('AXIS', x, drawnMinY - 0.6, x, drawnMaxY + 0.6);
+  }
+  for (final y in ys) {
+    line('AXIS', drawnMinX - 0.6, y, drawnMaxX + 0.6, y);
+  }
+  // a chain of measured distances along the bottom and up the left side
+  void dimChain(List<double> at, bool horizontal, double offset) {
+    if (at.length < 2) return;
+    final base = horizontal ? drawnMinY - offset : drawnMinX - offset;
+    if (horizontal) {
+      line('DIM', at.first, base, at.last, base);
+    } else {
+      line('DIM', base, at.first, base, at.last);
+    }
+    for (var i = 0; i < at.length; i++) {
+      final t = at[i];
+      // the tick, at 45 degrees, the way his own drawings mark a dimension
+      if (horizontal) {
+        line('DIM', t - 0.07, base - 0.07, t + 0.07, base + 0.07);
+      } else {
+        line('DIM', base - 0.07, t - 0.07, base + 0.07, t + 0.07);
+      }
+      if (i == at.length - 1) continue;
+      final d = at[i + 1] - t;
+      final label = d.toStringAsFixed(2);
+      if (horizontal) {
+        text('DIM', t + d / 2 - label.length * 0.11, base + 0.10, 0.20, label, 0, false);
+      } else {
+        text('DIM', base + 0.10, t + d / 2 - label.length * 0.11, 0.20, label, 90, false);
+      }
+    }
+  }
+
+  dimChain(xs, true, 1.0);
+  dimChain(ys, false, 1.0);
+  // the overall, one chain further out
+  if (xs.length >= 2) {
+    final base = drawnMinY - 2.0;
+    line('DIM', xs.first, base, xs.last, base);
+    line('DIM', xs.first - 0.07, base - 0.07, xs.first + 0.07, base + 0.07);
+    line('DIM', xs.last - 0.07, base - 0.07, xs.last + 0.07, base + 0.07);
+    final label = (xs.last - xs.first).toStringAsFixed(2);
+    text('DIM', (xs.first + xs.last) / 2 - label.length * 0.11, base + 0.10, 0.22, label, 0, false);
+  }
+  if (ys.length >= 2) {
+    final base = drawnMinX - 2.0;
+    line('DIM', base, ys.first, base, ys.last);
+    line('DIM', base - 0.07, ys.first - 0.07, base + 0.07, ys.first + 0.07);
+    line('DIM', base - 0.07, ys.last - 0.07, base + 0.07, ys.last + 0.07);
+    final label = (ys.last - ys.first).toStringAsFixed(2);
+    text('DIM', base + 0.10, (ys.first + ys.last) / 2 - label.length * 0.11, 0.22, label, 90, false);
+  }
+
   // ---- the notes, under the plan
   var minX = double.infinity, maxX = -double.infinity;
   var minY = double.infinity, maxY = -double.infinity;
@@ -15068,9 +15208,12 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
     'INFINITY - FLOOR FRAMING PLAN',
     sourceFile.isEmpty ? 'read from the DXF he loaded' : 'read from $sourceFile',
     '',
-    'UNITS: METRES, model space at 1:1. At 1:100 the beam marks are '
-        '${(beamMarkH * 1000).toStringAsFixed(1)} mm and the panel marks '
-        '${(slabMarkH * 1000).toStringAsFixed(1)} mm on A3 and on A1.',
+    'UNITS: METRES, model space at 1:1. The marks are ${beamMarkH.toStringAsFixed(2)} m and '
+        '${slabMarkH.toStringAsFixed(2)} m high, which is ${(beamMarkH * 10).toStringAsFixed(1)} mm '
+        'and ${(slabMarkH * 10).toStringAsFixed(1)} mm on paper at 1:100, on A3 and on A1.',
+    'AXIS: ${xs.length} lines one way and ${ys.length} the other, drawn where his columns sit. '
+        'His file carries no axis names - no text and no circle in it - so the lines are not '
+        'named, and every dimension is measured between two of them.',
     'COLUMNS: $columnsDrawn drawn, each at the polyline the file draws: shape and rotation unchanged.',
     'BEAMS: $beamsDrawn drawn at the width the file carries. ${frame.length} carry a design mark; '
         '$undesigned carry none.',
@@ -15137,13 +15280,19 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
   h(10, f(nx1 + 0.5));
   h(20, f(ny1 + 0.5));
   h(30, '0.0');
-  sb.write('0\nENDSEC\n0\nSECTION\n2\nTABLES\n');
+  sb.write('0\nENDSEC\n');
   const layers = [
-    ['0', 7], ['COLUMNS', 5], ['BEAMS', 1], ['SLABS', 3], ['FOOTINGS', 8], ['NOTES', 7]
+    ['0', 7, 'CONTINUOUS'], ['COLUMNS', 5, 'CONTINUOUS'], ['BEAMS', 1, 'CONTINUOUS'],
+    ['SLABS', 3, 'CONTINUOUS'], ['FOOTINGS', 8, 'CONTINUOUS'], ['AXIS', 4, 'DASHED'],
+    ['DIM', 6, 'CONTINUOUS'], ['NOTES', 7, 'CONTINUOUS']
   ];
+  sb.write('0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLTYPE\n70\n2\n');
+  sb.write('0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n');
+  sb.write('0\nLTYPE\n2\nDASHED\n70\n0\n3\nDashed __ __ __\n72\n65\n73\n2\n40\n0.90\n49\n0.60\n49\n-0.30\n');
+  sb.write('0\nENDTAB\n');
   sb.write('0\nTABLE\n2\nLAYER\n70\n${layers.length}\n');
   for (final l in layers) {
-    sb.write('0\nLAYER\n2\n${l[0]}\n70\n0\n62\n${l[1]}\n6\nCONTINUOUS\n');
+    sb.write('0\nLAYER\n2\n${l[0]}\n70\n0\n62\n${l[1]}\n6\n${l[2]}\n');
   }
   sb.write('0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n');
   sb.write(e.toString());
