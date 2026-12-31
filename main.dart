@@ -9803,6 +9803,36 @@ BeamModel buildBeamMembers(DxfReport rep, {double maxGapNoColumn = 2.0}) {
       pr.pairs, pr.singles, bridges.length, bridges);
 }
 
+double _pointSegDist(double px, double py, double ax, double ay, double bx, double by) {
+  final dx = bx - ax, dy = by - ay;
+  final l2 = dx * dx + dy * dy;
+  if (l2 < 1e-9) return math.sqrt(math.pow(px - ax, 2) + math.pow(py - ay, 2));
+  var t = ((px - ax) * dx + (py - ay) * dy) / l2;
+  t = t.clamp(0.0, 1.0);
+  return math.sqrt(math.pow(px - (ax + t * dx), 2) + math.pow(py - (ay + t * dy), 2));
+}
+
+/// Tributary width of a member: half the distance to the next parallel member
+/// on each side, capped at 3.00 m. The column sheet and the beam sheet both
+/// take their line load through this one function, so their numbers agree.
+double tributaryWidth(List<BeamMember> members, BeamMember m) {
+  if (m.length <= 1e-9) return 0;
+  final ux = (m.x2 - m.x1) / m.length;
+  final uy = (m.y2 - m.y1) / m.length;
+  final nx = -uy, ny = ux;
+  final off = m.x1 * nx + m.y1 * ny;
+  var left = 3.0, right = 3.0;
+  for (final o in members) {
+    if (o.length <= 1e-9) continue;
+    final ox = (o.x2 - o.x1) / o.length, oy = (o.y2 - o.y1) / o.length;
+    if ((ux * ox + uy * oy).abs() < 0.99) continue;
+    final oo = o.x1 * nx + o.y1 * ny - off;
+    if (oo > 0.3 && oo < left) left = oo;
+    if (oo < -0.3 && -oo < right) right = -oo;
+  }
+  return (left + right) / 2;
+}
+
 double _distToSeg(double px, double py, BeamMember o) {
   final dx = o.x2 - o.x1, dy = o.y2 - o.y1;
   final l2 = dx * dx + dy * dy;
@@ -9810,6 +9840,31 @@ double _distToSeg(double px, double py, BeamMember o) {
   var t = ((px - o.x1) * dx + (py - o.y1) * dy) / l2;
   t = t.clamp(0.0, 1.0);
   return math.sqrt(math.pow(px - (o.x1 + t * dx), 2) + math.pow(py - (o.y1 + t * dy), 2));
+}
+
+/// Why a member's free end is free, with the distance that decides it printed
+/// on the sheet so the reason can be checked against the drawing.
+String freeEndReason(DxfReport rep, List<BeamMember> members, int self,
+    double x, double y, String supportKind) {
+  var d20 = double.infinity;
+  for (final s in rep.slabs) {
+    if (s.thickness < 0.18 || s.pts.length < 3) continue;
+    for (var i = 0, j = s.pts.length - 1; i < s.pts.length; j = i++) {
+      final d = _pointSegDist(x, y, s.pts[j][0], s.pts[j][1], s.pts[i][0], s.pts[i][1]);
+      if (d < d20) d20 = d;
+    }
+  }
+  if (d20 <= 0.30) {
+    return 'ends at the flat slab boundary: no beam is drawn in the 20 cm slab area';
+  }
+  for (var k = 0; k < members.length; k++) {
+    if (k == self) continue;
+    if (_distToSeg(x, y, members[k]) <= 0.35) {
+      return 'bears on M${k + 1}, which has no case of its own';
+    }
+  }
+  return 'one support only ($supportKind): the end lands on a panel corner with no beam '
+      'and no column within 0.35 m, ${d20.toStringAsFixed(2)} m from the flat slab boundary';
 }
 
 /// Assign every member to a code case from the supports the drawing puts on it.
@@ -9894,8 +9949,18 @@ List<BeamCaseRow> assignBeamCases(DxfReport rep,
       continue;
     }
     if (sup.length == 1) {
+      // Where the free end lands decides what this is, and none of the three
+      // answers is a defect in the reading:
+      //  - on the flat slab boundary: no beam is drawn in the 20 cm slab area,
+      //    which the engineer has confirmed is normal;
+      //  - on another member that has no case of its own: the support chain is
+      //    broken one member further out, and that member is named;
+      //  - on nothing: a panel corner with no beam and no column at it.
+      final freeAtStart = sup.first > m.length - sup.first;
+      final fx = freeAtStart ? m.x1 : m.x2;
+      final fy = freeAtStart ? m.y1 : m.y2;
       out.add(BeamCaseRow(i + 1, m, sup, supKinds, const [], sup.first, m.length - sup.first, 'open',
-          'one support only (${supKinds.first}): the span is not defined'));
+          freeEndReason(rep, members, i, fx, fy, supKinds.first)));
       continue;
     }
     if (onSameBeam.values.any((v) => v > 1)) {
@@ -10353,11 +10418,47 @@ class ColumnResult {
   final double asProvided, nuCap, muCap;
   final bool settled;
   final String note;
+  /// the members whose w L^2 / 10 is inside [mx], so the beam sheet and the
+  /// column sheet can be checked against each other on the printed marks
+  final List<int> momentMembers;
   const ColumnResult(this.index, this.cx, this.cy, this.w, this.h, this.n, this.mx,
       this.my, this.reactions, this.stiffnessRatio, this.momentSource, this.asProvided,
-      this.nuCap, this.muCap, this.settled, this.note);
+      this.nuCap, this.muCap, this.settled, this.note,
+      {this.momentMembers = const []});
   bool get passes => settled && n <= nuCap && (muCap <= 0 || mx <= muCap);
   double get utilisation => nuCap <= 0 ? 0 : n / nuCap + (muCap <= 0 ? 0 : mx / muCap);
+}
+
+/// A member takes the support moment w L^2 / 10 at its ends only when it sits in
+/// a continuous chain of collinear members and its far end also lands on a
+/// column. One predicate, used by the column sheet and by the beam sheet, so the
+/// two sheets cannot drift apart: a beam is designed for exactly the moment the
+/// column at its end is given.
+bool memberTakesSupportMoment(BeamCaseRow r, DxfReport rep, List<BeamChain> chains,
+    {double colTol = 0.9}) {
+  var inChain = false;
+  for (final ch in chains) {
+    if (ch.continuous && ch.rows.contains(r.index)) {
+      inChain = true;
+      break;
+    }
+  }
+  if (!inChain) return false;
+  final m = r.member;
+  for (final e in [
+    [m.x1, m.y1],
+    [m.x2, m.y2]
+  ]) {
+    var onColumn = false;
+    for (final cc in rep.columns) {
+      if (math.sqrt(math.pow(cc.cx - e[0], 2) + math.pow(cc.cy - e[1], 2)) < colTol) {
+        onColumn = true;
+        break;
+      }
+    }
+    if (!onColumn) return false;
+  }
+  return true;
 }
 
 /// Design every column of the floor from the members that frame into it.
@@ -10422,23 +10523,10 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
     }
     // tributary width of a member: half the distance to the next parallel member
     // on each side
-    double trib(BeamCaseRow m) {
-      final ux = (m.member.x2 - m.member.x1) / m.member.length;
-      final uy = (m.member.y2 - m.member.y1) / m.member.length;
-      final nx = -uy, ny = ux;
-      final off = m.member.x1 * nx + m.member.y1 * ny;
-      var left = 3.0, right = 3.0;
-      for (final o in members) {
-        final ox = (o.x2 - o.x1) / o.length, oy = (o.y2 - o.y1) / o.length;
-        if ((ux * ox + uy * oy).abs() < 0.99) continue;
-        final oo = o.x1 * nx + o.y1 * ny - off;
-        if (oo > 0.3 && oo < left) left = oo;
-        if (oo < -0.3 && -oo < right) right = -oo;
-      }
-      return (left + right) / 2;
-    }
+    double trib(BeamCaseRow m) => tributaryWidth(members, m.member);
 
     final reactions = <String>[];
+    final momentFrom = <int>[];
     var n = 0.0;
     var mTotal = 0.0;
     var kBeam = 0.0;
@@ -10455,23 +10543,10 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
       reactions.add('M${r.index} V ${vEnd.toStringAsFixed(1)} @${(framingGap[r.index] ?? 0).toStringAsFixed(2)}');
       // end moment only where the member is part of a continuous chain and this
       // column is one of that chain's interior supports
-      var cont = false;
-      for (final ch in chains) {
-        if (!ch.rows.contains(r.index) || !ch.continuous) continue;
-        // the member's far end must also land on a column for this to be interior
-        final m2 = r.member;
-        final d1 = math.sqrt(math.pow(m2.x1 - c.cx, 2) + math.pow(m2.y1 - c.cy, 2));
-        final fx = d1 < 0.9 ? m2.x2 : m2.x1, fy = d1 < 0.9 ? m2.y2 : m2.y1;
-        for (final cc in rep.columns) {
-          if (math.sqrt(math.pow(cc.cx - fx, 2) + math.pow(cc.cy - fy, 2)) < 0.9) {
-            cont = true;
-            break;
-          }
-        }
-        if (cont) break;
-      }
+      final cont = memberTakesSupportMoment(r, rep, chains);
       final mEnd = cont ? endMomentFactor * wLine * span * span : 0.0;
       mTotal += mEnd;
+      if (cont) momentFrom.add(r.index);
       final ib = math.pow(r.member.width <= 0 ? 0.25 : 0.25, 1) * 0.0 + 0.25 * math.pow(0.5, 3) / 12;
       kBeam += ib / span;
     }
@@ -10503,7 +10578,150 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
             'M ${mCol.toStringAsFixed(1)} against ${muCap.toStringAsFixed(1)} kN.m';
     out.add(ColumnResult(ci + 1, c.cx, c.cy, c.w, c.h, n, mCol, 0, reactions, ratio,
         mTotal == 0 ? 'no continuous member: end moment zero' : 'w L^2 / 10 at continuous supports',
-        as, nuCap, muCap, settled, note));
+        as, nuCap, muCap, settled, note, momentMembers: momentFrom));
+  }
+  return out;
+}
+
+// -------------------------------------------------------------- beam design
+// The beam sheet takes its numbers from the same places as the column sheet:
+// the same tributary width, the same line load, the same w L^2 / 10 at a
+// continuous support. A column's moment is the sum of the beam support moments
+// that frame into it, so the two sheets agree by construction rather than by
+// being tuned to each other.
+class FrameBeam {
+  final int index;
+  final String caseName;
+  final double span, width, h, tributary, wLine;
+  final double mPos, mNeg, shear;
+  final double asBottom, asTop, asMin;
+  final String barsBottom, barsTop;
+  final int linkDia;
+  final double linkSpacing;
+  final double vApplied, vConcrete, vMax;
+  final bool ok;
+  final String note;
+  const FrameBeam(this.index, this.caseName, this.span, this.width, this.h,
+      this.tributary, this.wLine, this.mPos, this.mNeg, this.shear,
+      this.asBottom, this.asTop, this.asMin, this.barsBottom, this.barsTop,
+      this.linkDia, this.linkSpacing, this.vApplied, this.vConcrete, this.vMax,
+      this.ok, this.note);
+}
+
+/// The lightest practical arrangement that carries the steel asked for: two
+/// bars minimum, diameters 12 to 25 mm, no more than eight in a layer.
+String _barChoice(double asReq, {int minBars = 2, int maxBars = 8}) {
+  var best = double.infinity;
+  var label = 'section too small';
+  for (final dia in const [12, 16, 18, 20, 25]) {
+    final a1 = math.pi / 4 * dia * dia;
+    for (var n = minBars; n <= maxBars; n++) {
+      final a = n * a1;
+      if (a + 1e-6 < asReq) continue;
+      if (a < best) {
+        best = a;
+        label = '${n}T$dia';
+      }
+      break;
+    }
+  }
+  return label;
+}
+
+/// Design every settled member from the moments its own case produces.
+List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
+    {List<BeamChain> chains = const [],
+    double wuSlab = 10.90,
+    double fcu = 25,
+    double fy = 350,
+    double cover = 40,
+    double endMomentFactor = 0.10, // w L^2 / 10, the column sheet's support moment
+    double width = 0.25,
+    double minH = 0.40,
+    double maxH = 1.20,
+    int linkDia = 8,
+    double maxLinkSpacing = 200}) {
+  final members = [for (final r in rows) r.member];
+  final interior = <int>{};
+  for (final ch in chains) {
+    if (!ch.continuous || ch.rows.length < 3) continue;
+    for (var k = 1; k < ch.rows.length - 1; k++) {
+      interior.add(ch.rows[k]);
+    }
+  }
+  final out = <FrameBeam>[];
+  for (final r in rows) {
+    if (!r.settled) continue;
+    final m = r.member;
+    final span = r.spans.isEmpty ? r.length : r.spans.first;
+    if (span <= 0.30) continue;
+    final tw = tributaryWidth(members, m);
+    final wLine = wuSlab * tw;
+    final continuous = r.caseName.startsWith('continuous');
+    final cant = r.caseName.endsWith('cantilever');
+    final double coefPos;
+    if (!continuous) {
+      coefPos = 1 / 8;
+    } else if (interior.contains(r.index)) {
+      coefPos = 1 / 16;
+    } else {
+      coefPos = 1 / 14;
+    }
+    final mPos = coefPos * wLine * span * span;
+    // the support moment exists only where the column sheet takes one, through
+    // the same predicate, so the two sheets agree by construction
+    final takesMoment = memberTakesSupportMoment(r, rep, chains);
+    var mNeg = takesMoment ? endMomentFactor * wLine * span * span : 0.0;
+    final cantLen = cant ? math.max(r.overhangStart, r.overhangEnd) : 0.0;
+    if (cantLen > 0) mNeg = math.max(mNeg, wLine * cantLen * cantLen / 2);
+    final shear = wLine * span / 2 + wLine * cantLen;
+    var h = ((span / 12.0) / 0.05).ceil() * 0.05;
+    h = h.clamp(minH, maxH);
+    final hStart = h;
+    var asMin = 0.0;
+    var asBottom = 0.0;
+    var asTop = 0.0;
+    var barsBottom = 'section too small';
+    var barsTop = 'section too small';
+    var dEff = h * 1000 - cover - linkDia - 8;
+    for (var guard = 0; guard < 24; guard++) {
+      dEff = h * 1000 - cover - linkDia - 8;
+      asMin = 0.0025 * width * 1000 * h * 1000;
+      final bAs = steelForMoment(mPos, dEff, fcu, fy, b: width * 1000);
+      final tAs = steelForMoment(mNeg, dEff, fcu, fy, b: width * 1000);
+      asBottom = math.max(bAs.isFinite ? bAs : double.infinity, asMin);
+      asTop = mNeg <= 0 ? 0.0 : math.max(tAs.isFinite ? tAs : double.infinity, asMin);
+      barsBottom = _barChoice(asBottom);
+      barsTop = mNeg <= 0 ? '-' : _barChoice(asTop);
+      if (barsBottom != 'section too small' &&
+          (mNeg <= 0 || barsTop != 'section too small')) {
+        break;
+      }
+      if (h >= maxH - 1e-9) break;
+      h = math.min(maxH, h + 0.05);
+    }
+    final v = shear * 1000 / (width * 1000 * dEff);
+    final vc = 0.16 * math.sqrt(fcu / 1.5);
+    final vMax = 0.70 * math.sqrt(fcu / 1.5);
+    final asv = 2 * math.pi / 4 * linkDia * linkDia;
+    var s = maxLinkSpacing;
+    if (v > vc) s = math.min(s, asv * fy / (width * 1000 * (v - vc)));
+    s = (s / 25).floor() * 25.0;
+    s = s.clamp(75.0, maxLinkSpacing);
+    final ok = barsBottom != 'section too small' &&
+        (mNeg <= 0 || barsTop != 'section too small') &&
+        v <= vMax;
+    final bits = <String>[
+      continuous
+          ? (interior.contains(r.index) ? 'interior span of a continuous chain' : 'end span of a continuous chain')
+          : (cant ? 'simple span with a cantilever' : 'simple span, two supports'),
+      if (h > hStart + 1e-9) 'depth raised ${(hStart * 1000).round()} to ${(h * 1000).round()} mm for the steel',
+      if (v > vMax) 'shear ${v.toStringAsFixed(2)} N/mm2 above the concrete capacity ${vMax.toStringAsFixed(2)}',
+      if (v > vc) 'links carry the excess over ${vc.toStringAsFixed(2)} N/mm2',
+    ];
+    out.add(FrameBeam(r.index, r.caseName, span, width, h, tw, wLine, mPos, mNeg, shear,
+        asBottom, asTop, asMin, barsBottom, barsTop, linkDia, s, v, vc, vMax, ok,
+        bits.join('; ')));
   }
   return out;
 }
