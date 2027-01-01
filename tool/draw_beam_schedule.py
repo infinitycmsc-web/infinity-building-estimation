@@ -15,8 +15,9 @@ INK, MUT, RED = '#14213d', '#5b6472', '#b00020'
 fig = plt.figure(figsize=(7.76, 13.2), dpi=100, facecolor='white')
 fig.text(0.5, 0.982, 'Beam depths from the frame\'s moments', ha='center', fontsize=14.5,
          fontweight='bold', color=INK)
-fig.text(0.5, 0.966, 'all at 250 mm wide. Two passes of the frame: the depths came from the first, '
-         'the moments here from the second.', ha='center', fontsize=7.6, color=MUT)
+fig.text(0.5, 0.966, 'all at 250 mm wide, with the flat slab carrying to the columns. Two passes of '
+         'the frame: the depths came from the first, the moments here from the second.',
+         ha='center', fontsize=7.6, color=MUT)
 
 ax = fig.add_axes([0.035, 0.245, 0.93, 0.700]); ax.axis('off')
 ax.set_xlim(0, 1); ax.set_ylim(0, 1)
@@ -57,11 +58,11 @@ fig.text(0.035, 0.212,
          'links are two legs of T8 and the spacing is what the excess needs, never more than 200 mm.',
          fontsize=6.9, color=MUT, va='top')
 
-fig.text(0.035, 0.135, 'B19 and the south band, three ways', fontsize=8.4, fontweight='bold', color=INK)
+fig.text(0.035, 0.135, 'B19, now that the south band is a flat slab', fontsize=8.4, fontweight='bold', color=INK)
 fig.text(0.035, 0.122,
-         'as drawn - the frame gives B19 69 kN/m, M 96.6 kNm, so 450 mm deep and links at 175 mm, the only member that needs closer than 200.\n'
-         'with a beam in the band - B19 falls to 20 kN/m and 300 mm, but the new beam spans 12.9 m at 50 kN/m and would need about 1,100 mm.\n'
-         'if the 200 mm slab he has drawn there spans the band one way - B19 takes 39 kN/m, needs about 350 mm, and the slab is L/d 32.',
+         'B19 carried 69 kN/m when the frame delivered the whole floor to the nearest beam. With the flat slab carrying to the columns it takes\n'
+         '6 kN/m - its own weight and the half metre of slab edge that frames into it - so its depth falls from 450 mm to 300 mm and its links\n'
+         'come back to 200. Every beam around the flat slab drops with it: the deepest member in the building is now 500 mm, not 550.',
          fontsize=6.9, color=MUT, va='top')
 
 fig.text(0.035, 0.055,

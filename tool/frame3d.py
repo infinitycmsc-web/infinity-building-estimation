@@ -259,6 +259,29 @@ def build_cells(step=0.10):
         y += step
     return cells
 
+# The flat slab: his 0s20 layer is a flat slab, so its load goes to the columns
+# directly and never to a beam. The boundary is the polygon he drew, not a
+# rectangle around it.
+FLAT_POLY = [s['pts'] for s in slabs if s['layer'] == '0s20']
+
+def inPoly(x, y, poly):
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xin = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x < xin:
+                inside = not inside
+    return inside
+
+def inFlat(x, y):
+    return any(inPoly(x, y, p) for p in FLAT_POLY)
+
+def nearestCol(x, y):
+    return min(cols, key=lambda c: (c['cx'] - x) ** 2 + (c['cy'] - y) ** 2)
+
 def nearestBeam(x, y):
     best, bd = None, 1e9
     for b in beams:
@@ -272,18 +295,39 @@ def slab_load(step=0.10):
     area = {b['mark']: 0.0 for b in beams}
     wsum = {b['mark']: 0.0 for b in beams}     # kN (service)
     wsumF = {b['mark']: 0.0 for b in beams}    # kN (factored)
+    cArea = {c['mark']: 0.0 for c in cols}
+    cSum = {c['mark']: 0.0 for c in cols}
+    cSumF = {c['mark']: 0.0 for c in cols}
+    flatArea = 0.0
     byT = {}
     for (x, y, a) in cells:
-        b, _ = nearestBeam(x, y)
         t = panelThickAt(x, y)
         g = C['concreteUnit'] * t + C['slabFinishes'] + C['slabPartitions']
         s = g + C['live']
         f = C['gammaG'] * g + C['gammaQ'] * C['live']
-        area[b['mark']] += a
-        wsum[b['mark']] += s * a
-        wsumF[b['mark']] += f * a
         byT[t] = byT.get(t, 0.0) + a
-    return dict(area=area, service=wsum, factored=wsumF, totalArea=sum(area.values()),
+        if inFlat(x, y):
+            # a flat slab carries to the columns; the only load a beam takes is
+            # the slab edge strip that frames into it, taken here as 0.5 m
+            eb, ed = nearestBeam(x, y)
+            if ed <= 0.5:
+                area[eb['mark']] += a
+                wsum[eb['mark']] += s * a
+                wsumF[eb['mark']] += f * a
+            else:
+                c = nearestCol(x, y)
+                cArea[c['mark']] += a
+                cSum[c['mark']] += s * a
+                cSumF[c['mark']] += f * a
+            flatArea += a
+        else:
+            b, _ = nearestBeam(x, y)
+            area[b['mark']] += a
+            wsum[b['mark']] += s * a
+            wsumF[b['mark']] += f * a
+    return dict(area=area, service=wsum, factored=wsumF, totalArea=sum(area.values()) + flatArea,
+                beamArea=sum(area.values()), flatArea=flatArea,
+                colArea=cArea, colService=cSum, colFactored=cSumF,
                 byThickness=byT, step=step)
 
 if __name__ == '__main__':
@@ -441,6 +485,16 @@ for lv in range(LEVELS):
         members.append(Member(colNodes[(c['mark'], lv)], colNodes[(c['mark'], lv + 1)],
                               sec['ea'], G * sec['j'], sec['iy'], sec['iz'],
                               w=(0, 0, -qz), name=f"{c['mark']}@{lv}->{lv+1}"))
+
+# the flat slab's share lands on the columns, at every floor
+for lv in range(1, LEVELS + 1):
+    for c in cols:
+        wgt = SLAB['colFactored'].get(c['mark'], 0.0)
+        if SERVICE:
+            wgt = SLAB['colService'].get(c['mark'], 0.0)
+        if wgt:
+            n = colNodes[(c['mark'], lv)]
+            nodalLoads[n] = nodalLoads.get(n, 0.0) + wgt
 
 shaftNodes = [nodeAt(SHAFT['x'], SHAFT['y'], lv * H) for lv in range(LEVELS + 1)]
 for lv in range(LEVELS):
@@ -637,7 +691,9 @@ def writeJson(cf, bf, rows):
                               t=SHAFT['t'], area=SHAFT['area'], ix=SHAFT['ix'], iy=SHAFT['iy'])),
         equilibrium=dict(applied=appliedTotal, reactions=float(baseReaction[2] + wallReaction[2]),
                          outOfBalance=float(appliedTotal - (baseReaction[2] + wallReaction[2]))),
-        floor=dict(area=SLAB['totalArea'], slabFactored=sum(SLAB['factored'].values()),
+        floor=dict(area=SLAB['totalArea'], flatArea=SLAB['flatArea'],
+                   beamArea=SLAB['beamArea'], colFactored=SLAB['colFactored'],
+                   slabFactored=sum(SLAB['factored'].values()),
                    slabService=sum(SLAB['service'].values()),
                    byThickness=SLAB['byThickness']),
         columns=[dict(mark=r['mark'], section=r['section'], rot=r['rot'], level=r['level'],

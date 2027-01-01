@@ -1,0 +1,1788 @@
+[
+ {
+  "mark": "B2",
+  "L": 4.2,
+  "h": 500,
+  "d": 442.0,
+  "hi": 29.9,
+  "hj": 26.9,
+  "sag": 25.7,
+  "V": 40.4,
+  "topI": "2T16",
+  "topJ": "2T16",
+  "bot": "2T16",
+  "asTopI": 402.0,
+  "asTopJ": 402.0,
+  "asBot": 402.0,
+  "minSteel": 276.0,
+  "links": 200,
+  "v": 0.37,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.42,
+  "curlBot": 0.63,
+  "lap": 250
+ },
+ {
+  "mark": "B3",
+  "L": 4.35,
+  "h": 500,
+  "d": 442.0,
+  "hi": 18.3,
+  "hj": 69.4,
+  "sag": 36.4,
+  "V": 52.2,
+  "topI": "2T16",
+  "topJ": "2T20",
+  "bot": "2T16",
+  "asTopI": 402.0,
+  "asTopJ": 628.0,
+  "asBot": 402.0,
+  "minSteel": 276.0,
+  "links": 200,
+  "v": 0.47,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "wall",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 800.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.43,
+  "curlBot": 0.65,
+  "lap": 250
+ },
+ {
+  "mark": "B4",
+  "L": 5.63,
+  "h": 500,
+  "d": 442.0,
+  "hi": 122.4,
+  "hj": 126.2,
+  "sag": 77.9,
+  "V": 135.8,
+  "topI": "3T22",
+  "topJ": "3T25",
+  "bot": "2T22",
+  "asTopI": 1140.0,
+  "asTopJ": 1473.0,
+  "asBot": 760.0,
+  "minSteel": 276.0,
+  "links": 200,
+  "v": 1.23,
+  "anchor": [
+   {
+    "kind": "col C25",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C1",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 1000.0,
+  "ldBot": 880.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.56,
+  "curlBot": 0.84,
+  "lap": 300
+ },
+ {
+  "mark": "B5",
+  "L": 5.53,
+  "h": 550,
+  "d": 492.0,
+  "hi": 106.6,
+  "hj": 133.4,
+  "sag": 75.0,
+  "V": 141.3,
+  "topI": "2T25",
+  "topJ": "3T22",
+  "bot": "2T20",
+  "asTopI": 982.0,
+  "asTopJ": 1140.0,
+  "asBot": 628.0,
+  "minSteel": 308.0,
+  "links": 200,
+  "v": 1.15,
+  "anchor": [
+   {
+    "kind": "col C21",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C26",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 880.0,
+  "ldBot": 800.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.55,
+  "curlBot": 0.83,
+  "lap": 264
+ },
+ {
+  "mark": "B6",
+  "L": 6.0,
+  "h": 450,
+  "d": 392.0,
+  "hi": 79.2,
+  "hj": 74.7,
+  "sag": 38.1,
+  "V": 76.8,
+  "topI": "2T25",
+  "topJ": "2T22",
+  "bot": "2T16",
+  "asTopI": 982.0,
+  "asTopJ": 760.0,
+  "asBot": 402.0,
+  "minSteel": 245.0,
+  "links": 200,
+  "v": 0.78,
+  "anchor": [
+   {
+    "kind": "col C6",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C7",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 880.0,
+  "ldBot": 640.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.6,
+  "curlBot": 0.9,
+  "lap": 264
+ },
+ {
+  "mark": "B7",
+  "L": 1.97,
+  "h": 450,
+  "d": 392.0,
+  "hi": 76.2,
+  "hj": 79.8,
+  "sag": 49.6,
+  "V": 83.2,
+  "topI": "2T25",
+  "topJ": "2T25",
+  "bot": "2T19",
+  "asTopI": 982.0,
+  "asTopJ": 982.0,
+  "asBot": 567.0,
+  "minSteel": 245.0,
+  "links": 200,
+  "v": 0.85,
+  "anchor": [
+   {
+    "kind": "col C6",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C18",
+    "state": "simple",
+    "avail": 195.0
+   }
+  ],
+  "ldTop": 1000.0,
+  "ldBot": 760.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.2,
+  "curlBot": 0.29,
+  "lap": 300
+ },
+ {
+  "mark": "B8",
+  "L": 5.45,
+  "h": 400,
+  "d": 342.0,
+  "hi": 54.7,
+  "hj": 47.9,
+  "sag": 26.6,
+  "V": 57.5,
+  "topI": "2T22",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 760.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 214.0,
+  "links": 200,
+  "v": 0.67,
+  "anchor": [
+   {
+    "kind": "col C5",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C20",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.54,
+  "curlBot": 0.82,
+  "lap": 250
+ },
+ {
+  "mark": "B9",
+  "L": 3.6,
+  "h": 400,
+  "d": 342.0,
+  "hi": 45.9,
+  "hj": 13.0,
+  "sag": 27.7,
+  "V": 34.6,
+  "topI": "2T19",
+  "topJ": "2T12",
+  "bot": "2T16",
+  "asTopI": 567.0,
+  "asTopJ": 226.0,
+  "asBot": 402.0,
+  "minSteel": 214.0,
+  "links": 200,
+  "v": 0.4,
+  "anchor": [
+   {
+    "kind": "wall",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.36,
+  "curlBot": 0.54,
+  "lap": 250
+ },
+ {
+  "mark": "B10",
+  "L": 3.04,
+  "h": 500,
+  "d": 442.0,
+  "hi": 109.7,
+  "hj": 44.1,
+  "sag": 62.2,
+  "V": 95.4,
+  "topI": "3T22",
+  "topJ": "2T16",
+  "bot": "2T19",
+  "asTopI": 1140.0,
+  "asTopJ": 402.0,
+  "asBot": 567.0,
+  "minSteel": 276.0,
+  "links": 200,
+  "v": 0.86,
+  "anchor": [
+   {
+    "kind": "wall",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 760.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.3,
+  "curlBot": 0.46,
+  "lap": 250
+ },
+ {
+  "mark": "B11",
+  "L": 3.5,
+  "h": 450,
+  "d": 392.0,
+  "hi": 78.1,
+  "hj": -21.0,
+  "sag": 31.3,
+  "V": 68.1,
+  "topI": "2T25",
+  "topJ": "2T16",
+  "bot": "2T16",
+  "asTopI": 982.0,
+  "asTopJ": 402.0,
+  "asBot": 402.0,
+  "minSteel": 245.0,
+  "links": 200,
+  "v": 0.69,
+  "anchor": [
+   {
+    "kind": "col C16",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.35,
+  "curlBot": 0.52,
+  "lap": 250
+ },
+ {
+  "mark": "B12",
+  "L": 3.45,
+  "h": 350,
+  "d": 292.0,
+  "hi": 29.2,
+  "hj": 33.5,
+  "sag": 20.8,
+  "V": 39.0,
+  "topI": "2T16",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 402.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.53,
+  "anchor": [
+   {
+    "kind": "col C10",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C8",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.34,
+  "curlBot": 0.52,
+  "lap": 250
+ },
+ {
+  "mark": "B13",
+  "L": 3.99,
+  "h": 350,
+  "d": 292.0,
+  "hi": -0.3,
+  "hj": 19.6,
+  "sag": 14.3,
+  "V": 27.6,
+  "topI": "2T12",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.38,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.4,
+  "curlBot": 0.6,
+  "lap": 250
+ },
+ {
+  "mark": "B15",
+  "L": 2.11,
+  "h": 350,
+  "d": 292.0,
+  "hi": 52.7,
+  "hj": 36.9,
+  "sag": 21.0,
+  "V": 65.3,
+  "topI": "2T22",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 760.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.89,
+  "anchor": [
+   {
+    "kind": "col C3",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C10",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.21,
+  "curlBot": 0.32,
+  "lap": 250
+ },
+ {
+  "mark": "B16",
+  "L": 2.11,
+  "h": 450,
+  "d": 392.0,
+  "hi": 78.8,
+  "hj": 61.3,
+  "sag": 40.5,
+  "V": 103.6,
+  "topI": "2T25",
+  "topJ": "2T20",
+  "bot": "2T16",
+  "asTopI": 982.0,
+  "asTopJ": 628.0,
+  "asBot": 402.0,
+  "minSteel": 245.0,
+  "links": 200,
+  "v": 1.06,
+  "anchor": [
+   {
+    "kind": "col C4",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C9",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 800.0,
+  "ldBot": 640.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.21,
+  "curlBot": 0.32,
+  "lap": 250
+ },
+ {
+  "mark": "B17",
+  "L": 2.64,
+  "h": 350,
+  "d": 292.0,
+  "hi": 41.1,
+  "hj": 46.2,
+  "sag": 18.9,
+  "V": 62.0,
+  "topI": "2T19",
+  "topJ": "2T22",
+  "bot": "2T16",
+  "asTopI": 567.0,
+  "asTopJ": 760.0,
+  "asBot": 402.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.85,
+  "anchor": [
+   {
+    "kind": "col C7",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C30",
+    "state": "simple",
+    "avail": 464.0
+   }
+  ],
+  "ldTop": 880.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.26,
+  "curlBot": 0.4,
+  "lap": 264
+ },
+ {
+  "mark": "B18",
+  "L": 3.16,
+  "h": 300,
+  "d": 242.0,
+  "hi": 11.0,
+  "hj": 19.2,
+  "sag": 6.9,
+  "V": 28.0,
+  "topI": "2T12",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.46,
+  "anchor": [
+   {
+    "kind": "col C15",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C19",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.32,
+  "curlBot": 0.47,
+  "lap": 250
+ },
+ {
+  "mark": "B19",
+  "L": 2.47,
+  "h": 450,
+  "d": 392.0,
+  "hi": 89.0,
+  "hj": 96.6,
+  "sag": 48.8,
+  "V": 146.9,
+  "topI": "2T25",
+  "topJ": "3T22",
+  "bot": "2T19",
+  "asTopI": 982.0,
+  "asTopJ": 1140.0,
+  "asBot": 567.0,
+  "minSteel": 245.0,
+  "links": 175,
+  "v": 1.5,
+  "anchor": [
+   {
+    "kind": "col C27",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C28",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 880.0,
+  "ldBot": 760.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.25,
+  "curlBot": 0.37,
+  "lap": 264
+ },
+ {
+  "mark": "B20",
+  "L": 3.5,
+  "h": 300,
+  "d": 242.0,
+  "hi": 3.5,
+  "hj": 20.1,
+  "sag": 9.8,
+  "V": 27.6,
+  "topI": "2T12",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.46,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C29",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.35,
+  "curlBot": 0.53,
+  "lap": 250
+ },
+ {
+  "mark": "B21",
+  "L": 2.45,
+  "h": 350,
+  "d": 292.0,
+  "hi": 32.3,
+  "hj": 39.2,
+  "sag": 18.9,
+  "V": 48.2,
+  "topI": "2T19",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 567.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.66,
+  "anchor": [
+   {
+    "kind": "col C12",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C9",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.25,
+  "curlBot": 0.37,
+  "lap": 250
+ },
+ {
+  "mark": "B22",
+  "L": 2.35,
+  "h": 350,
+  "d": 292.0,
+  "hi": 44.9,
+  "hj": 37.0,
+  "sag": 29.0,
+  "V": 68.8,
+  "topI": "2T20",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 628.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.94,
+  "anchor": [
+   {
+    "kind": "col C10",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C11",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.24,
+  "curlBot": 0.35,
+  "lap": 250
+ },
+ {
+  "mark": "B23",
+  "L": 4.1,
+  "h": 300,
+  "d": 242.0,
+  "hi": 11.9,
+  "hj": 8.9,
+  "sag": 4.4,
+  "V": 13.8,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.23,
+  "anchor": [
+   {
+    "kind": "col C9",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C14",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 480.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.41,
+  "curlBot": 0.61,
+  "lap": 250
+ },
+ {
+  "mark": "B24",
+  "L": 3.78,
+  "h": 300,
+  "d": 242.0,
+  "hi": 19.2,
+  "hj": 21.9,
+  "sag": 10.1,
+  "V": 32.2,
+  "topI": "2T16",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.53,
+  "anchor": [
+   {
+    "kind": "col C8",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C2",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.38,
+  "curlBot": 0.57,
+  "lap": 250
+ },
+ {
+  "mark": "B25",
+  "L": 2.65,
+  "h": 350,
+  "d": 292.0,
+  "hi": 13.3,
+  "hj": 36.6,
+  "sag": 15.0,
+  "V": 45.4,
+  "topI": "2T12",
+  "topJ": "2T19",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 567.0,
+  "asBot": 226.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.62,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C20",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.27,
+  "curlBot": 0.4,
+  "lap": 250
+ },
+ {
+  "mark": "B26",
+  "L": 3.01,
+  "h": 300,
+  "d": 242.0,
+  "hi": 2.2,
+  "hj": -1.4,
+  "sag": 18.4,
+  "V": 25.9,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T16",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 402.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.43,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.3,
+  "curlBot": 0.45,
+  "lap": 250
+ },
+ {
+  "mark": "B27",
+  "L": 3.01,
+  "h": 300,
+  "d": 242.0,
+  "hi": 9.0,
+  "hj": 2.8,
+  "sag": 12.4,
+  "V": 26.0,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.43,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.3,
+  "curlBot": 0.45,
+  "lap": 250
+ },
+ {
+  "mark": "B28",
+  "L": 2.9,
+  "h": 300,
+  "d": 242.0,
+  "hi": -9.9,
+  "hj": 8.7,
+  "sag": 19.7,
+  "V": 27.9,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T16",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 402.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.46,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.29,
+  "curlBot": 0.44,
+  "lap": 250
+ },
+ {
+  "mark": "B29",
+  "L": 3.03,
+  "h": 300,
+  "d": 242.0,
+  "hi": 15.7,
+  "hj": 16.3,
+  "sag": 7.6,
+  "V": 30.9,
+  "topI": "2T16",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.51,
+  "anchor": [
+   {
+    "kind": "col C20",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C30",
+    "state": "simple",
+    "avail": 464.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.3,
+  "curlBot": 0.45,
+  "lap": 250
+ },
+ {
+  "mark": "B30",
+  "L": 1.95,
+  "h": 300,
+  "d": 242.0,
+  "hi": 25.8,
+  "hj": 25.4,
+  "sag": 15.4,
+  "V": 37.3,
+  "topI": "2T19",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 567.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.62,
+  "anchor": [
+   {
+    "kind": "col C7",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C14",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.2,
+  "curlBot": 0.29,
+  "lap": 250
+ },
+ {
+  "mark": "B31",
+  "L": 1.95,
+  "h": 300,
+  "d": 242.0,
+  "hi": 13.9,
+  "hj": 26.2,
+  "sag": 19.4,
+  "V": 33.5,
+  "topI": "2T12",
+  "topJ": "2T19",
+  "bot": "2T16",
+  "asTopI": 226.0,
+  "asTopJ": 567.0,
+  "asBot": 402.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.55,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C6",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.2,
+  "curlBot": 0.29,
+  "lap": 250
+ },
+ {
+  "mark": "B32",
+  "L": 1.89,
+  "h": 450,
+  "d": 392.0,
+  "hi": 79.8,
+  "hj": 93.5,
+  "sag": 29.7,
+  "V": 130.4,
+  "topI": "2T25",
+  "topJ": "2T25",
+  "bot": "2T16",
+  "asTopI": 982.0,
+  "asTopJ": 982.0,
+  "asBot": 402.0,
+  "minSteel": 245.0,
+  "links": 200,
+  "v": 1.33,
+  "anchor": [
+   {
+    "kind": "col C28",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C16",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 1000.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.19,
+  "curlBot": 0.28,
+  "lap": 300
+ },
+ {
+  "mark": "B33",
+  "L": 3.5,
+  "h": 300,
+  "d": 242.0,
+  "hi": 24.3,
+  "hj": 21.9,
+  "sag": 10.5,
+  "V": 37.7,
+  "topI": "2T16",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.62,
+  "anchor": [
+   {
+    "kind": "col C26",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C3",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.35,
+  "curlBot": 0.53,
+  "lap": 250
+ },
+ {
+  "mark": "B34",
+  "L": 2.82,
+  "h": 300,
+  "d": 242.0,
+  "hi": 23.7,
+  "hj": -5.2,
+  "sag": 10.4,
+  "V": 31.9,
+  "topI": "2T16",
+  "topJ": "2T12",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 226.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.53,
+  "anchor": [
+   {
+    "kind": "col C8",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.28,
+  "curlBot": 0.42,
+  "lap": 250
+ },
+ {
+  "mark": "B35",
+  "L": 2.82,
+  "h": 300,
+  "d": 242.0,
+  "hi": -6.4,
+  "hj": 19.2,
+  "sag": 11.7,
+  "V": 29.2,
+  "topI": "2T12",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.48,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C14",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.28,
+  "curlBot": 0.42,
+  "lap": 250
+ },
+ {
+  "mark": "B36",
+  "L": 3.4,
+  "h": 350,
+  "d": 292.0,
+  "hi": 19.3,
+  "hj": 42.5,
+  "sag": 13.0,
+  "V": 48.6,
+  "topI": "2T16",
+  "topJ": "2T20",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 628.0,
+  "asBot": 226.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.67,
+  "anchor": [
+   {
+    "kind": "col C1",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C4",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 800.0,
+  "ldBot": 480.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.34,
+  "curlBot": 0.51,
+  "lap": 250
+ },
+ {
+  "mark": "B37",
+  "L": 3.01,
+  "h": 350,
+  "d": 292.0,
+  "hi": 3.5,
+  "hj": 32.6,
+  "sag": 15.8,
+  "V": 33.2,
+  "topI": "2T12",
+  "topJ": "2T19",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 567.0,
+  "asBot": 226.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.45,
+  "anchor": [
+   {
+    "kind": "col C28",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C31",
+    "state": "simple",
+    "avail": 501.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.3,
+  "curlBot": 0.45,
+  "lap": 250
+ },
+ {
+  "mark": "B38",
+  "L": 2.67,
+  "h": 300,
+  "d": 242.0,
+  "hi": 23.9,
+  "hj": 21.7,
+  "sag": 11.9,
+  "V": 41.5,
+  "topI": "2T16",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.69,
+  "anchor": [
+   {
+    "kind": "col C29",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "wall",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.27,
+  "curlBot": 0.4,
+  "lap": 250
+ },
+ {
+  "mark": "B40",
+  "L": 1.84,
+  "h": 550,
+  "d": 492.0,
+  "hi": -7.2,
+  "hj": 146.7,
+  "sag": 7.8,
+  "V": 94.6,
+  "topI": "2T16",
+  "topJ": "3T25",
+  "bot": "2T16",
+  "asTopI": 402.0,
+  "asTopJ": 1473.0,
+  "asBot": 402.0,
+  "minSteel": 308.0,
+  "links": 200,
+  "v": 0.77,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C31",
+    "state": "simple",
+    "avail": 501.0
+   }
+  ],
+  "ldTop": 1000.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.18,
+  "curlBot": 0.28,
+  "lap": 300
+ },
+ {
+  "mark": "B41",
+  "L": 2.8,
+  "h": 300,
+  "d": 242.0,
+  "hi": 14.5,
+  "hj": 15.9,
+  "sag": 7.2,
+  "V": 31.7,
+  "topI": "2T16",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.52,
+  "anchor": [
+   {
+    "kind": "col C11",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C5",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.28,
+  "curlBot": 0.42,
+  "lap": 250
+ },
+ {
+  "mark": "B42",
+  "L": 2.64,
+  "h": 300,
+  "d": 242.0,
+  "hi": 7.8,
+  "hj": 22.6,
+  "sag": 7.7,
+  "V": 34.8,
+  "topI": "2T12",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.57,
+  "anchor": [
+   {
+    "kind": "col C14",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C13",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.26,
+  "curlBot": 0.4,
+  "lap": 250
+ },
+ {
+  "mark": "B43",
+  "L": 1.3,
+  "h": 550,
+  "d": 492.0,
+  "hi": 150.1,
+  "hj": 40.1,
+  "sag": 7.6,
+  "V": 91.1,
+  "topI": "3T25",
+  "topJ": "2T16",
+  "bot": "2T16",
+  "asTopI": 1473.0,
+  "asTopJ": 402.0,
+  "asBot": 402.0,
+  "minSteel": 308.0,
+  "links": 200,
+  "v": 0.74,
+  "anchor": [
+   {
+    "kind": "col C19",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.13,
+  "curlBot": 0.19,
+  "lap": 250
+ },
+ {
+  "mark": "B44",
+  "L": 2.41,
+  "h": 300,
+  "d": 242.0,
+  "hi": 12.0,
+  "hj": 10.0,
+  "sag": 5.1,
+  "V": 26.8,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.44,
+  "anchor": [
+   {
+    "kind": "col C5",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C12",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 480.0,
+  "hook": false,
+  "availMin": 110.0,
+  "curlTop": 0.24,
+  "curlBot": 0.36,
+  "lap": 250
+ },
+ {
+  "mark": "B45",
+  "L": 2.9,
+  "h": 350,
+  "d": 292.0,
+  "hi": 23.7,
+  "hj": 37.4,
+  "sag": 13.5,
+  "V": 60.4,
+  "topI": "2T16",
+  "topJ": "2T19",
+  "bot": "2T12",
+  "asTopI": 402.0,
+  "asTopJ": 567.0,
+  "asBot": 226.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.83,
+  "anchor": [
+   {
+    "kind": "col C27",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C15",
+    "state": "continuous",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.29,
+  "curlBot": 0.43,
+  "lap": 250
+ },
+ {
+  "mark": "B46",
+  "L": 1.97,
+  "h": 350,
+  "d": 292.0,
+  "hi": -2.9,
+  "hj": 37.6,
+  "sag": 3.5,
+  "V": 40.9,
+  "topI": "2T12",
+  "topJ": "2T19",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 567.0,
+  "asBot": 226.0,
+  "minSteel": 182.0,
+  "links": 200,
+  "v": 0.56,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C18",
+    "state": "simple",
+    "avail": 195.0
+   }
+  ],
+  "ldTop": 760.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.2,
+  "curlBot": 0.3,
+  "lap": 250
+ },
+ {
+  "mark": "B47",
+  "L": 1.82,
+  "h": 300,
+  "d": 242.0,
+  "hi": -6.0,
+  "hj": 22.8,
+  "sag": 6.4,
+  "V": 26.6,
+  "topI": "2T12",
+  "topJ": "2T16",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 402.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.44,
+  "anchor": [
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   },
+   {
+    "kind": "col C12",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.18,
+  "curlBot": 0.27,
+  "lap": 250
+ },
+ {
+  "mark": "B48",
+  "L": 2.03,
+  "h": 300,
+  "d": 242.0,
+  "hi": 3.4,
+  "hj": 11.0,
+  "sag": 3.9,
+  "V": 19.9,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.33,
+  "anchor": [
+   {
+    "kind": "col C29",
+    "state": "simple",
+    "avail": 110.0
+   },
+   {
+    "kind": "col C11",
+    "state": "simple",
+    "avail": 110.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 110.0,
+  "curlTop": 0.2,
+  "curlBot": 0.3,
+  "lap": 250
+ },
+ {
+  "mark": "B49",
+  "L": 1.95,
+  "h": 450,
+  "d": 392.0,
+  "hi": 75.7,
+  "hj": -9.7,
+  "sag": 10.8,
+  "V": 60.4,
+  "topI": "2T25",
+  "topJ": "2T16",
+  "bot": "2T16",
+  "asTopI": 982.0,
+  "asTopJ": 402.0,
+  "asBot": 402.0,
+  "minSteel": 245.0,
+  "links": 200,
+  "v": 0.62,
+  "anchor": [
+   {
+    "kind": "col C15",
+    "state": "continuous",
+    "avail": 110.0
+   },
+   {
+    "kind": "beam",
+    "state": "simple",
+    "avail": 0.0
+   }
+  ],
+  "ldTop": 640.0,
+  "ldBot": 640.0,
+  "hook": true,
+  "availMin": 0.0,
+  "curlTop": 0.19,
+  "curlBot": 0.29,
+  "lap": 250
+ },
+ {
+  "mark": "B51",
+  "L": 0.37,
+  "h": 300,
+  "d": 242.0,
+  "hi": -3.7,
+  "hj": 7.2,
+  "sag": 6.6,
+  "V": 43.5,
+  "topI": "2T12",
+  "topJ": "2T12",
+  "bot": "2T12",
+  "asTopI": 226.0,
+  "asTopJ": 226.0,
+  "asBot": 226.0,
+  "minSteel": 151.0,
+  "links": 200,
+  "v": 0.72,
+  "anchor": [
+   {
+    "kind": "col C30",
+    "state": "simple",
+    "avail": 464.0
+   },
+   {
+    "kind": "col C17",
+    "state": "simple",
+    "avail": 195.0
+   }
+  ],
+  "ldTop": 480.0,
+  "ldBot": 480.0,
+  "hook": true,
+  "availMin": 195.0,
+  "curlTop": 0.04,
+  "curlBot": 0.06,
+  "lap": 250
+ }
+]
