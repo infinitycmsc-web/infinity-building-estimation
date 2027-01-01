@@ -6,7 +6,7 @@ the steel each needs, the bars that carry it inside the drawn width, the links,
 the anchorage at each end and the curtailment points.
 
 Rules, each with the value it uses:
-  concrete 0.67 fcu block, fcu 25; steel design 350 N/mm2
+  concrete 0.67 fcu block, fcu 25; steel B500, design 500/1.15 = 435 N/mm2
   K limit   0.156, above which the section would need compression steel
   minimum   0.25 % b d, and not less than REDIST_FACTOR (1.3) x the area the moment
             needs - that factor is unsourced and under review, see the constant
@@ -23,7 +23,7 @@ DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
-FCU, FY = 25.0, 350.0
+FCU, FY = 25.0, 435.0   # fcu 25; B500 steel, 500/1.15 = 435 design
 B = 250.0
 COVER, LINK = 25.0, 8.0      # beams: 25 mm cover
 KLIM = 0.156

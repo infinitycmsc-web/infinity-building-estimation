@@ -22,7 +22,7 @@ OUT = os.environ.get('PLAN_OUT') or '/downloads'
 TOOL = os.path.join(ROOT, 'tool')
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
-FCU, FY, B = 25.0, 350.0, 250.0     # N/mm2, N/mm2, mm
+FCU, FY, B = 25.0, 435.0, 250.0     # N/mm2, N/mm2 (B500, 500/1.15), mm
 COVER, LINK, BAR = 25.0, 8.0, 10.0   # beams: 25 mm cover, the value his office uses
 DEDUCT = COVER + LINK + BAR         # d = h - 58
 KLIM = 0.156
@@ -149,6 +149,30 @@ def depthNeed(M, b, floor):
     return max(dRequired(M, b) + DEDUCT, floor), 1
 
 
+CLEAR_TARGET = 2.20          # m of clear height the width may not eat into
+
+
+def chooseWidth(M, drawn_mm, floor):
+    """The width this member is built at: the smallest of the drawing's width and
+    250 mm that satisfies BOTH conditions - the steel fits in one layer, and the
+    depth that carries the moment leaves the clear height at or above 2.20 m.
+    The drawn width is his architecture and gives way only where it has to; a wide
+    soffit is cosmetic, a beam at 2.15 m is somebody hitting their head.
+    Returns (width, why)."""
+    for w in (drawn_mm, 250.0):
+        h = int(math.ceil(max(dRequired(M, float(w)) + DEDUCT, floor) / 50.0) * 50)
+        if h > (FLOOR2FLOOR - CLEAR_TARGET) * 1000.0 + 0.5:
+            continue                       # this width costs headroom
+        As = asRequired(M, h - DEDUCT, float(w))
+        if As is None:
+            continue
+        if fitBars(max(As, 0.0025 * w * (h - DEDUCT)), float(w), 1 if w <= 150 else 2)['ok']:
+            return float(w), ('drawn width, steel and headroom both satisfied' if w == drawn_mm
+                              else '250 mm: the drawn width cannot hold the steel and keep 2.20 m clear')
+    # neither width satisfies both: keep the drawn width and say so, never widen silently
+    return float(drawn_mm), 'NEITHER: cannot satisfy steel and headroom at 120 or 250'
+
+
 def settle(geo0, floor_h, depths, widths, max_iters=24):
     """Descend to a fixed point from the depths given: d <- max(f(d), floor).
     A deeper member is heavier and carries more, so f rises with d and a walk
@@ -180,7 +204,15 @@ def settle(geo0, floor_h, depths, widths, max_iters=24):
         # no widening: the design carries the requirement in depth, not in width,
         # so every member keeps the width the drawing gives it
         _ov = widthOverride()
-        widthNew = {m: _ov.get(m, drawnWidth(geo0['beams'], m)) for m in b2}
+        widthNew = {}
+        whyWidth = {}
+        for m in b2:
+            if m in _ov:
+                widthNew[m] = _ov[m]
+                whyWidth[m] = 'set by hand for one experiment'
+                continue
+            widthNew[m], whyWidth[m] = chooseWidth(b2[m]['M'], drawnWidth(geo0['beams'], m),
+                                                   floor_h.get(m, 300))
         widthMoved = sum(1 for m in widthNew if widthNew[m] != widths.get(m))
         widths = widthNew
         # publish the widths before the next frame run, so the self weight the
@@ -223,7 +255,64 @@ def settle(geo0, floor_h, depths, widths, max_iters=24):
     if not converged:
         converged = f'stopped after {iters} iterations without settling'
     return dict(depths=depths, widths=widths, iters=iters, converged=converged,
-                hist=hist, widthHistory=widthHistory)
+                hist=hist, widthHistory=widthHistory, whyWidth=whyWidth)
+
+
+def joint(geo0, floor_h, depths, max_iters=20):
+    """The width and the depth settled together, each from the other's last value:
+    the frame at the depths, then the width the rule gives at that moment, then the
+    depth that width needs, until neither moves. Reported honestly - a pass that
+    stops without settling says so and names the members that disagree, rather than
+    leaving a row deeper than its own moment needs."""
+    widths = {}
+    why = {}
+    seen = {}
+    for it in range(1, max_iters + 1):
+        json.dump({m: v / 1000.0 for m, v in depths.items()},
+                  open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
+        p2 = run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json')
+        b2 = perBeam(p2)
+        _ov = widthOverride()
+        newW, newWhy = {}, {}
+        for m in b2:
+            if m in _ov:
+                newW[m], newWhy[m] = _ov[m], 'set by hand for one experiment'
+            else:
+                newW[m], newWhy[m] = chooseWidth(b2[m]['M'], drawnWidth(geo0['beams'], m),
+                                                 floor_h.get(m, 300))
+        newD = {}
+        for m in b2:
+            need = dRequired(b2[m]['M'], newW[m]) + DEDUCT
+            newD[m] = int(math.ceil(max(need, floor_h.get(m, 300)) / 50.0) * 50)
+        same = (newD == depths and newW == widths)
+        key = (tuple(sorted(newD.items())), tuple(sorted(newW.items())))
+        if same:
+            return dict(depths=newD, widths=newW, why=newWhy, iters=it, converged='fixed point')
+        if key in seen:
+            # a two-cycle: deeper makes the member attract more moment, which asks
+            # for less depth, which asks for more. Neither value satisfies its own
+            # row, so the deeper of the pair is taken and named, never silently.
+            prev = seen[key]
+            cyc = sorted((m for m in newD if prev.get(m) != newD[m]), key=lambda k: int(k[1:]))
+            depths = {m: max(prev.get(m, newD[m]), newD[m]) for m in newD}
+            return dict(depths=depths, widths=newW, why=newWhy, iters=it,
+                        converged=(f'2-cycle on {len(cyc)} members ({", ".join(cyc)}): '
+                                   'the deeper of the two values is taken'), cycle=cyc)
+        seen[key] = depths
+        depths, widths, why = newD, newW, newWhy
+    # one more pass to say exactly which members still disagree
+    json.dump({m: v / 1000.0 for m, v in depths.items()},
+              open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
+    b2 = perBeam(run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json'))
+    bad = []
+    for m in b2:
+        need = dRequired(b2[m]['M'], widths[m]) + DEDUCT
+        want = int(math.ceil(max(need, floor_h.get(m, 300)) / 50.0) * 50)
+        if want != depths[m]:
+            bad.append((m, depths[m], want))
+    return dict(depths=depths, widths=widths, why=why, iters=max_iters,
+                converged=f'NOT settled: {len(bad)} members disagree with their own moment',
+                disagreements=bad)
 
 
 def main():
@@ -248,7 +337,13 @@ def main():
     # The two walks are the same rule from two upper bounds, and the second one is
     # only there to prove the first: it is skipped when FRAME_VERIFY_B is unset so a
     # run pays for the proof once, and a verification run pays for it alone.
-    run_a = settle(geo0, floor_h, dict(upper_a), dict(widths0))
+    if os.environ.get('FRAME_JOINT_ONLY'):
+        # the depth walk and its two-bound proof are unchanged; this run goes
+        # straight to the joint width-and-depth pass from the same upper bound
+        run_a = dict(depths=dict(upper_a), widths=dict(widths0), iters=0,
+                     converged='walk skipped (FRAME_JOINT_ONLY)', hist=[], widthHistory=[])
+    else:
+        run_a = settle(geo0, floor_h, dict(upper_a), dict(widths0))
     if os.environ.get('FRAME_VERIFY_B'):
         run_b = settle(geo0, floor_h, dict(upper_b), dict(widths0))
         json.dump({m: v / 1000.0 for m, v in run_b['depths'].items()},
@@ -275,6 +370,11 @@ def main():
                  else f'two upper bounds disagreed on {len(startsDisagreed)} members')
     hist = run_a['hist']
     widthHistory = run_a['widthHistory']
+    _j = joint(geo0, floor_h, dict(depths))
+    depths, widths = _j['depths'], _j['widths']
+    converged = f"{converged}; width and depth settled together: {_j['converged']}"
+    iters += _j['iters']
+    globals()['_WHY'] = _j['why']
     json.dump({m: v / 1000.0 for m, v in depths.items()},
               open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
     json.dump(dict(iter=iters, rows=[dict(mark=m, drawnWidth=drawnWidth(geo0['beams'], m),
@@ -365,6 +465,7 @@ def main():
         As = asRequired(worstM(D('frame3d_pass2.json'), m), depths[m] - DEDUCT, float(widths[m])) or 0.0
         wrows.append(dict(mark=m, drawnWidth=drawn_mm, designedWidth=int(widths[m]),
                           asRequired=round(As, 0),
+                          why=(globals().get('_WHY') or {}).get(m, ''),
                           bars=fitBars(As, float(widths[m]), minimum=1) if As else None,
                           widened=int(widths[m]) > drawn_mm,
                           K=round(b2[m]['M'] * 1e6 / (0.67 * FCU * widths[m] * (depths[m] - DEDUCT) ** 2), 3)))

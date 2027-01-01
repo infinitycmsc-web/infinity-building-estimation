@@ -1,0 +1,223 @@
+# -*- coding: utf-8 -*-
+"""The beam reinforcement as geometry in a DXF: every member's top bars at their
+curtailment extents, its bottom bars full length with their anchorage, its links at
+their spacing, a section for each beam type, and the schedule as a table in the same
+file - on layers that can be turned on and off.
+
+Nothing here decides anything. Every count, diameter, spacing and length is read
+from beam_rebar.json, which is the row the sheet prints, so the drawing and the
+table cannot disagree unless this file is wrong about which number is which.
+"""
+import json, math, os
+import ezdxf
+from ezdxf.enums import TextEntityAlignment
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
+
+COVER, LINK = 0.025, 0.008          # m, the same 25 and 8 the bar fit uses
+TOP, BOT, LINKS = 'INF-BEAM-TOP', 'INF-BEAM-BOTTOM', 'INF-BEAM-LINKS'
+OUTLINE, TEXT = 'INF-BEAM-OUTLINE', 'INF-BEAM-TEXT'
+SEC, SCHED, NOTE = 'INF-SECTION', 'INF-SCHEDULE', 'INF-NOTES'
+
+LAYERS = [(TOP, 1), (BOT, 3), (LINKS, 2), (OUTLINE, 8), (TEXT, 7),
+          (SEC, 4), (SCHED, 7), (NOTE, 7)]
+
+
+def parse(label):
+    """'2T22' -> (2, 22). A row that names layers is refused here: a two-layer
+    arrangement is not buildable at the drawn width and must not reach a drawing."""
+    if 'L)' in label or '(' in label:
+        raise SystemExit(f'row prints {label!r}: a two-layer arrangement is not '
+                         'drawable at its width, fix the design before drawing it')
+    n, dia = label.split('T')
+    return int(n), int(float(dia))
+
+
+def curtailment(L, dia):
+    """The guide's case 5-6: top bars run d = 0.10 Ln past the face each side, the
+    bottom bars e = the bigger of 12 diameters or 25 cm into the support. The same
+    two numbers the sheet prints, from the same formula."""
+    return 0.10 * L, max(12 * dia / 1000.0, 0.25)
+
+
+def offsets(w, n, dia):
+    """Where n bars sit across the width, m from the centreline."""
+    a = w / 2.0 - COVER - LINK - dia / 2000.0
+    if n == 1:
+        return [0.0]
+    return [-a + 2 * a * i / (n - 1) for i in range(n)]
+
+
+def main():
+    geo = D('plan_geometry.json')
+    sched = {r['mark']: r for r in D('beam_schedule.json')['rows']}
+    rb = D('beam_rebar.json')
+    rows = rb if isinstance(rb, list) else rb['rows']
+    beams = {b['mark']: b for b in geo['beams']}
+
+    doc = ezdxf.new('R2010', setup=True)
+    # every bar carries its own record in the file, so the drawing can be checked
+    # against the schedule without trusting the program that wrote it
+    doc.appids.add('INFINITY')
+    for name, colour in LAYERS:
+        doc.layers.add(name, color=colour)
+    msp = doc.modelspace()
+    built = []
+
+    for r in sorted(rows, key=lambda r: int(r['mark'][1:])):
+        m = r['mark']
+        g = beams.get(m)
+        if g is None:
+            continue
+        x1, y1, x2, y2 = g['x1'], g['y1'], g['x2'], g['y2']
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L <= 0:
+            continue
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L      # along the member
+        vx, vy = -uy, ux                            # across it
+        w = float(g.get('designedWidth') or g['drawnWidth'])
+        h = float(r['h']) / 1000.0
+
+        def pt(s, t):
+            """s metres along the axis from (x1,y1), t metres across it."""
+            return (x1 + ux * s + vx * t, y1 + uy * s + vy * t)
+
+        # the member as built, at its width
+        for t in (-w / 2, w / 2):
+            msp.add_line(pt(0, t), pt(L, t), dxfattribs={'layer': OUTLINE})
+
+        made = dict(mark=m, w=w, h=h, top=[], bottom=[], links=0, dia={})
+
+        # top bars: n at each end, from the face inward by d
+        for side, label, face in (('left', r['topI'], 0.0), ('right', r['topJ'], L)):
+            n, dia = parse(label)
+            dcur, _ = curtailment(L, dia)
+            dia_m = dia / 1000.0
+            for t in offsets(w, n, dia):
+                a = pt(face, t)
+                b = pt(face + dcur if side == 'left' else face - dcur, t)
+                ln = msp.add_line(a, b, dxfattribs={'layer': TOP})
+                ln.set_xdata('INFINITY', [(1000, m), (1000, 'top'), (1070, dia),
+                                          (1040, round(dcur, 4)), (1000, side)])
+                made['top'].append(dict(side=side, n=n, dia=dia, length=round(dcur, 3)))
+            made['dia'][f'top{side}'] = dia
+
+        # bottom bars: full length plus e into each support
+        n, dia = parse(r['bot'])
+        _, e = curtailment(L, dia)
+        dia_m = dia / 1000.0
+        for t in offsets(w, n, dia):
+            ln = msp.add_line(pt(-e, t), pt(L + e, t), dxfattribs={'layer': BOT})
+            ln.set_xdata('INFINITY', [(1000, m), (1000, 'bottom'), (1070, dia),
+                                      (1040, round(L + 2 * e, 4))])
+            made['bottom'].append(dict(n=n, dia=dia, length=round(L + 2 * e, 3)))
+        made['dia']['bot'] = dia
+
+        # links at their spacing, one line across the width each
+        s = float(r['links']) / 1000.0
+        x = s / 2.0
+        while x < L:
+            lk = msp.add_line(pt(x, -w / 2 + COVER), pt(x, w / 2 - COVER),
+                              dxfattribs={'layer': LINKS})
+            lk.set_xdata('INFINITY', [(1000, m), (1000, 'link'), (1070, 8),
+                                      (1070, int(r['links']))])
+            made['links'] += 1
+            x += s
+        made['linkSpacing'] = r['links']
+
+        # the mark and the steel, at the member's middle
+        mx, my = pt(L / 2.0, w / 2 + 0.10)
+        msp.add_text(f"{m}  {w*1000:.0f}x{h*1000:.0f}  {r['topI']}/{r['topJ']}  {r['bot']}  T8@{r['links']}",
+                     height=0.085, dxfattribs={'layer': TEXT}).set_placement((mx, my))
+        built.append(made)
+
+    # ---------------------------------------------------------------- sections
+    # one section for each distinct beam type, drawn under the plan, so the bars
+    # are there in section as well as in plan
+    types = {}
+    for r in rows:
+        key = (r['topI'], r['topJ'], r['bot'], r['links'], r['h'])
+        types.setdefault(key, []).append(r['mark'])
+    plan_y = min(b['y1'] for b in geo['beams']) - 2.0
+    plan_x = min(b['x1'] for b in geo['beams'])
+    sx, sy = plan_x, plan_y
+    for i, (key, marks) in enumerate(sorted(types.items(), key=lambda kv: -len(kv[1]))):
+        topI, topJ, bot, links, h = key
+        g = beams[marks[0]]
+        w = float(g.get('designedWidth') or g['drawnWidth'])
+        cx = sx + (i % 6) * 0.9
+        cy = sy - (i // 6) * 1.4
+        hh = h / 1000.0
+        # the concrete section
+        for (a, b) in (((-w/2, 0), (w/2, 0)), ((w/2, 0), (w/2, hh)),
+                       ((w/2, hh), (-w/2, hh)), ((-w/2, hh), (-w/2, 0))):
+            msp.add_line((cx + a[0], cy + a[1]), (cx + b[0], cy + b[1]),
+                         dxfattribs={'layer': SEC})
+        # the link
+        msp.add_lwpolyline([(cx - w/2 + COVER, cy + COVER), (cx + w/2 - COVER, cy + COVER),
+                            (cx + w/2 - COVER, cy + hh - COVER), (cx - w/2 + COVER, cy + hh - COVER)],
+                           close=True, dxfattribs={'layer': LINKS})
+        # bars as circles at the same across-width positions the plan uses
+        for label, level in ((topI, hh - COVER - LINK - parse(topI)[1] / 2000.0),
+                             (topJ, hh - COVER - LINK - parse(topJ)[1] / 2000.0),
+                             (bot, COVER + LINK + parse(bot)[1] / 2000.0)):
+            n, dia = parse(label)
+            for t in offsets(w, n, dia):
+                msp.add_circle((cx + t, cy + level), dia / 2000.0,
+                               dxfattribs={'layer': TOP if level > hh / 2 else BOT})
+        msp.add_text(f"{marks[0]} {' '.join(marks[1:])}".strip(), height=0.07,
+                     dxfattribs={'layer': TEXT}).set_placement((cx - w/2, cy - 0.22))
+        msp.add_text(f"{w*1000:.0f}x{h}", height=0.07,
+                     dxfattribs={'layer': TEXT}).set_placement((cx - w/2, cy - 0.34))
+
+    # ---------------------------------------------------------------- schedule
+    # the table, in the same file, on its own layer
+    cols = ['beam', 'b mm', 'h mm', 'top left', 'top right', 'bottom', 'links', 'd m', 'e m']
+    xs = [0.0, 0.30, 0.55, 0.85, 1.25, 1.65, 2.00, 2.35, 2.60]
+    tx = max(b['x2'] for b in geo['beams']) + 2.0
+    ty = max(b['y2'] for b in geo['beams'])
+    rh = 0.22
+    msp.add_text('BEAM REINFORCEMENT SCHEDULE', height=0.16,
+                 dxfattribs={'layer': SCHED}).set_placement((tx, ty + rh))
+    for x, c in zip(xs, cols):
+        msp.add_text(c, height=0.085, dxfattribs={'layer': SCHED}).set_placement((tx + x, ty))
+    msp.add_line((tx - 0.05, ty - 0.06), (tx + xs[-1] + 0.5, ty - 0.06), dxfattribs={'layer': SCHED})
+    y = ty - rh
+    for r in sorted(rows, key=lambda r: int(r['mark'][1:])):
+        g = beams[r['mark']]
+        w = float(g.get('designedWidth') or g['drawnWidth'])
+        _, e = curtailment(r['L'], parse(r['bot'])[1])
+        dcur, _ = curtailment(r['L'], parse(r['topI'])[1])
+        vals = [r['mark'], f"{w*1000:.0f}", f"{r['h']}", r['topI'], r['topJ'], r['bot'],
+                f"T8@{r['links']}", f'{dcur:.2f}', f'{e:.2f}']
+        for x, v in zip(xs, vals):
+            msp.add_text(v, height=0.085, dxfattribs={'layer': SCHED}).set_placement((tx + x, y))
+        y -= rh
+    msp.add_line((tx - 0.05, y + rh - 0.06), (tx + xs[-1] + 0.5, y + rh - 0.06), dxfattribs={'layer': SCHED})
+
+    # ---------------------------------------------------------------- notes
+    ny = y - 0.4
+    for line in [
+        'Beam reinforcement. Bars are drawn at their real positions across the width,',
+        'at their curtailment extents from the frame\'s moments: top bars d = 0.10 Ln past',
+        'the face each side (his detailing guide, case 5-6), bottom bars full length plus',
+        'e = the bigger of 12 diameters or 25 cm into each support.',
+        'fcu 25 N/mm2, steel design 350 N/mm2 (B400), cover 25 mm, links T8, K limit 0.156.',
+        'Members at 250 mm are the ones whose steel does not fit one layer of the drawn width.',
+        'Layers: INF-BEAM-TOP, INF-BEAM-BOTTOM, INF-BEAM-LINKS, INF-BEAM-OUTLINE,',
+        'INF-SECTION, INF-SCHEDULE, INF-NOTES, INF-BEAM-TEXT.',
+    ]:
+        msp.add_text(line, height=0.085, dxfattribs={'layer': NOTE}).set_placement((tx, ny))
+        ny -= 0.17
+
+    out = os.path.join(OUT, 'beam_rebar.dxf')
+    doc.saveas(out)
+    json.dump(built, open(os.path.join(OUT, 'beam_rebar_drawn.json'), 'w'), indent=1)
+    print(f'saved {out}: {len(built)} members drawn, {len(types)} section types')
+
+
+if __name__ == '__main__':
+    main()
