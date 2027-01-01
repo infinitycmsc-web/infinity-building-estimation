@@ -34,6 +34,13 @@ beams = geo['beams']
 slabs = geo['slabs']
 cont = D('continuity_list.json')
 design = {r['mark']: r for r in D('loads_design.json')}
+# a depth override lets the same model be re-run after the schedule changes the
+# depths, which is the only honest way to answer "did the moments move"
+_OVR = os.path.join(ROOT, 'docs', 'beam_depths.json')
+if os.path.exists(_OVR):
+    for _k, _v in json.load(open(_OVR)).items():
+        if _k in design:
+            design[_k]['hGiven'] = _v
 
 colByMark = {c['mark']: c for c in cols}
 beamByMark = {b['mark']: b for b in beams}
@@ -348,6 +355,7 @@ for m, pts in stationList.items():
                 p['x'], p['y'] = hit
 
 SLAB = slab_load(0.10)
+SERVICE = bool(os.environ.get('FRAME_SERVICE'))
 
 LEVELS = C['storeys']
 H = C['storeyHeight']
@@ -407,7 +415,10 @@ for lv in range(LEVELS + 1):
         # centre, which is longer than the drawn beam, so each segment takes its
         # share of the beam's own total and no more.
         _, _, Lb = beamDir(b)
-        W = SLAB['factored'][b['mark']] + C['gammaG'] * C['concreteUnit'] * sec['w'] * sec['h'] * Lb
+        if SERVICE:
+            W = SLAB['service'][b['mark']] + C['concreteUnit'] * sec['w'] * sec['h'] * Lb
+        else:
+            W = SLAB['factored'][b['mark']] + C['gammaG'] * C['concreteUnit'] * sec['w'] * sec['h'] * Lb
         for k, (a, bb) in enumerate(zip(idx[:-1], idx[1:])):
             drawn = pts[k + 1]['s'] - pts[k]['s']
             if a == bb:
@@ -425,6 +436,8 @@ for lv in range(LEVELS):
     for c in cols:
         sec = colSection(c)
         qz = C['gammaG'] * C['concreteUnit'] * sec['wx'] * sec['wy']
+        if SERVICE:
+            qz = C['concreteUnit'] * sec['wx'] * sec['wy']
         members.append(Member(colNodes[(c['mark'], lv)], colNodes[(c['mark'], lv + 1)],
                               sec['ea'], G * sec['j'], sec['iy'], sec['iz'],
                               w=(0, 0, -qz), name=f"{c['mark']}@{lv}->{lv+1}"))
@@ -432,6 +445,8 @@ for lv in range(LEVELS):
 shaftNodes = [nodeAt(SHAFT['x'], SHAFT['y'], lv * H) for lv in range(LEVELS + 1)]
 for lv in range(LEVELS):
     qz = C['gammaG'] * C['concreteUnit'] * SHAFT['area']
+    if SERVICE:
+        qz = C['concreteUnit'] * SHAFT['area']
     members.append(Member(shaftNodes[lv], shaftNodes[lv + 1],
                           E * SHAFT['area'], G * rectJ(SHAFT['bx'], SHAFT['by']),
                           E * SHAFT['iy'], E * SHAFT['ix'],
@@ -633,7 +648,7 @@ def writeJson(cf, bf, rows):
         columnForces=cf,
         beams=bf,
     )
-    p = os.path.join(ROOT, 'docs', 'frame3d.json')
+    p = os.path.join(ROOT, 'docs', os.environ.get('FRAME_OUT', 'frame3d.json'))
     def conv(o):
         if isinstance(o, (np.bool_,)):
             return bool(o)
