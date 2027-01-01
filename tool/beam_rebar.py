@@ -154,9 +154,12 @@ def main():
             return max(a, MINRATIO * bw * d, REDIST_FACTOR * a)
         # a 120 mm web leaves 24 mm clear between links: one bar, never two
         nmin = 1 if bw <= 150 else 2
-        ti = fitBars(take(asTopI) if asTopI is not None else 9999, bw, nmin)
-        tj = fitBars(take(asTopJ) if asTopJ is not None else 9999, bw, nmin)
-        bo = fitBars(take(asBot) if asBot is not None else 9999, bw, nmin)
+        overK = dict(topI=asTopI is None, topJ=asTopJ is None, bot=asBot is None)
+        # a face whose moment is past K = 0.156 still gets its minimum steel: a beam
+        # end with no top reinforcement is not a drawing choice, it is a hole
+        ti = fitBars(take(asTopI) if asTopI is not None else MINRATIO * bw * d, bw, nmin)
+        tj = fitBars(take(asTopJ) if asTopJ is not None else MINRATIO * bw * d, bw, nmin)
+        bo = fitBars(take(asBot) if asBot is not None else MINRATIO * bw * d, bw, nmin)
         # Two layers change the lever arm: the steel sits at the centroid of the two
         # layers, not the first, so the depth and the requirement are recomputed at
         # that centroid before the bars are chosen again.
@@ -197,6 +200,7 @@ def main():
                         topI=_label(ti), topJ=_label(tj),
                         dUsed=round(d, 0), layers=max(ti['layers'], tj['layers'], bo['layers']),
                         bot=_label(bo),
+                        overK=[k for k, v in overK.items() if v],
                         asTopI=round(ti['asProv'], 0), asTopJ=round(tj['asProv'], 0),
                         asBot=round(bo['asProv'], 0), minSteel=round(MINRATIO * bw * d, 0),
                         links=row['links'], v=row['v'],

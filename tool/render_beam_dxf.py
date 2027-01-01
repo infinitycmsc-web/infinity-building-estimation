@@ -19,6 +19,7 @@ def render(path, out_png, figsize, dpi, zoom=None):
     msp = doc.modelspace()
     fig, ax = plt.subplots(figsize=figsize, dpi=dpi)
     ax.set_aspect('equal')
+    texts = []
     for e in msp:
         t = e.dxftype()
         lay = e.dxf.layer
@@ -36,14 +37,21 @@ def render(path, out_png, figsize, dpi, zoom=None):
             ax.add_patch(mpatches.Circle((c.x, c.y), r, fill=False, edgecolor=col, lw=0.6))
         elif t == 'TEXT':
             p = e.dxf.insert
-            ax.text(p.x, p.y, e.dxf.text, fontsize=e.dxf.height * dpi * 0.75,
-                    color=col, family='DejaVu Sans', ha='left', va='baseline')
+            # font size in points comes from the drawing's own text height once the
+            # scale is known, so a 0.18 m note reads the way it does in CAD
+            txt = ax.text(p.x, p.y, e.dxf.text, fontsize=1.0,
+                          color=col, family='DejaVu Sans', ha='left', va='baseline')
+            texts.append((txt, e.dxf.height))
     if zoom:
         x0, x1, y0, y1 = zoom
         ax.set_xlim(x0, x1); ax.set_ylim(y0, y1)
     else:
         ax.autoscale_view()
     ax.axis('off')
+    fig.canvas.draw()
+    px_per_unit = ax.transData.transform((1.0, 0.0))[0] - ax.transData.transform((0.0, 0.0))[0]
+    for txt, h in texts:
+        txt.set_fontsize(max(h * px_per_unit * 72.0 / dpi, 0.6))
     fig.savefig(out_png, facecolor='white', bbox_inches='tight')
     print('saved', out_png)
 

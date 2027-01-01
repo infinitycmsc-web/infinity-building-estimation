@@ -85,6 +85,28 @@ def main():
         if abs(rec['links'] - want_links) > 1:
             problems.append(f'{m} links: drawn {rec["links"]}, expected about {want_links} at {r["links"]} mm over {L:.2f} m')
 
+    # the schedule as a design, not just as a table the drawing agrees with: every
+    # face carries steel, every face is at or above the minimum, and nothing is zero
+    design = []
+    for m, r in sorted(sched.items(), key=lambda kv: int(kv[0][1:])):
+        g = geo[m]
+        b = float(r.get('width') or 0)
+        d = float(r['d'])
+        mn = 0.0025 * b * d
+        for side, label, prov in (('top left', r['topI'], r['asTopI']),
+                                  ('top right', r['topJ'], r['asTopJ']),
+                                  ('bottom', r['bot'], r['asBot'])):
+            n, dia = parse(label) if 'T' in label and not label.startswith('0T') else (0, 0)
+            if n == 0:
+                design.append(f'{m} {side}: NO BARS ({label})')
+            elif prov < mn - 1:
+                design.append(f'{m} {side}: {label} = {prov:.0f} mm2 below the minimum {mn:.0f} mm2')
+        if r.get('overK'):
+            design.append(f'{m}: over K on {", ".join(r["overK"])} - minimum steel placed, section needs more depth or compression steel')
+    print('design problems:', len(design))
+    for x in design[:12]:
+        print('  ', x)
+
     # the file itself: what a CAD program would refuse
     types = {}
     for e in msp:
@@ -100,8 +122,9 @@ def main():
     print('problems:', len(problems))
     for p in problems[:20]:
         print('  ', p)
-    json.dump(dict(problems=problems, entities=types, members=len(drawn)), open(os.path.join(OUT, 'dxf_check.json'), 'w'), indent=1)
-    return 1 if problems or bad else 0
+    json.dump(dict(problems=problems, design=design, entities=types, members=len(drawn)),
+              open(os.path.join(OUT, 'dxf_check.json'), 'w'), indent=1)
+    return 1 if problems or bad or design else 0
 
 
 if __name__ == '__main__':

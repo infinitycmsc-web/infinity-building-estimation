@@ -78,7 +78,9 @@ def main():
             continue
         ux, uy = (x2 - x1) / L, (y2 - y1) / L      # along the member
         vx, vy = -uy, ux                            # across it
-        w = float(g.get('designedWidth') or g['drawnWidth'])
+        # the width the design settled on, from the schedule row - never the
+        # geometry file's designedWidth, which is a leftover from an earlier run
+        w = float(sched[m]['width']) / 1000.0
         h = float(r['h']) / 1000.0
 
         def pt(s, t):
@@ -130,8 +132,11 @@ def main():
 
         # the mark and the steel, at the member's middle
         mx, my = pt(L / 2.0, w / 2 + 0.10)
-        msp.add_text(f"{m}  {w*1000:.0f}x{h*1000:.0f}  {r['topI']}/{r['topJ']}  {r['bot']}  T8@{r['links']}",
-                     height=0.085, dxfattribs={'layer': TEXT}).set_placement((mx, my))
+        # the mark and its size in plan; the steel is in the schedule, which is
+        # where a detailer reads it - repeating four labels on every member is what
+        # makes a plan unreadable
+        msp.add_text(f"{m} {w*1000:.0f}x{h*1000:.0f}", height=0.12,
+                     dxfattribs={'layer': TEXT}).set_placement((mx, my))
         built.append(made)
 
     # ---------------------------------------------------------------- sections
@@ -147,9 +152,11 @@ def main():
     for i, (key, marks) in enumerate(sorted(types.items(), key=lambda kv: -len(kv[1]))):
         topI, topJ, bot, links, h = key
         g = beams[marks[0]]
-        w = float(g.get('designedWidth') or g['drawnWidth'])
-        cx = sx + (i % 6) * 0.9
-        cy = sy - (i // 6) * 1.4
+        # the width the design settled on, from the schedule row - never the
+        # geometry file's designedWidth, which is a leftover from an earlier run
+        w = float(sched[m]['width']) / 1000.0
+        cx = sx + (i % 5) * 2.2
+        cy = sy - (i // 5) * 2.4
         hh = h / 1000.0
         # the concrete section
         for (a, b) in (((-w/2, 0), (w/2, 0)), ((w/2, 0), (w/2, hh)),
@@ -168,50 +175,59 @@ def main():
             for t in offsets(w, n, dia):
                 msp.add_circle((cx + t, cy + level), dia / 2000.0,
                                dxfattribs={'layer': TOP if level > hh / 2 else BOT})
-        msp.add_text(f"{marks[0]} {' '.join(marks[1:])}".strip(), height=0.07,
-                     dxfattribs={'layer': TEXT}).set_placement((cx - w/2, cy - 0.22))
-        msp.add_text(f"{w*1000:.0f}x{h}", height=0.07,
-                     dxfattribs={'layer': TEXT}).set_placement((cx - w/2, cy - 0.34))
+        msp.add_text(f"{marks[0]} {' '.join(marks[1:])}".strip(), height=0.2,
+                     dxfattribs={'layer': TEXT}).set_placement((cx - w/2, cy - 0.45))
+        msp.add_text(f"{w*1000:.0f}x{h}", height=0.2,
+                     dxfattribs={'layer': TEXT}).set_placement((cx - w/2, cy - 0.75))
 
     # ---------------------------------------------------------------- schedule
     # the table, in the same file, on its own layer
     cols = ['beam', 'b mm', 'h mm', 'top left', 'top right', 'bottom', 'links', 'd m', 'e m']
-    xs = [0.0, 0.30, 0.55, 0.85, 1.25, 1.65, 2.00, 2.35, 2.60]
-    tx = max(b['x2'] for b in geo['beams']) + 2.0
+    xs = [0.0, 1.3, 2.6, 4.4, 6.2, 8.0, 10.4, 12.4, 14.0]
+    tx = max(b['x2'] for b in geo['beams']) + 6.0
     ty = max(b['y2'] for b in geo['beams'])
-    rh = 0.22
-    msp.add_text('BEAM REINFORCEMENT SCHEDULE', height=0.16,
+    rh = 0.42
+    msp.add_text('BEAM REINFORCEMENT SCHEDULE', height=0.34,
                  dxfattribs={'layer': SCHED}).set_placement((tx, ty + rh))
     for x, c in zip(xs, cols):
-        msp.add_text(c, height=0.085, dxfattribs={'layer': SCHED}).set_placement((tx + x, ty))
-    msp.add_line((tx - 0.05, ty - 0.06), (tx + xs[-1] + 0.5, ty - 0.06), dxfattribs={'layer': SCHED})
+        msp.add_text(c, height=0.18, dxfattribs={'layer': SCHED}).set_placement((tx + x, ty))
+    msp.add_line((tx - 0.1, ty - 0.12), (tx + xs[-1] + 1.2, ty - 0.12), dxfattribs={'layer': SCHED})
     y = ty - rh
     for r in sorted(rows, key=lambda r: int(r['mark'][1:])):
         g = beams[r['mark']]
-        w = float(g.get('designedWidth') or g['drawnWidth'])
+        # the width the design settled on, from the schedule row - never the
+        # geometry file's designedWidth, which is a leftover from an earlier run
+        w = float(sched[m]['width']) / 1000.0
         _, e = curtailment(r['L'], parse(r['bot'])[1])
         dcur, _ = curtailment(r['L'], parse(r['topI'])[1])
         vals = [r['mark'], f"{w*1000:.0f}", f"{r['h']}", r['topI'], r['topJ'], r['bot'],
                 f"T8@{r['links']}", f'{dcur:.2f}', f'{e:.2f}']
         for x, v in zip(xs, vals):
-            msp.add_text(v, height=0.085, dxfattribs={'layer': SCHED}).set_placement((tx + x, y))
+            msp.add_text(v, height=0.18, dxfattribs={'layer': SCHED}).set_placement((tx + x, y))
         y -= rh
-    msp.add_line((tx - 0.05, y + rh - 0.06), (tx + xs[-1] + 0.5, y + rh - 0.06), dxfattribs={'layer': SCHED})
+    msp.add_line((tx - 0.1, y + rh - 0.12), (tx + xs[-1] + 1.2, y + rh - 0.12), dxfattribs={'layer': SCHED})
 
     # ---------------------------------------------------------------- notes
-    ny = y - 0.4
+    ny = y - 0.6
     for line in [
         'Beam reinforcement. Bars are drawn at their real positions across the width,',
         'at their curtailment extents from the frame\'s moments: top bars d = 0.10 Ln past',
         'the face each side (his detailing guide, case 5-6), bottom bars full length plus',
         'e = the bigger of 12 diameters or 25 cm into each support.',
-        'fcu 25 N/mm2, steel design 350 N/mm2 (B400), cover 25 mm, links T8, K limit 0.156.',
-        'Members at 250 mm are the ones whose steel does not fit one layer of the drawn width.',
+        'fcu 25 N/mm2, steel B500 with design strength 500/1.15 = 435 N/mm2, cover 25 mm,',
+        'links T8, K limit 0.156 (x/d 0.26). The K limit is not verified against his copy',
+        'of the code for B500; it is the conservative direction and it is the limit used.',
+        'The width of every member was fixed BEFORE the depth was walked: the depth walk at',
+        'his drawn widths gave the clear heights, every member under 2.20 m clear moved to',
+        '250 mm, the width was then frozen, and the depth was walked again at those widths.',
+        'A member at 250 mm is at 250 because of clear height, not because of its steel.',
+        'The width is frozen, not converged: an earlier rule that let width and depth settle',
+        'together had no answer - two runs of it disagreed with each other - so it was dropped.',
         'Layers: INF-BEAM-TOP, INF-BEAM-BOTTOM, INF-BEAM-LINKS, INF-BEAM-OUTLINE,',
         'INF-SECTION, INF-SCHEDULE, INF-NOTES, INF-BEAM-TEXT.',
     ]:
-        msp.add_text(line, height=0.085, dxfattribs={'layer': NOTE}).set_placement((tx, ny))
-        ny -= 0.17
+        msp.add_text(line, height=0.17, dxfattribs={'layer': NOTE}).set_placement((tx, ny))
+        ny -= 0.34
 
     out = os.path.join(OUT, 'beam_rebar.dxf')
     doc.saveas(out)

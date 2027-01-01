@@ -211,8 +211,12 @@ def settle(geo0, floor_h, depths, widths, max_iters=24):
                 widthNew[m] = _ov[m]
                 whyWidth[m] = 'set by hand for one experiment'
                 continue
-            widthNew[m], whyWidth[m] = chooseWidth(b2[m]['M'], drawnWidth(geo0['beams'], m),
-                                                   floor_h.get(m, 300))
+            if os.environ.get('FRAME_FREEZE_WIDTH'):
+                widthNew[m] = drawnWidth(geo0['beams'], m)
+                whyWidth[m] = 'frozen at the drawn width'
+            else:
+                widthNew[m], whyWidth[m] = chooseWidth(b2[m]['M'], drawnWidth(geo0['beams'], m),
+                                                       floor_h.get(m, 300))
         widthMoved = sum(1 for m in widthNew if widthNew[m] != widths.get(m))
         widths = widthNew
         # publish the widths before the next frame run, so the self weight the
@@ -370,7 +374,9 @@ def main():
                  else f'two upper bounds disagreed on {len(startsDisagreed)} members')
     hist = run_a['hist']
     widthHistory = run_a['widthHistory']
-    _j = joint(geo0, floor_h, dict(depths))
+    _j = (dict(depths=depths, widths=widths, why={}, iters=0,
+               converged='width frozen: no width pass after the depth walk')
+          if os.environ.get('FRAME_SKIP_JOINT') else joint(geo0, floor_h, dict(depths)))
     depths, widths = _j['depths'], _j['widths']
     converged = f"{converged}; width and depth settled together: {_j['converged']}"
     iters += _j['iters']
