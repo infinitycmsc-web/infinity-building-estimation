@@ -56,35 +56,51 @@ def dRequired(M):
 def main():
     geo0 = D('plan_geometry.json')
     drawn = {b['mark']: math.hypot(b['x2'] - b['x1'], b['y2'] - b['y1']) for b in geo0['beams']}
-    p1 = D('frame3d.json')
+    p1 = D('frame3d.json')            # the frame as drawn, for the pass-1 column only
     b1 = perBeam(p1)
-    depths = {}
-    for m, a in b1.items():
-        h = dRequired(a['M']) + DEDUCT
-        depths[m] = int(math.ceil(h / 50.0) * 50)
-    iters = 0
+    # The floor every beam must have, from the drawing alone: 300 mm deep and not
+    # shallower than span/12. This is the ONLY starting point. The loop used to
+    # start from whatever beam_depths.json the last run had left on disk, and
+    # because it could only ever make a beam deeper, the same drawing gave
+    # different depths depending on how many times the tool had been run.
+    floor_h = {m: max(300, int(math.ceil((drawn[m] * 1000.0 / 12.0) / 50.0) * 50)) for m in drawn}
+    depths = dict(floor_h)
+    seen = []
     hist = []
-    while iters < 4:
+    iters = 0
+    converged = False
+    while iters < 12:
         override = {m: v / 1000.0 for m, v in depths.items()}
         json.dump(override, open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
         p2 = run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json')
         b2 = perBeam(p2)
         iters += 1
-        hist.append(dict(iter=iters, maxK=max(dRequired(b2[m]['M']) * 0 +
-                        b2[m]['M'] * 1e6 / (0.67 * FCU * B * (depths[m] - DEDUCT) ** 2)
-                        for m in b2)))
-        changed = False
+        new = {}
         for m in b2:
-            need = dRequired(b2[m]['M']) + DEDUCT
-            # a practical floor as well as the flexural one: 300 mm deep, and not
-            # shallower than span/12, which is the rule this repo already uses
-            need = max(need, 300.0, drawn[m] * 1000 / 12.0)
-            h = int(math.ceil(need / 50.0) * 50)
-            if h > depths[m]:
-                depths[m] = h
-                changed = True
-        if not changed:
+            need = max(dRequired(b2[m]['M']) + DEDUCT, floor_h.get(m, 300))
+            new[m] = int(math.ceil(need / 50.0) * 50)
+        hist.append(dict(iter=iters, moved=sum(1 for m in new if new[m] != depths.get(m)),
+                         maxK=round(max(b2[m]['M'] * 1e6 / (0.67 * FCU * B * (depths[m] - DEDUCT) ** 2)
+                                        for m in b2), 3)))
+        if new == depths:
+            converged = 'fixed point'
             break
+        if new in seen:
+            # the depth map can oscillate between two sets when a beam's moment
+            # rises and falls with its own depth; take the deeper of the pair so
+            # the answer is on the safe side and run once more at that
+            depths = {m: max(depths.get(m, 300), new[m]) for m in new}
+            override = {m: v / 1000.0 for m, v in depths.items()}
+            json.dump(override, open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
+            p2 = run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json')
+            b2 = perBeam(p2)
+            iters += 1
+            converged = 'cycle, deeper set taken'
+            break
+        seen.append(dict(depths))
+        depths = new
+    if not converged:
+        converged = f'stopped after {iters} iterations without settling'
     sv = run({'FRAME_OUT': 'frame3d_service2.json', 'FRAME_SERVICE': '1'},
              'frame3d_service2.json')
     s2 = perBeam(sv)
@@ -137,7 +153,8 @@ def main():
                          clear=round(clear, 2), v=round(v, 2), links=int(s_take),
                          shearNote=note, Mpass1=round(b1[m]['M'], 1),
                          hPass1=depths[m]))
-    out = dict(iterations=iters, iterationsLog=hist, params=dict(fcu=FCU, fy=FY, width=B, cover=COVER, link=LINK,
+    out = dict(iterations=iters, converged=converged, start='drawn: 300 mm and span/12, every run',
+               iterationsLog=hist, params=dict(fcu=FCU, fy=FY, width=B, cover=COVER, link=LINK,
                            klim=KLIM, vc=round(VC, 3), floorToFloor=FLOOR2FLOOR,
                            minClear=MIN_CLEAR, EIcracked=0.5),
                pass1='the frame as drawn', pass2='the frame re-run at the depths below',

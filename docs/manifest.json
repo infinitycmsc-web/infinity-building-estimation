@@ -1,0 +1,256 @@
+{
+ "work": "/tmp/w5",
+ "seconds": 49.2,
+ "steps": [
+  {
+   "step": "frame3d",
+   "ok": true,
+   "seconds": 6.3,
+   "output": [
+    "",
+    "written /tmp/w5/frame3d.json",
+    "shaft base reaction 3685.0 kN axial"
+   ]
+  },
+  {
+   "step": "beam_depths",
+   "ok": true,
+   "seconds": 25.7,
+   "output": [
+    "beams below 2.2 m clear: 0",
+    "links closer than 200: 0",
+    "deflection over L/250 at 0.5 EI: 0"
+   ]
+  },
+  {
+   "step": "frame3d_final",
+   "ok": true,
+   "seconds": 6.3,
+   "output": [
+    "",
+    "written /tmp/w5/frame3d.json",
+    "shaft base reaction 3727.2 kN axial"
+   ]
+  },
+  {
+   "step": "beam_rebar",
+   "ok": true,
+   "seconds": 0.0,
+   "output": [
+    "B49    300  242    32.6   -11.8    12.1    2T19    2T12    2T12  0.52   200",
+    "",
+    "members whose steel does not fit one layer: 0"
+   ]
+  },
+  {
+   "step": "flat_slab",
+   "ok": true,
+   "seconds": 0.1,
+   "output": [
+    "column strip 66.3 kNm/m, middle strip 22.1 kNm/m",
+    "additional top: 44.2 kNm/m above the mesh, As 770 mm2/m, governed by moment, extent 0.60 m",
+    "minimum steel 258 mm2/m"
+   ]
+  },
+  {
+   "step": "flat_punching",
+   "ok": true,
+   "seconds": 0.0,
+   "output": [
+    "  drop to h 500 (clear 2.30 m): cap 1570, ratio 0.83",
+    "  capital +600 each side (h 225): cap 1131, ratio 1.15",
+    "  shear reinforcement must carry 786 kN of the 1300"
+   ]
+  },
+  {
+   "step": "frame3d_service",
+   "ok": true,
+   "seconds": 6.4,
+   "output": [
+    "",
+    "written /tmp/w5/frame3d_service.json",
+    "shaft base reaction 2619.1 kN axial"
+   ]
+  },
+  {
+   "step": "raft_loads",
+   "ok": true,
+   "seconds": 0.0,
+   "output": [
+    "pressure 109.93 kPa, pMax 120.3 pMin 99.6 against 156.9 allowed",
+    "worst C16 1350x300 1772 kN service, 2544 factored against a punching cap of 2377 kN at d 634 mm = 1.070",
+    "top: [('C16', 1772), ('C27', 1690), ('C28', 1668), ('C6', 1526), ('C7', 1386), ('C17', 1345)]"
+   ]
+  },
+  {
+   "step": "raft_ddm",
+   "ok": true,
+   "seconds": 0.1,
+   "output": [
+    "  R2 top mesh, both ways                        M   20.3  As  1050 mm2/m",
+    "  R3 additional bottom, column strip            M   26.2  As  1050 mm2/m",
+    "  R4 additional top, column strip over columns  M   60.8  As  1050 mm2/m"
+   ]
+  },
+  {
+   "step": "slab_design",
+   "ok": true,
+   "seconds": 0.0,
+   "output": [
+    "  S1  140 mm  T10@200  10 panels  L up to 3.01 m  M up to 12.9 kNm/m  As 337 req / 392 prov  moment  v 0.16 vs 0.80",
+    "  S2  120 mm  T10@200  14 panels  L up to 1.90 m  M up to 4.8 kNm/m  As 180 req / 392 prov  minimum  v 0.11 vs 0.80",
+    "area 161.0 m2"
+   ]
+  },
+  {
+   "step": "sheet_raft",
+   "ok": true,
+   "seconds": 0.6,
+   "output": [
+    "saved /tmp/w5/raft_rebar.png p700 0.699 p750 0.626"
+   ]
+  },
+  {
+   "step": "sheet_columns",
+   "ok": true,
+   "seconds": 1.0,
+   "output": [
+    "saved"
+   ]
+  },
+  {
+   "step": "sheet_beam_schedule",
+   "ok": true,
+   "seconds": 0.7,
+   "output": [
+    "saved /tmp/w5/beam_schedule.png"
+   ]
+  },
+  {
+   "step": "sheet_beam_rebar",
+   "ok": true,
+   "seconds": 0.8,
+   "output": [
+    "saved /tmp/w5/beam_rebar.png types 28"
+   ]
+  },
+  {
+   "step": "sheet_flat_slab",
+   "ok": true,
+   "seconds": 0.6,
+   "output": [
+    "saved /tmp/w5/flat_slab_plan.png"
+   ]
+  },
+  {
+   "step": "sheet_slab_rebar",
+   "ok": true,
+   "seconds": 0.6,
+   "output": [
+    "saved /tmp/w5/slab_rebar.png 24 panels"
+   ]
+  }
+ ],
+ "json": [
+  "bar_fit.json",
+  "beam_depths.json",
+  "beam_dist.json",
+  "beam_rebar.json",
+  "beam_schedule.json",
+  "beam_sheet.json",
+  "beam_sheet_delivered.json",
+  "beam_sheet_ready.json",
+  "clearance.json",
+  "column_bars_table.json",
+  "continuity_list.json",
+  "fitted_25_6.json",
+  "fitted_40_8.json",
+  "flat_punching.json",
+  "flat_slab.json",
+  "footing_table.json",
+  "frame3d.json",
+  "frame3d_pass2.json",
+  "frame3d_service.json",
+  "frame3d_service2.json",
+  "junctions.json",
+  "loads_design.json",
+  "model_dxf_check.json",
+  "panel_edges.json",
+  "panel_edges2.json",
+  "panel_methods.json",
+  "panel_rows.json",
+  "panel_sides.json",
+  "panel_snapshot_before.json",
+  "plan_geometry.json",
+  "raft.json",
+  "raft_columns.json",
+  "raft_ddm.json",
+  "raft_new.json",
+  "raft_strips.json",
+  "ring_table.json",
+  "runs.json",
+  "slab_design.json"
+ ],
+ "sheets": [
+  "raft_rebar.png",
+  "column_sections.png",
+  "beam_schedule.png",
+  "beam_rebar.png",
+  "flat_slab_plan.png",
+  "slab_rebar.png"
+ ],
+ "headlines": {
+  "frame": {
+   "applied": 47042.2,
+   "reactions": 47042.2,
+   "outOfBalance": 1.8917489796876907e-10,
+   "columns": 29,
+   "beams": 50
+  },
+  "columns": {
+   "checked": 29,
+   "over": 0,
+   "worst": "C9"
+  },
+  "beams": {
+   "rows": 47,
+   "deepest": 500,
+   "deflectionOver": 39
+  },
+  "raft": {
+   "service": 32805.7,
+   "pressure": 109.93,
+   "pMax": 120.3,
+   "allowed": 156.9,
+   "punchRatio": 1.07,
+   "marks": [
+    [
+     "R1",
+     1050.0
+    ],
+    [
+     "R2",
+     1050.0
+    ],
+    [
+     "R3",
+     1050.0
+    ],
+    [
+     "R4",
+     1050.0
+    ]
+   ]
+  },
+  "flat": {
+   "t": 200.0,
+   "w": 13.7,
+   "neg": 44.2,
+   "pos": 41.3
+  },
+  "slabs": {
+   "panels": 24,
+   "types": 2
+  }
+ }
+}

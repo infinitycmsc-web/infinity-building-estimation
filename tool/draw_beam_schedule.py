@@ -18,7 +18,8 @@ fig = plt.figure(figsize=(7.76, 13.2), dpi=100, facecolor='white')
 fig.text(0.5, 0.978, 'Beam depths from the frame\'s moments', ha='center', fontsize=13.5,
          fontweight='bold', color=INK)
 fig.text(0.5, 0.958, 'all at 250 mm wide, with the flat slab carrying to the columns.\n'
-         'Two passes of the frame: the depths came from the first, the moments here from the second.',
+         f'The frame is re-run at the depths until they stop moving: {d.get("iterations", 0)} iterations '
+         f'from 300 mm and span/12, {d.get("converged", "")}.',
          ha='center', fontsize=7.6, color=MUT, va='top')
 
 ax = fig.add_axes([0.035, 0.245, 0.93, 0.672]); ax.axis('off')
