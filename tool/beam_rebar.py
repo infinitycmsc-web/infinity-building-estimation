@@ -28,12 +28,13 @@ B = 250.0
 COVER, LINK = 25.0, 8.0      # beams: 25 mm cover
 KLIM = 0.156
 MINRATIO = 0.0025
-# 1.3 x the area the moment needs: UNSOURCED and under review. It came in with the
-# first version of this file (2fd333a), has no clause behind it, and it is what
-# decides whether B6, B19 and B49 are built at 120 or 250 mm. If it turns out to be
-# a real provision it belongs in the depth rule too, which does not use it. One edit
-# here changes every place it is applied.
-REDIST_FACTOR = 1.3
+# REMOVED: this was 1.3, "not less than 1.3 x the area the moment needs". It came in
+# with the first version of this file (2fd333a), cited no clause, and it decided
+# whether B6, B19 and B49 are built at 120 or 250 mm. A factor that cannot live in
+# the depth rule without making every member 14 percent deeper is not a provision,
+# it was a margin. Set back to 1.3 here if his copy of the code has such a clause;
+# nothing else needs to change.
+REDIST_FACTOR = 1.0
 LD_FACTOR = 40.0
 DIAS = [12, 16, 19, 20, 22, 25]
 CLEARW = B - 2 * COVER - 2 * LINK          # 154 mm between links
@@ -80,6 +81,17 @@ def fitBars(As, b=B, minimum=2):
         return dict(n=0, dia=0, asProv=0, layers=0, ok=False)
     n, dia, a = best
     return dict(n=n, dia=dia, asProv=a, layers=1, ok=True)
+
+
+def overReinforced(bw, d, asProv):
+    """Whether the steel provided puts the section past the singly reinforced
+    limit. K = M/(0.67 fcu b d^2) is a property of the moment and the geometry and
+    says nothing about how much steel the row actually puts in; this does.
+    K = 0.156 corresponds to x/d = 0.26, and x = As fy / (0.67 fcu b)."""
+    if asProv <= 0 or d <= 0 or bw <= 0:
+        return None
+    x = asProv * FY / (0.67 * FCU * bw)
+    return dict(x=round(x, 0), xOverD=round(x / d, 3), limit=0.26, over=(x / d > 0.26))
 
 
 def _label(f):

@@ -147,7 +147,7 @@ fig.text(0.035, _meth_y - 0.140,
           if _norow else 'Every drawn beam has a row.')
          + ('\n' + _sline if _sline else ''),
          fontsize=6.9, color=(RED if (not _norow or _scol == RED) else '#0b6e0b'), va='top')
-fig.text(0.035, 0.010,
+fig.text(0.035, 0.020,
          'Not in it: torsion, lateral loads, the joint region, long-term and shrinkage deflection. The three passes are the same model with '
          'different depths\nand loads; nothing here is a new structure.',
          fontsize=6.6, color=MUT, va='top')

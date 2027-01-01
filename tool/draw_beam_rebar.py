@@ -21,7 +21,10 @@ INK, MUT, RED, GREEN, BLUE = '#14213d', '#5b6472', '#b00020', '#0b6e0b', '#123a8
 fig = plt.figure(figsize=(7.76, 13.6), dpi=100, facecolor='white')
 fig.text(0.5, 0.986, 'Beam reinforcement - bars, links, curtailment', ha='center',
          fontsize=14, fontweight='bold', color=INK)
-fig.text(0.5, 0.972, 'from the frame\'s moments at the final depths: nine members at 250 mm, the rest at the width his drawing gives them',
+_wr = {r['mark']: r for r in D('beam_widths.json')['rows']}
+_wide = sorted((m for m, r in _wr.items() if r['designedWidth'] > r['drawnWidth']), key=lambda k: int(k[1:]))
+fig.text(0.5, 0.972,
+         f'from the frame\'s moments at the final depths: {len(_wide)} members at 250 mm, the rest at the width his drawing gives them',
          ha='center', fontsize=7.8, color=MUT)
 
 # ---------------------------------------------------------------- case drawing
@@ -108,7 +111,7 @@ hdr = ['beam', 'L m', 'h mm', 'M- kNm', 'M+ kNm', 'top left', 'top right', 'bott
 xs = [0.00, 0.07, 0.15, 0.25, 0.35, 0.46, 0.57, 0.67, 0.78, 0.87, 0.96]
 for x, h in zip(xs, hdr):
     ax3.text(x, 0.955, h, fontsize=6.4, color=MUT, va='top', ha='left' if x < 0.06 else 'right')
-rowh = 0.0205
+rowh = 0.0188
 def _dia(label):
     """The bar diameter a row prints, whether it says "2T25" or names its layers
     as "2 x 1T25 (2 layers)"."""
@@ -129,7 +132,7 @@ for i, r in enumerate(sorted(rb, key=lambda r: int(r['mark'][1:]))):
             f'{r["sag"]:.0f}', r['topI'], r['topJ'], r['bot'], f'T8@{r["links"]}',
             f'{0.10*Lm:.2f}', f'{e:.2f}']
     for k, (x, v) in enumerate(zip(xs, vals)):
-        ax3.text(x, y, v, fontsize=6.1, color=INK, va='top',
+        ax3.text(x, y, v, fontsize=5.9, color=INK, va='top',
                  ha='left' if k == 0 else 'right', fontweight='bold' if k == 0 else 'normal')
 fig.text(0.05, 0.036,
          'M- hogging at the support, M+ sagging in the span, both from the frame at the depth shown. Bars are the lightest arrangement that carries the steel\n'
