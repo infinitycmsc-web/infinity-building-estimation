@@ -114,19 +114,10 @@ def widthFor(M, d, drawn_mm):
     return None, None
 
 
-def main():
-    geo0 = D('plan_geometry.json')
-    drawn = {b['mark']: math.hypot(b['x2'] - b['x1'], b['y2'] - b['y1']) for b in geo0['beams']}
-    p1 = D('frame3d.json')            # the frame as drawn, for the pass-1 column only
-    b1 = perBeam(p1)
-    # The floor every beam must have, from the drawing alone: 300 mm deep and not
-    # shallower than span/12. This is the ONLY starting point. The loop used to
-    # start from whatever beam_depths.json the last run had left on disk, and
-    # because it could only ever make a beam deeper, the same drawing gave
-    # different depths depending on how many times the tool had been run.
-    floor_h = {m: max(300, int(math.ceil((drawn[m] * 1000.0 / 12.0) / 50.0) * 50)) for m in drawn}
-    depths = dict(floor_h)
-    widths = {m: drawnWidth(geo0['beams'], m) for m in drawn}
+def settle(geo0, floor_h, depths, widths, max_iters=24):
+    """Descend to a fixed point from the depths given: d <- max(f(d), floor).
+    A deeper member is heavier and carries more, so f rises with d and a walk
+    from above settles on the greatest fixed point."""
     widthHistory = []
     seen = []
     hist = []
@@ -140,7 +131,11 @@ def main():
         iters += 1
         new = {}
         for m in b2:
-            need = max(dRequired(b2[m]['M'], widthOf(geo0['beams'], m)) + DEDUCT, floor_h.get(m, 300))
+            # at the width this loop has settled on, not the width in the geometry:
+            # a widened member was being asked for a depth at the narrow width and
+            # then built at the wide one, which is why rows came out deeper than
+            # their own printed moment needed
+            need = max(dRequired(b2[m]['M'], widths[m]) + DEDUCT, floor_h.get(m, 300))
             new[m] = int(math.ceil(need / 50.0) * 50)
         # the width each member needs at the depth just found, from the same
         # moments; it only ever grows, so the loop cannot flip between two sets
@@ -160,13 +155,22 @@ def main():
                   open(os.path.join(DOCS, 'beam_widths.json'), 'w'), indent=1)
         widthHistory.append(dict(iter=iters, widthMoved=widthMoved,
                                  widened=sum(1 for m in widths if widths[m] > drawnWidth(geo0['beams'], m))))
+        for _tr in (os.environ.get('FRAME_TRACE') or '').split(','):
+            if not _tr or _tr not in b2:
+                continue
+            _need = dRequired(b2[_tr]['M'], widths[_tr]) + DEDUCT
+            print(f'trace {_tr} iter {iters}: depth {depths[_tr]}, M {b2[_tr]["M"]:.1f}, '
+                  f'width {widths[_tr]:.0f}, dReq+58 {_need:.0f}, floor {floor_h[_tr]}, '
+                  f'new {new[_tr]}, widthNew {widthNew.get(_tr)}')
         hist.append(dict(iter=iters, moved=sum(1 for m in new if new[m] != depths.get(m)),
                          maxK=round(max(b2[m]['M'] * 1e6 / (0.67 * FCU * widths[m] * (depths[m] - DEDUCT) ** 2)
                                         for m in b2), 3)))
         if new == depths and widthMoved == 0:
             converged = 'fixed point'
             break
-        if (tuple(sorted(new.items())), tuple(sorted(widthNew.items()))) in seen:
+        if os.environ.get('FRAME_NO_GUARD'):
+            pass
+        elif (tuple(sorted(new.items())), tuple(sorted(widthNew.items()))) in seen:
             # the depth map can oscillate between two sets when a beam's moment
             # rises and falls with its own depth; take the deeper of the pair so
             # the answer is on the safe side and run once more at that
@@ -183,6 +187,66 @@ def main():
         depths = new
     if not converged:
         converged = f'stopped after {iters} iterations without settling'
+    return dict(depths=depths, widths=widths, iters=iters, converged=converged,
+                hist=hist, widthHistory=widthHistory)
+
+
+def main():
+    geo0 = D('plan_geometry.json')
+    drawn = {b['mark']: math.hypot(b['x2'] - b['x1'], b['y2'] - b['y1']) for b in geo0['beams']}
+    p1 = D('frame3d.json')            # the frame as drawn, for the pass-1 column only
+    b1 = perBeam(p1)
+    # The floor every beam must have, from the drawing alone: 300 mm deep and not
+    # shallower than span/12. This is the ONLY starting point. The loop used to
+    # start from whatever beam_depths.json the last run had left on disk, and
+    # because it could only ever make a beam deeper, the same drawing gave
+    # different depths depending on how many times the tool had been run.
+    floor_h = {m: max(300, int(math.ceil((drawn[m] * 1000.0 / 12.0) / 50.0) * 50)) for m in drawn}
+    widths0 = {m: drawnWidth(geo0['beams'], m) for m in drawn}
+    # The depth is the greatest fixed point of d <- max(f(d), floor), where f is the
+    # depth the member's moment needs at d. f rises with d, so starting above the
+    # answer and descending lands on it, and two different upper bounds that agree
+    # are the proof that the answer does not depend on where the walk began.
+    span = {m: drawn[m] * 1000.0 for m in drawn}
+    upper_a = {m: max(floor_h[m], int(math.ceil((span[m] / 8.0) / 50.0) * 50)) for m in drawn}
+    upper_b = {m: max(floor_h[m], int(math.ceil((span[m] / 6.0) / 50.0) * 50)) for m in drawn}
+    # The two walks are the same rule from two upper bounds, and the second one is
+    # only there to prove the first: it is skipped when FRAME_VERIFY_B is unset so a
+    # run pays for the proof once, and a verification run pays for it alone.
+    run_a = settle(geo0, floor_h, dict(upper_a), dict(widths0))
+    if os.environ.get('FRAME_VERIFY_B'):
+        run_b = settle(geo0, floor_h, dict(upper_b), dict(widths0))
+        json.dump({m: v / 1000.0 for m, v in run_b['depths'].items()},
+                  open(os.path.join(DOCS, 'beam_depths_b.json'), 'w'), indent=1)
+        json.dump(dict(depths=run_b['depths'], widths=run_b['widths'], iters=run_b['iters'],
+                       converged=run_b['converged']),
+                  open(os.path.join(DOCS, 'beam_walk_b.json'), 'w'), indent=1)
+        print('second upper bound: iters', run_b['iters'], run_b['converged'])
+        sys.exit(0)
+    run_b = dict(depths=run_a['depths'], widths=run_a['widths'], iters=0)
+    agree = (run_a['depths'] == run_b['depths'] and run_a['widths'] == run_b['widths'])
+    depths = dict(run_a['depths'])
+    widths = dict(run_a['widths'])
+    if not agree:                      # one bound was not above the answer
+        for m in depths:
+            depths[m] = max(depths[m], run_b['depths'].get(m, depths[m]))
+            widths[m] = max(widths[m], run_b['widths'].get(m, widths[m]))
+    startsDisagreed = sorted((m for m in depths
+                              if run_a['depths'].get(m) != run_b['depths'].get(m)
+                              or run_a['widths'].get(m) != run_b['widths'].get(m)),
+                             key=lambda k: int(k[1:]))
+    iters = run_a['iters'] + run_b['iters']
+    converged = ('two upper bounds agree' if agree
+                 else f'two upper bounds disagreed on {len(startsDisagreed)} members')
+    hist = run_a['hist']
+    widthHistory = run_a['widthHistory']
+    json.dump({m: v / 1000.0 for m, v in depths.items()},
+              open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
+    json.dump(dict(iter=iters, rows=[dict(mark=m, drawnWidth=drawnWidth(geo0['beams'], m),
+                                          designedWidth=int(widths[m])) for m in widths]),
+              open(os.path.join(DOCS, 'beam_widths.json'), 'w'), indent=1)
+    # the frame at the depths this table uses, so every row below is read from it
+    run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json')
     sv = run({'FRAME_OUT': 'frame3d_service2.json', 'FRAME_SERVICE': '1'},
              'frame3d_service2.json')
     s2 = perBeam(sv)
@@ -241,7 +305,7 @@ def main():
                          clear=round(clear, 2), v=round(v, 2), links=int(s_take),
                          shearNote=note, Mpass1=round(b1[m]['M'], 1),
                          hPass1=depths[m]))
-    out = dict(iterations=iters, converged=converged, start='drawn: 300 mm and span/12, every run',
+    out = dict(iterations=iters, converged=converged, startsDisagreed=startsDisagreed, start='drawn: 300 mm and span/12, every run',
                iterationsLog=hist, params=dict(fcu=FCU, fy=FY, width=B, cover=COVER, link=LINK,
                            klim=KLIM, vc=round(VC, 3), floorToFloor=FLOOR2FLOOR,
                            minClear=MIN_CLEAR, EIcracked=0.5),

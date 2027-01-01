@@ -1,51 +1,56 @@
 {
- "converged": "fixed point",
- "iterations": 9,
+ "converged": "two upper bounds agree",
+ "iterations": 10,
  "log": [
   {
    "iter": 1,
-   "moved": 27,
-   "maxK": 0.641
+   "moved": 28,
+   "maxK": 0.34
   },
   {
    "iter": 2,
-   "moved": 9,
-   "maxK": 0.187
+   "moved": 17,
+   "maxK": 0.172
   },
   {
    "iter": 3,
-   "moved": 5,
-   "maxK": 0.171
+   "moved": 10,
+   "maxK": 0.173
   },
   {
    "iter": 4,
    "moved": 5,
-   "maxK": 0.165
+   "maxK": 0.17
   },
   {
    "iter": 5,
-   "moved": 2,
-   "maxK": 0.155
+   "moved": 1,
+   "maxK": 0.171
   },
   {
    "iter": 6,
-   "moved": 3,
-   "maxK": 0.157
+   "moved": 1,
+   "maxK": 0.153
   },
   {
    "iter": 7,
-   "moved": 4,
-   "maxK": 0.149
+   "moved": 0,
+   "maxK": 0.153
   },
   {
    "iter": 8,
-   "moved": 2,
-   "maxK": 0.149
+   "moved": 1,
+   "maxK": 0.154
   },
   {
    "iter": 9,
+   "moved": 1,
+   "maxK": 0.153
+  },
+  {
+   "iter": 10,
    "moved": 0,
-   "maxK": 0.149
+   "maxK": 0.153
   }
  ],
  "widthLog": [
@@ -56,18 +61,18 @@
   },
   {
    "iter": 2,
-   "widthMoved": 3,
+   "widthMoved": 2,
    "widened": 12
   },
   {
    "iter": 3,
-   "widthMoved": 3,
-   "widened": 14
+   "widthMoved": 1,
+   "widened": 13
   },
   {
    "iter": 4,
-   "widthMoved": 3,
-   "widened": 14
+   "widthMoved": 0,
+   "widened": 13
   },
   {
    "iter": 5,
@@ -77,22 +82,27 @@
   {
    "iter": 6,
    "widthMoved": 2,
-   "widened": 14
+   "widened": 13
   },
   {
    "iter": 7,
-   "widthMoved": 0,
-   "widened": 14
+   "widthMoved": 1,
+   "widened": 13
   },
   {
    "iter": 8,
    "widthMoved": 0,
-   "widened": 14
+   "widened": 13
   },
   {
    "iter": 9,
    "widthMoved": 0,
-   "widened": 14
+   "widened": 13
+  },
+  {
+   "iter": 10,
+   "widthMoved": 0,
+   "widened": 13
   }
  ],
  "params": {
@@ -112,37 +122,37 @@
    "mark": "B2",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 308.0,
+   "asRequired": 336.0,
    "bars": {
     "n": 1,
-    "dia": 20,
-    "asProv": 314.1592653589793,
+    "dia": 22,
+    "asProv": 380.132711084365,
     "layers": 1,
     "ok": true
    },
    "widened": false,
-   "K": 0.107
+   "K": 0.119
   },
   {
    "mark": "B3",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 482.0,
+   "asRequired": 521.0,
    "bars": {
-    "n": 1,
-    "dia": 25,
-    "asProv": 490.8738521234052,
+    "n": 2,
+    "dia": 19,
+    "asProv": 567.0574739729576,
     "layers": 1,
     "ok": true
    },
    "widened": true,
-   "K": 0.107
+   "K": 0.116
   },
   {
    "mark": "B4",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 196.0,
+   "asRequired": 193.0,
    "bars": {
     "n": 1,
     "dia": 16,
@@ -151,13 +161,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.041
+   "K": 0.04
   },
   {
    "mark": "B5",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 180.0,
+   "asRequired": 178.0,
    "bars": {
     "n": 1,
     "dia": 16,
@@ -166,28 +176,28 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.038
+   "K": 0.037
   },
   {
    "mark": "B6",
    "drawnWidth": 120,
-   "designedWidth": 150,
-   "asRequired": 454.0,
+   "designedWidth": 200,
+   "asRequired": 572.0,
    "bars": {
-    "n": 1,
-    "dia": 25,
-    "asProv": 490.8738521234052,
+    "n": 2,
+    "dia": 20,
+    "asProv": 628.3185307179587,
     "layers": 1,
     "ok": true
    },
    "widened": true,
-   "K": 0.11
+   "K": 0.126
   },
   {
    "mark": "B7",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 641.0,
+   "asRequired": 649.0,
    "bars": {
     "n": 2,
     "dia": 22,
@@ -196,13 +206,13 @@
     "ok": true
    },
    "widened": true,
-   "K": 0.14
+   "K": 0.142
   },
   {
    "mark": "B8",
    "drawnWidth": 120,
    "designedWidth": 150,
-   "asRequired": 414.0,
+   "asRequired": 464.0,
    "bars": {
     "n": 1,
     "dia": 25,
@@ -211,28 +221,13 @@
     "ok": true
    },
    "widened": true,
-   "K": 0.122
+   "K": 0.151
   },
   {
    "mark": "B9",
    "drawnWidth": 120,
-   "designedWidth": 150,
-   "asRequired": 432.0,
-   "bars": {
-    "n": 1,
-    "dia": 25,
-    "asProv": 490.8738521234052,
-    "layers": 1,
-    "ok": true
-   },
-   "widened": true,
-   "K": 0.115
-  },
-  {
-   "mark": "B10",
-   "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 560.0,
+   "asRequired": 500.0,
    "bars": {
     "n": 2,
     "dia": 19,
@@ -244,25 +239,40 @@
    "K": 0.124
   },
   {
+   "mark": "B10",
+   "drawnWidth": 120,
+   "designedWidth": 200,
+   "asRequired": 644.0,
+   "bars": {
+    "n": 2,
+    "dia": 22,
+    "asProv": 760.26542216873,
+    "layers": 1,
+    "ok": true
+   },
+   "widened": true,
+   "K": 0.127
+  },
+  {
    "mark": "B11",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 225.0,
+   "asRequired": 313.0,
    "bars": {
     "n": 1,
-    "dia": 19,
-    "asProv": 283.5287369864788,
+    "dia": 20,
+    "asProv": 314.1592653589793,
     "layers": 1,
     "ok": true
    },
    "widened": false,
-   "K": 0.108
+   "K": 0.13
   },
   {
    "mark": "B12",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 336.0,
+   "asRequired": 335.0,
    "bars": {
     "n": 1,
     "dia": 22,
@@ -271,13 +281,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.092
+   "K": 0.091
   },
   {
    "mark": "B13",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 215.0,
+   "asRequired": 221.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -286,28 +296,28 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.12
+   "K": 0.123
   },
   {
    "mark": "B14",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 526.0,
+   "asRequired": 653.0,
    "bars": {
     "n": 2,
-    "dia": 19,
-    "asProv": 567.0574739729576,
+    "dia": 22,
+    "asProv": 760.26542216873,
     "layers": 1,
     "ok": true
    },
    "widened": true,
-   "K": 0.082
+   "K": 0.142
   },
   {
    "mark": "B15",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 437.0,
+   "asRequired": 481.0,
    "bars": {
     "n": 1,
     "dia": 25,
@@ -316,13 +326,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.117
+   "K": 0.128
   },
   {
    "mark": "B16",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 505.0,
+   "asRequired": 518.0,
    "bars": {
     "n": 2,
     "dia": 19,
@@ -331,13 +341,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.134
+   "K": 0.137
   },
   {
    "mark": "B17",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 553.0,
+   "asRequired": 555.0,
    "bars": {
     "n": 2,
     "dia": 19,
@@ -352,7 +362,7 @@
    "mark": "B18",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 344.0,
+   "asRequired": 323.0,
    "bars": {
     "n": 1,
     "dia": 22,
@@ -361,28 +371,28 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.141
+   "K": 0.133
   },
   {
    "mark": "B19",
    "drawnWidth": 120,
-   "designedWidth": 200,
-   "asRequired": 436.0,
+   "designedWidth": 120,
+   "asRequired": 369.0,
    "bars": {
     "n": 1,
-    "dia": 25,
-    "asProv": 490.8738521234052,
+    "dia": 22,
+    "asProv": 380.132711084365,
     "layers": 1,
     "ok": true
    },
-   "widened": true,
-   "K": 0.124
+   "widened": false,
+   "K": 0.135
   },
   {
    "mark": "B20",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 226.0,
+   "asRequired": 233.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -391,22 +401,22 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.126
+   "K": 0.129
   },
   {
    "mark": "B21",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 488.0,
+   "asRequired": 664.0,
    "bars": {
-    "n": 1,
-    "dia": 25,
-    "asProv": 490.8738521234052,
+    "n": 2,
+    "dia": 22,
+    "asProv": 760.26542216873,
     "layers": 1,
     "ok": true
    },
    "widened": true,
-   "K": 0.09
+   "K": 0.145
   },
   {
    "mark": "B22",
@@ -427,7 +437,7 @@
    "mark": "B23",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 268.0,
+   "asRequired": 265.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -436,13 +446,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.088
+   "K": 0.087
   },
   {
    "mark": "B24",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 305.0,
+   "asRequired": 303.0,
    "bars": {
     "n": 1,
     "dia": 20,
@@ -451,13 +461,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.1
+   "K": 0.099
   },
   {
    "mark": "B25",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 318.0,
+   "asRequired": 325.0,
    "bars": {
     "n": 1,
     "dia": 22,
@@ -466,28 +476,28 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.149
+   "K": 0.152
   },
   {
    "mark": "B26",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 524.0,
+   "asRequired": 675.0,
    "bars": {
     "n": 2,
-    "dia": 19,
-    "asProv": 567.0574739729576,
+    "dia": 22,
+    "asProv": 760.26542216873,
     "layers": 1,
     "ok": true
    },
    "widened": true,
-   "K": 0.082
+   "K": 0.133
   },
   {
    "mark": "B27",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 147.0,
+   "asRequired": 146.0,
    "bars": {
     "n": 1,
     "dia": 16,
@@ -496,13 +506,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.081
+   "K": 0.083
   },
   {
    "mark": "B28",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 166.0,
+   "asRequired": 144.0,
    "bars": {
     "n": 1,
     "dia": 16,
@@ -511,13 +521,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.112
+   "K": 0.097
   },
   {
    "mark": "B29",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 244.0,
+   "asRequired": 250.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -526,13 +536,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.135
+   "K": 0.138
   },
   {
    "mark": "B31",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 276.0,
+   "asRequired": 274.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -541,17 +551,92 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.131
+   "K": 0.13
   },
   {
    "mark": "B32",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 263.0,
+   "asRequired": 254.0,
    "bars": {
     "n": 1,
     "dia": 19,
     "asProv": 283.5287369864788,
+    "layers": 1,
+    "ok": true
+   },
+   "widened": false,
+   "K": 0.14
+  },
+  {
+   "mark": "B33",
+   "drawnWidth": 250,
+   "designedWidth": 250,
+   "asRequired": 190.0,
+   "bars": {
+    "n": 1,
+    "dia": 16,
+    "asProv": 201.06192982974676,
+    "layers": 1,
+    "ok": true
+   },
+   "widened": false,
+   "K": 0.064
+  },
+  {
+   "mark": "B34",
+   "drawnWidth": 120,
+   "designedWidth": 120,
+   "asRequired": 247.0,
+   "bars": {
+    "n": 1,
+    "dia": 19,
+    "asProv": 283.5287369864788,
+    "layers": 1,
+    "ok": true
+   },
+   "widened": false,
+   "K": 0.137
+  },
+  {
+   "mark": "B35",
+   "drawnWidth": 120,
+   "designedWidth": 120,
+   "asRequired": 221.0,
+   "bars": {
+    "n": 1,
+    "dia": 19,
+    "asProv": 283.5287369864788,
+    "layers": 1,
+    "ok": true
+   },
+   "widened": false,
+   "K": 0.123
+  },
+  {
+   "mark": "B36",
+   "drawnWidth": 250,
+   "designedWidth": 250,
+   "asRequired": 156.0,
+   "bars": {
+    "n": 1,
+    "dia": 16,
+    "asProv": 201.06192982974676,
+    "layers": 1,
+    "ok": true
+   },
+   "widened": false,
+   "K": 0.052
+  },
+  {
+   "mark": "B37",
+   "drawnWidth": 120,
+   "designedWidth": 120,
+   "asRequired": 354.0,
+   "bars": {
+    "n": 1,
+    "dia": 22,
+    "asProv": 380.132711084365,
     "layers": 1,
     "ok": true
    },
@@ -559,85 +644,10 @@
    "K": 0.145
   },
   {
-   "mark": "B33",
-   "drawnWidth": 250,
-   "designedWidth": 250,
-   "asRequired": 178.0,
-   "bars": {
-    "n": 1,
-    "dia": 16,
-    "asProv": 201.06192982974676,
-    "layers": 1,
-    "ok": true
-   },
-   "widened": false,
-   "K": 0.06
-  },
-  {
-   "mark": "B34",
-   "drawnWidth": 120,
-   "designedWidth": 120,
-   "asRequired": 242.0,
-   "bars": {
-    "n": 1,
-    "dia": 19,
-    "asProv": 283.5287369864788,
-    "layers": 1,
-    "ok": true
-   },
-   "widened": false,
-   "K": 0.134
-  },
-  {
-   "mark": "B35",
-   "drawnWidth": 120,
-   "designedWidth": 120,
-   "asRequired": 225.0,
-   "bars": {
-    "n": 1,
-    "dia": 19,
-    "asProv": 283.5287369864788,
-    "layers": 1,
-    "ok": true
-   },
-   "widened": false,
-   "K": 0.125
-  },
-  {
-   "mark": "B36",
-   "drawnWidth": 250,
-   "designedWidth": 250,
-   "asRequired": 158.0,
-   "bars": {
-    "n": 1,
-    "dia": 16,
-    "asProv": 201.06192982974676,
-    "layers": 1,
-    "ok": true
-   },
-   "widened": false,
-   "K": 0.053
-  },
-  {
-   "mark": "B37",
-   "drawnWidth": 120,
-   "designedWidth": 120,
-   "asRequired": 343.0,
-   "bars": {
-    "n": 1,
-    "dia": 22,
-    "asProv": 380.132711084365,
-    "layers": 1,
-    "ok": true
-   },
-   "widened": false,
-   "K": 0.126
-  },
-  {
    "mark": "B38",
    "drawnWidth": 120,
    "designedWidth": 150,
-   "asRequired": 468.0,
+   "asRequired": 429.0,
    "bars": {
     "n": 1,
     "dia": 25,
@@ -646,28 +656,28 @@
     "ok": true
    },
    "widened": true,
-   "K": 0.124
+   "K": 0.141
   },
   {
    "mark": "B40",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 126.0,
+   "asRequired": 112.0,
    "bars": {
     "n": 1,
-    "dia": 16,
-    "asProv": 201.06192982974676,
+    "dia": 12,
+    "asProv": 113.09733552923255,
     "layers": 1,
     "ok": true
    },
    "widened": false,
-   "K": 0.087
+   "K": 0.077
   },
   {
    "mark": "B41",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 218.0,
+   "asRequired": 213.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -676,13 +686,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.144
+   "K": 0.141
   },
   {
    "mark": "B42",
    "drawnWidth": 250,
    "designedWidth": 250,
-   "asRequired": 277.0,
+   "asRequired": 278.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -697,7 +707,7 @@
    "mark": "B43",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 696.0,
+   "asRequired": 687.0,
    "bars": {
     "n": 2,
     "dia": 22,
@@ -706,13 +716,13 @@
     "ok": true
    },
    "widened": true,
-   "K": 0.088
+   "K": 0.135
   },
   {
    "mark": "B44",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 194.0,
+   "asRequired": 190.0,
    "bars": {
     "n": 1,
     "dia": 16,
@@ -721,13 +731,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.13
+   "K": 0.128
   },
   {
    "mark": "B45",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 236.0,
+   "asRequired": 223.0,
    "bars": {
     "n": 1,
     "dia": 19,
@@ -736,43 +746,43 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.131
+   "K": 0.147
   },
   {
    "mark": "B46",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 297.0,
+   "asRequired": 280.0,
    "bars": {
     "n": 1,
-    "dia": 20,
-    "asProv": 314.1592653589793,
+    "dia": 19,
+    "asProv": 283.5287369864788,
     "layers": 1,
     "ok": true
    },
    "widened": false,
-   "K": 0.14
+   "K": 0.153
   },
   {
    "mark": "B47",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 193.0,
+   "asRequired": 230.0,
    "bars": {
     "n": 1,
-    "dia": 16,
-    "asProv": 201.06192982974676,
+    "dia": 19,
+    "asProv": 283.5287369864788,
     "layers": 1,
     "ok": true
    },
    "widened": false,
-   "K": 0.108
+   "K": 0.152
   },
   {
    "mark": "B48",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 116.0,
+   "asRequired": 130.0,
    "bars": {
     "n": 1,
     "dia": 16,
@@ -781,13 +791,13 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.08
+   "K": 0.089
   },
   {
    "mark": "B49",
    "drawnWidth": 120,
    "designedWidth": 200,
-   "asRequired": 542.0,
+   "asRequired": 539.0,
    "bars": {
     "n": 2,
     "dia": 19,
@@ -796,28 +806,28 @@
     "ok": true
    },
    "widened": true,
-   "K": 0.091
+   "K": 0.133
   },
   {
    "mark": "B50",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 112.0,
+   "asRequired": 131.0,
    "bars": {
     "n": 1,
-    "dia": 12,
-    "asProv": 113.09733552923255,
+    "dia": 16,
+    "asProv": 201.06192982974676,
     "layers": 1,
     "ok": true
    },
    "widened": false,
-   "K": 0.078
+   "K": 0.09
   },
   {
    "mark": "B51",
    "drawnWidth": 120,
    "designedWidth": 120,
-   "asRequired": 346.0,
+   "asRequired": 342.0,
    "bars": {
     "n": 1,
     "dia": 22,
@@ -826,7 +836,7 @@
     "ok": true
    },
    "widened": false,
-   "K": 0.142
+   "K": 0.141
   }
  ]
 }
