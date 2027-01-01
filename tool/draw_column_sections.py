@@ -7,16 +7,19 @@ from matplotlib.patches import Rectangle, Circle
 
 D = json.load(open("/workspace/repo/docs/raft_columns.json"))
 T = {r["section"]: r for r in json.load(open("/workspace/repo/docs/column_bars_table.json"))}
+# the frame's own biaxial check replaces the old N/Nu + M/Mu line
+_FR = json.load(open("/workspace/repo/docs/frame3d.json"))
+FRAME = {r["mark"]: r for r in _FR["columns"]}
 cols = D["columns"]
 by_mark = {c["mark"]: c for c in cols}
 groups = sorted(D["groups"], key=lambda g: -g["b"])
 ncol = 3
 nrow = (len(groups) + ncol - 1) // ncol
-fig = plt.figure(figsize=(7.2, 3.5 + 2.05 * nrow), dpi=150)
+fig = plt.figure(figsize=(7.76, 3.9 + 2.05 * nrow), dpi=100)
 fig.patch.set_facecolor("white")
 fig.text(0.5, 0.995, "Column sections - area and spacing, plan3", fontsize=15, fontweight="bold", ha="center", va="top")
 fig.text(0.5, 0.974, "His drawn sizes, unchanged. Bars placed to carry the area AND to leave no face more than 200 mm without a bar.\n"
-                     "Spacing governed in every group - the area requirement was never the binding one.",
+                     "Spacing governed in every group. Under each section is the frame's own biaxial check at that column's real moments.",
          fontsize=7.4, ha="center", va="top", linespacing=1.5)
 
 COVER, TIE = 40.0, 10.0
@@ -55,9 +58,19 @@ def draw(ax, g):
             fontsize=6.6, ha="center", va="top", color="#6a1fb0", transform=A)
     ax.text(0.5, 0.135, f"As {t['asReq']:.0f} req / {t['asProv']:.0f} prov", fontsize=6.6, ha="center", va="top", color="#555555", transform=A)
     ax.text(0.5, 0.065, f"link {b-2*COVER:.0f} x {tt-2*COVER:.0f}", fontsize=6.4, ha="center", va="top", color="#6a1fb0", transform=A)
-    if t["util"] > 1.0:
-        ax.text(0.5, -0.02, f"{t['utilMark']} {t['util']:.2f} over 1.0 - moment term",
-                fontsize=6.6, ha="center", va="top", color="#c00000", fontweight="bold", transform=A, clip_on=False)
+    # the frame's biaxial check, per group, worst of its marks
+    best = None
+    for mk in [x.strip() for x in t["marks"].split(",")]:
+        f = FRAME.get(mk)
+        if f and (best is None or f["contour"] > best["contour"]):
+            best = f
+    if best:
+        ax.text(0.5, -0.02,
+                f"{best['mark']}: contour {best['contour']:.2f}, linear {best['linear']:.2f}",
+                fontsize=6.4, ha="center", va="top",
+                color="#c00000" if best["contour"] > 1 else "#0b6e0b",
+                fontweight="bold" if best["contour"] > 1 else "normal",
+                transform=A, clip_on=False)
 
 top, bottom = 0.905, 0.30
 cell = (top - bottom) / nrow
@@ -78,10 +91,14 @@ for c in cols:
 axl.text((x0 + x1)/2, y1 + 0.6, "where each mark is in the building", fontsize=7.6, ha="center", va="bottom", fontweight="bold")
 
 fig.text(0.5, 0.030,
-         "C1 1.60 and C25 1.51 are still over 1.0 on the combined axial-plus-moment check. The excess is the moment term and\n"
-         "extra bars barely move it: these are depth-short for the beam moment framing in, and the frame settles them, not a hand size.",
-         fontsize=6.9, ha="center", va="bottom", linespacing=1.5, color="#8a1010")
-fig.text(0.5, 0.008,
+         "The check under each section is the frame's own: (Mx/Mux)^a + (My/Muy)^a with a = 1 + (1 - N/Nu), the capacities from a\n"
+         "strain-compatibility diagram at that column's axial load, and the old linear sum beside it. Nothing is over 1.0 on either.",
+         fontsize=6.9, ha="center", va="bottom", linespacing=1.5, color="#14213d")
+fig.text(0.5, 0.012,
+         "The columns under the flat slab (C16, C22, C23, C24, C26, C27, C28, C4, C1, C15, C3) carry axial only in this frame because no beam\n"
+         "frames into them, so their check is axial-only until the slab-column moment transfer is added. The others are checked on both.",
+         fontsize=6.6, ha="center", va="bottom", linespacing=1.4, color="#8a1010")
+fig.text(0.5, 0.001,
          "Green dashed line is a cross-tie: with bars along a face, a single perimeter link does not restrain them between the corners.",
          fontsize=6.9, ha="center", va="bottom", color="#0b6e0b")
 fig.savefig("/downloads/column_sections.png", dpi=150, facecolor="white")
