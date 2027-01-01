@@ -224,6 +224,28 @@ def main():
     msp.add_line((tx - 0.1, y + rh - 0.12), (tx + xs[-1] + 1.2, y + rh - 0.12), dxfattribs={'layer': SCHED})
 
     # ---------------------------------------------------------------- notes
+    # which members are at 250 and why, counted from the rows themselves
+    drawn250 = [r['mark'] for r in rows if int(round(float(beams[r['mark']]['drawnWidth']) * 1000)) == 250]
+    moved = [r['mark'] for r in rows if r['b'] == 250 and r['mark'] not in drawn250]
+    # why each one moved, from the width rule's own record, not guessed from the areas
+    why = {}
+    wpath = os.path.join(DOCS, 'beam_widen_reason.json')
+    if os.path.exists(wpath):
+        why = json.load(open(wpath))
+    steel = [m for m in moved if why.get(m) == 'steel']
+    head = [m for m in moved if why.get(m) == 'headroom']
+    if len(steel) + len(head) != len(moved):
+        raise SystemExit('the width reasons do not cover every member moved to 250: '
+                         f'{len(steel)} steel + {len(head)} headroom of {len(moved)}')
+    def _lst(v):
+        v = sorted(v, key=lambda s: int(s[1:]))
+        return ', '.join(v) if len(v) <= 8 else ', '.join(v[:8]) + f' and {len(v) - 8} more'
+    import textwrap
+    WIDEN_NOTE = textwrap.wrap(
+        f"{len(drawn250)} members are at 250 mm because he drew them at 250 on layer 0b25. "
+        f"{len(steel)} because two bars will not fit at 120 mm: {_lst(steel)}. "
+        f"{len(head)} because the depth needed at 120 mm costs clear height: {_lst(head)}.",
+        width=88)
     ny = y - 0.6
     for line in [
         'Beam reinforcement. Bars are drawn at their real positions across the width,',
@@ -233,14 +255,18 @@ def main():
         'fcu 25 N/mm2, steel B500 with design strength 500/1.15 = 435 N/mm2, cover 25 mm,',
         'links T8, K limit 0.156 (x/d 0.26). The K limit is not verified against his copy',
         'of the code for B500; it is the conservative direction and it is the limit used.',
+        'Every face of every member carries two bars minimum: top left, top right and bottom.',
+        'Clear spacing between bars is the greater of the bar diameter and 25 mm, so at 120 mm',
+        'the clear width of 54 mm holds 2T14 and no larger pair; a face needing more than that',
+        'widens the member rather than dropping to a smaller bar.',
         'The width of every member was fixed BEFORE the depth was walked: the depth walk at',
         'his drawn widths gave the clear heights, every member under 2.20 m clear moved to',
         '250 mm, the width was then frozen, and the depth was walked again at those widths.',
-        'A member at 250 mm is at 250 because of clear height, not because of its steel.',
+        'A member at 250 mm is at 250 for one of two reasons: two bars will not fit at 120,',
+        'or the depth needed at 120 costs clear height. Never because of one bar.',
         '2.20 m clear height is the constraint those widths were widened to hold. It is a',
         'chosen constraint, not a result from his code, and the only number here that is an',
-        'assumption rather than a computed value. Five members are at 250 mm to hold it:',
-        'B10, B14, B21, B26, B43. The other ten at 250 mm were drawn at 250 on layer 0b25.',
+        'assumption rather than a computed value.', *WIDEN_NOTE,
         'Two beams on his plan are not in this file: B30, whose south end lands 0.252 m',
         'outside C14 and is dropped from the frame, and B39, whose two ends both stop on the',
         'stair wall. Both are on the questions sheet. 48 of his 50 drawn beams are here.',
