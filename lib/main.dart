@@ -9867,9 +9867,24 @@ List<double> planDirections(DxfReport rep, {int minLines = 3}) {
     final k = ang.round() % 180;
     counts[k] = (counts[k] ?? 0) + 1;
   }
+  // A direction counts when it carries enough of the drawing: three lines, or two
+  // that together run further than a bay. His top edge is two slanted edge beams
+  // 2.63 m long at 8.7 degrees, and a rule that only counts three lines calls them
+  // strays and the floor edge ends up carried by nothing.
+  final lenByAng = <int, double>{};
+  for (final b in rep.beams) {
+    final dx = b.x2 - b.x1, dy = b.y2 - b.y1;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len < 0.3) continue;
+    var ang = math.atan2(dy, dx) * 180 / math.pi;
+    ang = ang % 180;
+    if (ang < 0) ang += 180;
+    final k = ang.round() % 180;
+    lenByAng[k] = (lenByAng[k] ?? 0) + len;
+  }
   final hits = <double>[];
   for (final e in counts.entries) {
-    if (e.value >= minLines) hits.add(e.key.toDouble());
+    if (e.value >= minLines || (lenByAng[e.key] ?? 0) >= 4.0) hits.add(e.key.toDouble());
   }
   hits.sort();
   final out = <double>[];
@@ -10003,15 +10018,76 @@ class BeamModel {
 /// Read the plan's members: keep the lines that lie on the plan's own
 /// directions, join collinear pieces across crossings and small gaps, split only
 /// where a column sits, then pair each beam's two drawn edges into one member.
-BeamModel buildBeamMembers(DxfReport rep, {double maxGapNoColumn = 2.0}) {
+/// How far an end that lands on nothing may be from a transverse beam's centreline
+/// and still be taken as framing into it. His slanted edge beams stop 0.26 to
+/// 0.64 m short of the beams they run at, which is the beam's own half width plus
+/// a drafting offset. Zero means "take the ends where he drew them".
+const double kEndExtendTol = 0.75;
+
+/// Extend the ends that land on nothing to the centreline of the transverse member
+/// they run at, and say which ends moved and by how much. Nothing else is touched:
+/// an end that already sits on a column or a wall does not move.
+({List<BeamMember> members, List<String> moved}) extendBareEnds(
+    List<BeamMember> runs, DxfReport rep, double tol) {
+  if (tol <= 0) return (members: runs, moved: const <String>[]);
+  final moved = <String>[];
+  final out = <BeamMember>[];
+  bool onColumn(double x, double y) => rep.columns.any((c) =>
+      x >= c.minX - 0.12 && x <= c.maxX + 0.12 && y >= c.minY - 0.12 && y <= c.maxY + 0.12);
+  for (final m in runs) {
+    final dx = m.x2 - m.x1, dy = m.y2 - m.y1;
+    final L = math.sqrt(dx * dx + dy * dy);
+    if (L < 1e-9) { out.add(m); continue; }
+    final ux = dx / L, uy = dy / L;
+    var x1 = m.x1, y1 = m.y1, x2 = m.x2, y2 = m.y2;
+    for (final end in [0, 1]) {
+      final ex = end == 0 ? x1 : x2, ey = end == 0 ? y1 : y2;
+      if (onColumn(ex, ey)) continue;
+      double bestD = tol + 1e-9, bx = 0, by = 0;
+      for (final o in runs) {
+        if (identical(o, m)) continue;
+        final ox = o.x2 - o.x1, oy = o.y2 - o.y1;
+        final ol = math.sqrt(ox * ox + oy * oy);
+        if (ol < 1e-9) continue;
+        // only a member that runs across this one
+        if ((ux * ox / ol + uy * oy / ol).abs() > 0.35) continue;
+        // intersection of the two lines
+        final den = ux * (oy / ol) - uy * (ox / ol);
+        if (den.abs() < 1e-9) continue;
+        final t = ((o.x1 - ex) * (oy / ol) - (o.y1 - ey) * (ox / ol)) / den;
+        final px = ex + ux * t, py = ey + uy * t;
+        // it has to land on the other member, not on its extension
+        final s = ((px - o.x1) * ox / ol + (py - o.y1) * oy / ol);
+        if (s < -0.05 || s > ol + 0.05) continue;
+        final d = t.abs();
+        if (d > 1e-6 && d < bestD) { bestD = d; bx = px; by = py; }
+      }
+      if (bestD <= tol) {
+        final shift = bestD;
+        if (end == 0) { x1 = bx; y1 = by; } else { x2 = bx; y2 = by; }
+        moved.add('M${runs.indexOf(m) + 1} end ${end == 0 ? 'start' : 'end'} '
+            'extended ${(shift * 1000).toStringAsFixed(0)} mm to '
+            '(${bx.toStringAsFixed(3)}, ${by.toStringAsFixed(3)})');
+      }
+    }
+    out.add(BeamMember(x1, y1, x2, y2, m.segments, m.lines));
+  }
+  return (members: out, moved: moved);
+}
+
+BeamModel buildBeamMembers(DxfReport rep, {double maxGapNoColumn = 2.0,
+    double endExtendTol = kEndExtendTol}) {
   final dirs = planDirections(rep);
   final strays = <int>[];
   final bridges = <String>[];
-  final runs = dedupeMembers(mergeBeamMembers(rep,
+  var runs = dedupeMembers(mergeBeamMembers(rep,
       dirs: dirs,
       maxGapNoColumn: maxGapNoColumn,
       straysOut: strays,
       bridgeOut: bridges));
+  final ext = extendBareEnds(runs, rep, endExtendTol);
+  runs = ext.members;
+  bridges.addAll(ext.moved);
   final pr = pairEdges(runs);
   return BeamModel(pr.members, rep.beams.length, dirs, strays, runs.length,
       pr.pairs, pr.singles, bridges.length, bridges);
