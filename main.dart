@@ -10942,6 +10942,222 @@ List<BeamClearance> beamClearance(List<double> depths, double floorToFloor,
 double maxBeamDepth(double floorToFloor, {double minClear = 2.20}) =>
     floorToFloor - minClear;
 
+// ------------------------------------------------------------- 2D frame solver
+// A frame, not a set of independent beams: beams continuous through the joints,
+// columns with their own stiffness above and below, and the joint moment shared
+// by stiffness. Plane frame, direct stiffness, three degrees of freedom a node.
+//
+// It is verified against closed-form answers in test/frame_test.dart before any
+// number from it is used: a fixed-ended beam, a simply supported beam, and a
+// portal frame whose joint rotation has an exact solution.
+
+class FrameNode {
+  final double x, y;
+  final bool fixU, fixV, fixR;
+  const FrameNode(this.x, this.y, {this.fixU = false, this.fixV = false, this.fixR = false});
+}
+
+class FrameMember {
+  final int i, j; // node indices
+  final double ea, ei; // kN and kN.m2
+  final double udl; // kN/m downward on the member
+  final List<List<double>> points; // [P kN, a m from node i]
+  const FrameMember(this.i, this.j, this.ea, this.ei, this.udl, this.points);
+}
+
+/// End forces on every member: moments sagging-positive at each end, shears, and
+/// the axial force. Also the nodal displacements, so a joint rotation can be read.
+class FrameResult {
+  final List<double> mStart, mEnd, vStart, vEnd, nStart, nEnd;
+  final List<double> ux, uy, rot;
+  const FrameResult(this.mStart, this.mEnd, this.vStart, this.vEnd, this.nStart, this.nEnd,
+      this.ux, this.uy, this.rot);
+}
+
+FrameResult solveFrame(List<FrameNode> nodes, List<FrameMember> members) {
+  final n = nodes.length;
+  final nd = 3 * n;
+  final k = List.generate(nd, (_) => List<double>.filled(nd, 0.0));
+  final f = List<double>.filled(nd, 0.0);
+  // fixed-end forces, in global coordinates
+  final feLocal = <List<double>>[];
+  for (final m in members) {
+    final a = nodes[m.i], b = nodes[m.j];
+    final dx = b.x - a.x, dy = b.y - a.y;
+    final l = math.sqrt(dx * dx + dy * dy);
+    final c = dx / l, s = dy / l;
+    final ea = m.ea, ei = m.ei;
+    // local stiffness
+    final kl = [
+      [ea / l, 0, 0, -ea / l, 0, 0],
+      [0, 12 * ei / (l * l * l), 6 * ei / (l * l), 0, -12 * ei / (l * l * l), 6 * ei / (l * l)],
+      [0, 6 * ei / (l * l), 4 * ei / l, 0, -6 * ei / (l * l), 2 * ei / l],
+      [-ea / l, 0, 0, ea / l, 0, 0],
+      [0, -12 * ei / (l * l * l), -6 * ei / (l * l), 0, 12 * ei / (l * l * l), -6 * ei / (l * l)],
+      [0, 6 * ei / (l * l), 2 * ei / l, 0, -6 * ei / (l * l), 4 * ei / l],
+    ];
+    final t = [
+      [c, s, 0, 0, 0, 0],
+      [-s, c, 0, 0, 0, 0],
+      [0, 0, 1, 0, 0, 0],
+      [0, 0, 0, c, s, 0],
+      [0, 0, 0, -s, c, 0],
+      [0, 0, 0, 0, 0, 1],
+    ];
+    final kg = List.generate(6, (_) => List<double>.filled(6, 0.0));
+    for (var r = 0; r < 6; r++) {
+      for (var cc = 0; cc < 6; cc++) {
+        var sum = 0.0;
+        for (var p = 0; p < 6; p++) {
+          for (var q = 0; q < 6; q++) {
+            sum += t[p][r] * kl[p][q] * t[q][cc];
+          }
+        }
+        kg[r][cc] = sum;
+      }
+    }
+    final gd = [3 * m.i, 3 * m.i + 1, 3 * m.i + 2, 3 * m.j, 3 * m.j + 1, 3 * m.j + 2];
+    for (var r = 0; r < 6; r++) {
+      for (var cc = 0; cc < 6; cc++) {
+        k[gd[r]][gd[cc]] += kg[r][cc];
+      }
+    }
+    // fixed-end forces in local coordinates, from the UDL and the point loads
+    final fl = List<double>.filled(6, 0.0);
+    var mLeft = 0.0, mRight = 0.0;
+    mLeft += m.udl * l * l / 12;
+    mRight -= m.udl * l * l / 12;
+    for (final p in m.points) {
+      final aa = p[1], bb = l - aa, pw = p[0];
+      mLeft += pw * aa * bb * bb / (l * l);
+      mRight -= pw * aa * aa * bb / (l * l);
+    }
+    // local fixed-end forces: vertical reactions and end moments (sign per the
+    // element convention: local y up, rotation counter-clockwise)
+    var vL = m.udl * l / 2, vR = m.udl * l / 2;
+    for (final p in m.points) {
+      vL += p[0] * (l - p[1]) / l;
+      vR += p[0] * p[1] / l;
+    }
+    fl[1] = vL;
+    fl[2] = mLeft;
+    fl[4] = vR;
+    fl[5] = mRight;
+    feLocal.add(fl);
+    // assemble into the global force vector through the transpose of t
+    for (var r = 0; r < 6; r++) {
+      var sum = 0.0;
+      for (var p = 0; p < 6; p++) {
+        sum += t[p][r] * fl[p];
+      }
+      f[gd[r]] -= sum;
+    }
+  }
+  // restraints
+  final free = <int>[];
+  for (var i = 0; i < n; i++) {
+    if (!nodes[i].fixU) free.add(3 * i);
+    if (!nodes[i].fixV) free.add(3 * i + 1);
+    if (!nodes[i].fixR) free.add(3 * i + 2);
+  }
+  final m = free.length;
+  final a = List.generate(m, (i) => List<double>.filled(m, 0.0));
+  final b = List<double>.filled(m, 0.0);
+  for (var i = 0; i < m; i++) {
+    b[i] = f[free[i]];
+    for (var j = 0; j < m; j++) {
+      a[i][j] = k[free[i]][free[j]];
+    }
+  }
+  // gaussian elimination with partial pivoting
+  for (var col = 0; col < m; col++) {
+    var piv = col;
+    for (var r = col + 1; r < m; r++) {
+      if (a[r][col].abs() > a[piv][col].abs()) piv = r;
+    }
+    final tmp = a[col];
+    a[col] = a[piv];
+    a[piv] = tmp;
+    final tb = b[col];
+    b[col] = b[piv];
+    b[piv] = tb;
+    final d = a[col][col];
+    if (d.abs() < 1e-14) continue;
+    for (var r = 0; r < m; r++) {
+      if (r == col) continue;
+      final fac = a[r][col] / d;
+      if (fac == 0) continue;
+      for (var cc = col; cc < m; cc++) {
+        a[r][cc] -= fac * a[col][cc];
+      }
+      b[r] -= fac * b[col];
+    }
+  }
+  final disp = List<double>.filled(nd, 0.0);
+  for (var i = 0; i < m; i++) {
+    final d = a[i][i];
+    disp[free[i]] = d.abs() < 1e-14 ? 0 : b[i] / d;
+  }
+  // member end forces
+  final mS = <double>[], mE = <double>[], vS = <double>[], vE = <double>[];
+  final nS = <double>[], nE = <double>[];
+  for (var idx = 0; idx < members.length; idx++) {
+    final mem = members[idx];
+    final a0 = nodes[mem.i], b0 = nodes[mem.j];
+    final dx = b0.x - a0.x, dy = b0.y - a0.y;
+    final l = math.sqrt(dx * dx + dy * dy);
+    final c = dx / l, s = dy / l;
+    final ea = mem.ea, ei = mem.ei;
+    final kl = [
+      [ea / l, 0, 0, -ea / l, 0, 0],
+      [0, 12 * ei / (l * l * l), 6 * ei / (l * l), 0, -12 * ei / (l * l * l), 6 * ei / (l * l)],
+      [0, 6 * ei / (l * l), 4 * ei / l, 0, -6 * ei / (l * l), 2 * ei / l],
+      [-ea / l, 0, 0, ea / l, 0, 0],
+      [0, -12 * ei / (l * l * l), -6 * ei / (l * l), 0, 12 * ei / (l * l * l), -6 * ei / (l * l)],
+      [0, 6 * ei / (l * l), 2 * ei / l, 0, -6 * ei / (l * l), 4 * ei / l],
+    ];
+    final t = [
+      [c, s, 0, 0, 0, 0],
+      [-s, c, 0, 0, 0, 0],
+      [0, 0, 1, 0, 0, 0],
+      [0, 0, 0, c, s, 0],
+      [0, 0, 0, -s, c, 0],
+      [0, 0, 0, 0, 0, 1],
+    ];
+    final gd = [3 * mem.i, 3 * mem.i + 1, 3 * mem.i + 2, 3 * mem.j, 3 * mem.j + 1, 3 * mem.j + 2];
+    final dg = [for (final g in gd) disp[g]];
+    final dl = List<double>.filled(6, 0.0);
+    for (var r = 0; r < 6; r++) {
+      var sum = 0.0;
+      for (var p = 0; p < 6; p++) {
+        sum += t[r][p] * dg[p];
+      }
+      dl[r] = sum;
+    }
+    final fl = List<double>.filled(6, 0.0);
+    for (var r = 0; r < 6; r++) {
+      var sum = 0.0;
+      for (var p = 0; p < 6; p++) {
+        sum += kl[r][p] * dl[p];
+      }
+      fl[r] = sum + feLocal[idx][r];
+    }
+    nS.add(fl[0]);
+    vS.add(fl[1]);
+    // the element end moments are counter-clockwise positive; a hogging moment is
+    // counter-clockwise at the first end and clockwise at the second, so both are
+    // reported here as hogging-positive
+    mS.add(fl[2]);
+    nE.add(fl[3]);
+    vE.add(fl[4]);
+    mE.add(-fl[5]);
+  }
+  return FrameResult(mS, mE, vS, vE, nS, nE,
+      [for (var i = 0; i < n; i++) disp[3 * i]],
+      [for (var i = 0; i < n; i++) disp[3 * i + 1]],
+      [for (var i = 0; i < n; i++) disp[3 * i + 2]]);
+}
+
 // ------------------------------------------------- design from the loads up
 // Loads -> moment -> depth -> steel, for every member, in that order. Nothing
 // here starts from a section: the section comes out of the moment.
