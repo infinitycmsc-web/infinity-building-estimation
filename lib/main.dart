@@ -4226,6 +4226,12 @@ bool _isVoidLayer(String l) =>
 bool _isWallLayer(String l) => RegExp(r'wall|shear|حائط|طوب|قص', caseSensitive: false).hasMatch(l);
 bool _isSlabLayer(String l) =>
     RegExp(r'slab|بلاط|(?:^|[^a-z])s\d{2}', caseSensitive: false).hasMatch(l);
+// The flat slab's own layer. Columns are drawn on it because the slab is drawn
+// there, so a column-shaped rectangle on it is a column - that is what
+// sheets_test has required since 30 December. On the one-way slab layers a
+// column-shaped rectangle is a column outline drawn on the wrong layer.
+bool _isFlatSlabLayer(String l) =>
+    RegExp(r'(?:^|[^a-z])s20', caseSensitive: false).hasMatch(l);
 bool _isBeamLayer(String l) =>
     RegExp(r'beam|كمر|(?:^|[^a-z])b\d{2}', caseSensitive: false).hasMatch(l);
 bool _isAxisLayer(String l) =>
@@ -4434,7 +4440,7 @@ DxfReport analyseDxf(String raw) {
       // them into two phantom columns that carried 2,706 kN and governed the
       // raft punching. The column layer is the only thing that makes a column;
       // anything column-shaped elsewhere is reported, never silently adopted.
-      if (_isSlabLayer(p.layer)) {
+      if (_isSlabLayer(p.layer) && !_isFlatSlabLayer(p.layer)) {
         slabShapedAsColumn.add(p);
       } else {
         colEnts.add(p);
