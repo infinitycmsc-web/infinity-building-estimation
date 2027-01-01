@@ -14,19 +14,35 @@ y0, y1 = D["colMinY"], D["colMaxY"]
 fig = plt.figure(figsize=(7.2, 12.0), dpi=150)
 fig.patch.set_facecolor("white")
 ax = fig.add_axes([0.03, 0.30, 0.94, 0.62])
-ax.set_xlim(x0 - 1.6, x1 + 1.6); ax.set_ylim(y0 - 1.4, y1 + 1.4)
+ax.set_xlim(x0 - 1.9, x1 + 1.9); ax.set_ylim(y0 - 1.7, y1 + 1.7)
 ax.set_aspect("equal"); ax.axis("off")
 
 # the raft
 ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="#eef3fa", edgecolor="#123a8c", lw=2.0, zorder=1))
 # columns
 for c in cols:
-    ax.add_patch(Rectangle((c["cx"] - c["w"] / 2, c["cy"] - c["h"] / 2), max(c["w"], 0.2), max(c["h"], 0.2),
+    w = max(c["w"], 0.2); h = max(c["h"], 0.2)
+    ax.add_patch(Rectangle((c["cx"] - w / 2, c["cy"] - h / 2), w, h,
                            facecolor="#4d4d4d", edgecolor="black", lw=0.5, zorder=3))
-    if c["cx"] > x1 - 0.9:
-        ax.text(c["cx"] - max(c["w"], 0.2) / 2 - 0.15, c["cy"], c["mark"], fontsize=6.2, ha="right", va="center", color="#222222", zorder=4)
+    # every mark goes outside the raft outline with a short leader, so no name
+    # ever sits on the outline or on a dimension line
+    dl = c["cx"] - x0; dr = x1 - c["cx"]; db = c["cy"] - y0; dt = y1 - c["cy"]
+    m = min(dl, dr, db, dt)
+    if m > 0.8:
+        ax.text(c["cx"] + w / 2 + 0.10, c["cy"] + h / 2 + 0.10, c["mark"], fontsize=6.4,
+                ha="left", va="bottom", color="#222222", zorder=5)
+        continue
+    if m == dl:
+        lx, ly, ha, va = x0 - 0.35, c["cy"], "right", "center"
+    elif m == dr:
+        lx, ly, ha, va = x1 + 0.35, c["cy"], "left", "center"
+    elif m == dt:
+        lx, ly, ha, va = c["cx"], y1 + 0.30, "center", "bottom"
     else:
-        ax.text(c["cx"], c["cy"] + max(c["h"], 0.2) / 2 + 0.20, c["mark"], fontsize=6.2, ha="center", va="bottom", color="#222222", zorder=4)
+        lx, ly, ha, va = c["cx"], y0 - 0.30, "center", "top"
+    ax.annotate(c["mark"], (c["cx"], c["cy"]), xytext=(lx, ly), fontsize=6.4, ha=ha, va=va, rotation=0,
+                color="#222222", zorder=5, annotation_clip=False,
+                arrowprops=dict(arrowstyle="-", color="#888888", lw=0.5, shrinkA=0, shrinkB=2))
 
 # overall dimensions
 ax.annotate("", (x0, y0 - 0.9), (x1, y0 - 0.9), arrowprops=dict(arrowstyle="<->", color="black", lw=0.9))

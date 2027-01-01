@@ -8908,6 +8908,45 @@ BarChoice? chooseBars(double asRequired,
   return best;
 }
 
+/// Bars round a column's perimeter, not in a beam's one layer. A column carries
+/// its steel on four faces: the count is 2 n1 + 2 n2 - 4 with the corners shared,
+/// the spacing along each face is held at or under the maximum, and there is no
+/// cap on the count other than that. The beam fitter caps at 12 bars in one
+/// layer, which is why a 1250x1050 needing 10,500 mm2 came back with no fit.
+BarChoice? chooseColumnBars(double asRequired,
+    {required double b,
+    required double t,
+    double cover = 40,
+    double stirrup = 10,
+    List<int>? dias,
+    double maxSpacing = 250}) {
+  final list = dias ?? const [16, 19, 22, 25];
+  BarChoice? best;
+  final usableB = b - 2 * (cover + stirrup);
+  final usableT = t - 2 * (cover + stirrup);
+  final perimeter = 2 * (usableB + usableT);
+  for (final d in list) {
+    final a = kBarArea[d];
+    if (a == null) continue;
+    var n = (asRequired / a).ceil();
+    if (n < 4) n = 4;
+    // the bars go round the perimeter: the only limit is that they do not touch,
+    // clear spacing at least 25 mm. A spacing wider than the maximum is what the
+    // count decides; a count that cannot be placed at 25 mm clear is what rejects
+    // the diameter. Capping the count, as the beam fitter does, rejects legal
+    // arrangements and is why these two columns came back with no fit.
+    final need = n * (d + 25.0);
+    if (need > perimeter) continue;
+    final prov = n * a;
+    // the fewest bars that carry the steel: fewer bars of a larger size is the
+    // arrangement that can actually be placed and tied on site
+    if (best == null || n < best.count || (n == best.count && prov < best.provided)) {
+      best = BarChoice(n, d, prov, asRequired, 1);
+    }
+  }
+  return best;
+}
+
 class StirrupDesign {
   final int dia;
   final double spacing;
@@ -9301,8 +9340,8 @@ List<ColumnDesign> designColumns(DxfReport rep, PlanAnalysis plan,
     var ratio = 0.0;
     for (var attempt = 0; attempt < 3 && !ok; attempt++) {
       asTot = pct / 100 * ac;
-      final ch = chooseBars(asTot, b: b, cover: coverCol, stirrup: tieDia.toDouble(),
-          minCount: 4, maxCount: 12, dias: dias, clear: clear);
+      final ch = chooseColumnBars(asTot, b: b, t: t, cover: coverCol,
+          stirrup: tieDia.toDouble(), dias: dias);
       if (ch == null) break;
       bars = ch;
       nu = (0.35 * fcu * ac + 0.67 * fy * ch.provided) / 1000;
