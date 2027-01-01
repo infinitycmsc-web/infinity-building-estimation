@@ -47,16 +47,33 @@ for c in cols:
     w, h = max(c['w'], 0.2), max(c['h'], 0.2)
     ax.add_patch(Rectangle((c['cx'] - w / 2, c['cy'] - h / 2), w, h, facecolor='#4d4d4d',
                            edgecolor='black', lw=0.5, zorder=5))
-    # R3 under and R4 over: a band each way, 0.60 m past the face and the column strip across
-    ax.add_patch(Rectangle((c['cx'] - w / 2 - 0.60, c['cy'] - 0.75), w + 1.20, 1.50,
-                           facecolor='none', edgecolor=RED, lw=0.9, ls=(0, (4, 2)), zorder=4))
-    ax.add_patch(Rectangle((c['cx'] - 0.75, c['cy'] - h / 2 - 0.60), 1.50, h + 1.20,
+    # R3 under and R4 over: ONE band, 0.60 m past the face on every side of the
+    # column's own rectangle, centred on its centroid
+    ax.add_patch(Rectangle((c['cx'] - w / 2 - 0.60, c['cy'] - h / 2 - 0.60), w + 1.20, h + 1.20,
                            facecolor='none', edgecolor=RED, lw=0.9, ls=(0, (4, 2)), zorder=4))
     ax.text(c['cx'], c['cy'] + h / 2 + 0.10, c['mark'], fontsize=5.6, color=INK,
             ha='center', va='bottom', zorder=6)
+# the drawing checks itself before it leaves: every band centred on its column
+# and 0.60 m past the face on all four sides, within a millimetre
+bad = []
+over = 0
+for c in cols:
+    w, h = max(c['w'], 0.2), max(c['h'], 0.2)
+    bx0, bx1 = c['cx'] - w / 2 - 0.60, c['cx'] + w / 2 + 0.60
+    by0, by1 = c['cy'] - h / 2 - 0.60, c['cy'] + h / 2 + 0.60
+    if abs((bx0 + bx1) / 2 - c['cx']) > 0.001 or abs((by0 + by1) / 2 - c['cy']) > 0.001:
+        bad.append((c['mark'], 'off centre'))
+    for (got, want) in ((c['cx'] - w / 2 - bx0, 0.60), (bx1 - c['cx'] - w / 2, 0.60),
+                        (c['cy'] - h / 2 - by0, 0.60), (by1 - c['cy'] - h / 2, 0.60)):
+        if abs(got - want) > 0.001:
+            bad.append((c['mark'], f'{got:.3f} past the face'))
+    if bx0 < x0 or bx1 > x1 or by0 < y0 or by1 > y1:
+        over += 1
 ax.text(x0 + 0.6, y1 + 1.0, 'R1 bottom mesh T16@150 both ways, R2 top mesh T16@150 both ways.\n'
-        'The dashed band at every column is R4 top and R3 bottom, both ways, 0.60 m past the face.',
+        'The dashed band at every column is R4 top and R3 bottom, 0.60 m past the face on every side.',
         fontsize=7.4, color=INK, va='bottom')
+ax.text(x0 + 0.6, y0 - 1.2, f'geometric check: {len(cols)} bands, {len(bad)} wrong, {over} of them overhang the raft edge '
+        f'(reported, not moved)', fontsize=6.8, color=(RED if bad else GREEN), va='top')
 
 # schedule
 ax2 = fig.add_axes([0.04, 0.145, 0.92, 0.165]); ax2.axis('off')

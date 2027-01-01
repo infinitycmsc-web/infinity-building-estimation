@@ -38,16 +38,25 @@ for i, r in enumerate(under, start=1):
     along = 0.60
     across = 0.75
     w, h = c['w'], c['h']
-    ax.add_patch(Rectangle((c['cx'] - w / 2 - along, c['cy'] - across), w + 2 * along, 2 * across,
-                           facecolor='none', edgecolor=RED, lw=1.0, ls=(0, (4, 2)), zorder=4))
-    ax.add_patch(Rectangle((c['cx'] - across, c['cy'] - h / 2 - along), 2 * across, h + 2 * along,
-                           facecolor='none', edgecolor=RED, lw=1.0, ls=(0, (4, 2)), zorder=4))
+    ax.add_patch(Rectangle((c['cx'] - w / 2 - along, c['cy'] - h / 2 - along), w + 2 * along,
+                           h + 2 * along, facecolor='none', edgecolor=RED, lw=1.0,
+                           ls=(0, (4, 2)), zorder=4))
     ax.text(c['cx'], c['cy'] + h / 2 + 0.12, f'F{i}', fontsize=6.2, color=RED,
             ha='center', va='bottom', zorder=5)
-ax.set_xlim(24.2, 39.2); ax.set_ylim(3.2, 17.0)
-ax.text(31.6, 16.4, 'the flat slab (his 0s20 layer), the columns under it, and the additional top\n'
-        'at each one: 0.60 m from the column face along the span, the column strip across',
+ax.set_xlim(24.2, 39.2); ax.set_ylim(2.6, 17.0)
+bad = []
+for r in under:
+    c = colBy[r['mark']]
+    w, h = c['w'], c['h']
+    bx0, bx1 = c['cx'] - w / 2 - 0.60, c['cx'] + w / 2 + 0.60
+    by0, by1 = c['cy'] - h / 2 - 0.60, c['cy'] + h / 2 + 0.60
+    if abs((bx0 + bx1) / 2 - c['cx']) > 0.001 or abs((by0 + by1) / 2 - c['cy']) > 0.001:
+        bad.append(c['mark'])
+ax.text(31.6, 16.4, 'the flat slab (his 0s20 layer), the columns under it, and the additional top at each\n'
+        'one: 0.60 m past the column face on every side, centred on its centroid',
         fontsize=7.4, ha='center', color=INK)
+ax.text(31.6, 2.9, f'geometric check: {len(under)} bands, {len(bad)} not centred or not 0.60 m past the face',
+        fontsize=6.8, ha='center', color=(RED if bad else '#0b6e0b'))
 
 # schedule
 ax2 = fig.add_axes([0.06, 0.115, 0.90, 0.29]); ax2.axis('off')

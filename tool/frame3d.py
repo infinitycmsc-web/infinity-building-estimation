@@ -29,6 +29,13 @@ CHOICES = dict(
 
 # ------------------------------------------------------------------ geometry
 cols = D('raft_columns.json')['columns']
+# C30 and C31 are not columns. They come from closed polylines on layer 0s12,
+# the slab layer, that fall inside the reader's column size range: 1.008 x 1.202
+# at 34.674,26.419 and 1.083 x 1.103 at 31.433,13.870. Every real column on this
+# plan is on 0cols, and 0cols holds 30 entities of which two are the same
+# rectangle a millimetre apart, so there are 29 columns, not 31.
+PHANTOM = {'C30', 'C31'}
+cols = [c for c in cols if c['mark'] not in PHANTOM]
 geo = D('plan_geometry.json')
 beams = geo['beams']
 slabs = geo['slabs']
@@ -686,7 +693,7 @@ def writeJson(cf, bf, rows):
         choices=CHOICES,
         model=dict(nodes=len(nodes), members=len(members), dof=6 * len(nodes),
                    storeys=LEVELS, height=H,
-                   columns=len(cols), beams=len(beams),
+                   columns=len(cols), beams=len(beams), phantomRemoved=sorted(PHANTOM),
                    shaft=dict(x=SHAFT['x'], y=SHAFT['y'], bx=SHAFT['bx'], by=SHAFT['by'],
                               t=SHAFT['t'], area=SHAFT['area'], ix=SHAFT['ix'], iy=SHAFT['iy'])),
         equilibrium=dict(applied=appliedTotal, reactions=float(baseReaction[2] + wallReaction[2]),

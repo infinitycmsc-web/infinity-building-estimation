@@ -288,3 +288,24 @@ holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the 
   not governing.
 - Steel: strip method on a rigid raft, widest bay 5.28 m, M = 419.5 kNm/m, As = 2,232 mm2/m at
   d = 600. A soil-spring analysis has not been done and the sheet says so.
+
+## C30 and C31 are not columns (settled by raw DXF parse)
+
+`0cols` holds 60 closed polylines. Two of them are the same 0.300 x 0.600
+rectangle drawn twice, one millimetre apart, at 37.976/37.977, 11.274. Thirty
+of the sixty sit in the real plan; the other thirty are the copy shifted
+26.77 m right. So the plan has 29 columns.
+
+C30 (34.674, 26.419, 1.008 x 1.202) and C31 (31.433, 13.870, 1.083 x 1.103)
+are closed polylines on **layer 0s12**, the slab layer. They are not on 0cols
+at all. The reader takes any closed polyline in the column size range whatever
+layer it is on, which is how they entered as columns.
+
+C17 (34.676, 26.792, 1.100 x 0.469) and C19 (32.577, 14.322, 1.300 x 0.300) are
+separate 0cols rectangles. C30 and C31 are not second representations of them:
+different layer, different size, different centroid, and the drawn boxes do not
+nest (C30's box spans y 25.82..27.02 while C17 sits at y 26.56..27.03, and C31
+sits beside C19, not around it).
+
+Removed in `tool/frame3d.py` as `PHANTOM`. Frame now: 29 columns, 1020 members,
+applied 47,067.2 kN against reactions 47,067.2, out of balance 1.6e-10.
