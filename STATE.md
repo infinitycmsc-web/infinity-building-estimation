@@ -1,3 +1,21 @@
+## Open at the top of the queue (1 Jan, evening)
+- B2 reconciliation, app against frame. The app's continuous-beam solve (solveRun,
+  lib/main.dart) records 69.7 kNm hogging on B2 where two spans 1.8 + 4.2 m at
+  w = 10.93 kN/m and a 19.2 kN point load give about 18 kNm by hand. The frame gives
+  42.0 kNm at the same support at 13.89 kN/m with B40 carried as a member. Not resolved:
+  print the actual span list and fixity fed to solveRun for B2 from the run, read what
+  it returns per support, and compare the frame's end moments on both members at that
+  joint. No conclusion until that exists.
+- Beam width: done and committed (bba50ba). 14 of 48 members widened, named on the
+  sheet with drawn width, designed width and the area that forced it. beam_widths.json
+  is the width table every tool reads.
+- Determinism test tool/test_width_fixed_point.py: written, not yet run to completion
+  (one frame3d + beam_schedule pass exceeds two minutes; three runs need a longer
+  window). Run it before claiming the loop is proved.
+- Not pushed: bba50ba and 893b5bf are local. Push needs the deploy key route.
+- Then: flat slab reinforcement with the punching answer (drop / capital / shear links,
+  costed, one picked), then the DXF writer carrying rebar as geometry, flat slab first.
+
 # STATE — INFINITY building estimation
 
 Read this file and the repo. Nothing else is required to continue.
