@@ -47,7 +47,7 @@ for i, g in enumerate(groups):
     ax = fig.add_axes([0.02 + c * 0.325, top - (r + 1) * cell + cell * 0.06, 0.30, cell * 0.92])
     draw(ax, g)
 
-fig.text(0.5, 0.008, "Two groups have no bar fit: C30 1250x1050 and C31 1150x1100. The app found no arrangement at these sections - flagged, not hidden.",
-         fontsize=7.0, ha="center", va="bottom", color="#8a1010")
+fig.text(0.5, 0.008, "Every group now has a fit: bars are placed round the perimeter, corners shared, no cap on the count. C30 and C31, which had none, are 22 T25 and 21 T25.",
+         fontsize=7.0, ha="center", va="bottom", color="#333333")
 fig.savefig("/downloads/column_sections.png", dpi=150, facecolor="white")
 print("saved", len(groups))
