@@ -18,6 +18,52 @@ DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
+# ---------------------------------------------------------------- frame cache
+# The chain solves the same frame more than once: the depth and width loop ends by
+# solving the frame at the depths it settled on, and analyse_plan then runs the
+# frame again at those same depths for the final and the service pass. A solve
+# takes about seven seconds, so an identical solve is skipped: the answer is keyed
+# by the exact bytes of every input it reads, so a cache hit is the same answer,
+# not an approximation of it.
+import hashlib
+import shutil
+
+_FRAME_OUT = os.environ.get('FRAME_OUT', 'frame3d.json')
+_CACHE = os.path.join(DOCS, '.frame_cache')
+_INPUTS = ('plan_geometry.json', 'beam_depths.json', 'raft_columns.json',
+           'loads_design.json', 'column_bars_table.json', 'continuity_list.json')
+
+
+def _frame_key():
+    h = hashlib.sha256()
+    for name in _INPUTS:
+        path = os.path.join(DOCS, name)
+        h.update(name.encode())
+        h.update(b'\0')
+        h.update(open(path, 'rb').read() if os.path.exists(path) else b'-')
+        h.update(b'\0')
+    # the widths the frame actually reads, not the file that carries them: the
+    # width table gains columns as the run goes on, and hashing its bytes would
+    # miss a hit every time for a change that does not touch the frame
+    widths = os.path.join(DOCS, 'beam_widths.json')
+    if os.path.exists(widths):
+        try:
+            rows = json.load(open(widths))['rows']
+            h.update(b'widths=' + json.dumps(sorted((r['mark'], r['designedWidth'])
+                                                    for r in rows)).encode())
+        except Exception:
+            h.update(b'widths=?')
+    h.update(b'service=' + os.environ.get('FRAME_SERVICE', '').encode())
+    return h.hexdigest()[:32]
+
+
+_KEY = _frame_key()
+_CACHED = os.path.join(_CACHE, _KEY + '.json')
+if os.path.exists(_CACHED):
+    shutil.copy2(_CACHED, os.path.join(DOCS, _FRAME_OUT))
+    print(f'frame3d: reused the solve for these inputs ({_KEY[:8]}) -> {_FRAME_OUT}')
+    sys.exit(0)
+
 CHOICES = dict(
     storeys=10,
     storeyHeight=2.80,          # m, floor to floor; his file carries no levels
@@ -779,7 +825,7 @@ def writeJson(cf, bf, rows):
         columnForces=cf,
         beams=bf,
     )
-    p = os.path.join(DOCS, os.environ.get('FRAME_OUT', 'frame3d.json'))
+    p = os.path.join(DOCS, _FRAME_OUT)
     def conv(o):
         if isinstance(o, (np.bool_,)):
             return bool(o)
@@ -789,6 +835,12 @@ def writeJson(cf, bf, rows):
             return int(o)
         raise TypeError(str(type(o)))
     json.dump(out, open(p, 'w'), indent=1, default=conv)
+    # keep the solve for the next pass over the same inputs
+    try:
+        os.makedirs(_CACHE, exist_ok=True)
+        shutil.copy2(p, _CACHED)
+    except Exception:
+        pass
     return p
 
 if __name__ == '__main__':
