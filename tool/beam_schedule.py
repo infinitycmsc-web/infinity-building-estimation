@@ -230,6 +230,11 @@ def main():
                          V=round(a['V'], 1), h=depths[m], d=round(d, 0),
                          hDrawn=round(D('loads_design.json') and [r for r in D('loads_design.json') if r['mark']==m][0]['hGiven']*1000, 0),
                          hRequired=round(dRequired(a['M'], bw) + DEDUCT, 0), width=round(bw, 0),
+                         # which rule set this depth, and the length the span rule
+                         # used: the row's own L is the member with the worst
+                         # deflection, which is not the length that set the floor
+                         depthRule=('span floor' if depths[m] <= floor_h[m] else 'moment'),
+                         spanFloorL=round(drawn[m], 2), floorH=floor_h[m],
                          K=round(K, 3), delta_mm=round(delta * 1000, 1),
                          deltaGross_mm=round(delta_gross * 1000, 1),
                          spanOver=(round(L / delta, 0) if delta > 5e-5 else None),

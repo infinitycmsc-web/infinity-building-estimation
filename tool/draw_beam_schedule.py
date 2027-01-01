@@ -28,8 +28,8 @@ fig.text(0.5, 0.958, 'each member at the width the design gives it, with the fla
 
 ax = fig.add_axes([0.035, 0.400, 0.93, 0.518]); ax.axis('off')
 ax.set_xlim(0, 1); ax.set_ylim(0, 1)
-cols = ['beam', 'L m', 'M kNm', 'h req', 'h taken', 'b mm', 'K', 'defl', 'clear m', 'v', 'links']
-xs = [0.00, 0.095, 0.185, 0.285, 0.375, 0.465, 0.575, 0.665, 0.775, 0.865, 0.965]
+cols = ['beam', 'L m', 'M kNm', 'h req', 'h taken', 'set by', 'b mm', 'K', 'defl', 'clear', 'v', 'links']
+xs = [0.00, 0.080, 0.160, 0.250, 0.330, 0.410, 0.510, 0.600, 0.680, 0.775, 0.855, 0.945]
 y = 1.0
 for x, c in zip(xs, cols):
     ax.text(x, y, c, fontsize=7.0, color=MUT, va='top', ha='left' if c == 'beam' else 'right',
@@ -40,25 +40,29 @@ rowh = 0.0188
 for r in rows:
     y -= rowh
     _w = wrows.get(r['mark'])
+    # which rule set the depth: the moment, or the span floor - and when the floor
+    # governs, the length it used, which is not the L in the column beside it
+    _rule = ('span ' + f'{r.get("spanFloorL", 0):.2f}' if r.get('depthRule') == 'span floor'
+             else 'moment')
     vals = [r['mark'], f'{r["L"]:.2f}', f'{r["M"]:.0f}', f'{r["hRequired"]:.0f}',
-            f'{r["h"]}', (f'{_w["designedWidth"]:.0f}' if _w else ''),
+            f'{r["h"]}', _rule, (f'{_w["designedWidth"]:.0f}' if _w else ''),
             f'{r["K"]:.2f}',
             (f'L/{r["spanOver"]:.0f}' if r['spanOver'] else 'none'),
             f'{r["clear"]:.2f}', f'{r["v"]:.2f}', f'{r["links"]}']
     for k, (x, v) in enumerate(zip(xs, vals)):
         col = INK
         fw = 'normal'
-        if k == 6 and r['K'] > 0.15:
+        if k == 7 and r['K'] > 0.15:
             col = RED
-        if k == 10 and r['links'] < 200:
-            col = RED
-            fw = 'bold'
-        if k == 8 and r['clear'] < 2.25:
-            col = RED
-        if k == 5 and _w and _w['widened']:
+        if k == 11 and r['links'] < 200:
             col = RED
             fw = 'bold'
-        ax.text(x, y, v, fontsize=6.6, color=col, va='top',
+        if k == 9 and r['clear'] < 2.25:
+            col = RED
+        if k == 6 and _w and _w['widened']:
+            col = RED
+            fw = 'bold'
+        ax.text(x, y, v, fontsize=6.1, color=col, va='top',
                 ha='left' if k == 0 else 'right', fontweight='bold' if k == 0 else fw)
 
 # The members the design widened, named: the steel area that forced it and both
@@ -82,7 +86,8 @@ if widened:
 
 fig.text(0.035, 0.196, 'How each number is made', fontsize=8.4, fontweight='bold', color=INK)
 fig.text(0.035, 0.184,
-         'b mm: the width the design gives the member, red where it is wider than the drawing. h req: the effective depth a singly reinforced\n'
+         'set by: which rule set the depth - the moment, or the span floor with the length it used. b mm: the width the design gives the member,\n'
+         'red where it is wider than the drawing. h req: the effective depth a singly reinforced\n'
          'section at that width needs for M, K = M/(0.67 fcu b d^2) = 0.156, plus 58 mm of cover,\n'
          'link and half a bar. h taken: h req rounded up to 50 mm, but never less than 300 mm and never less than span/12.\n'
          'defl: midspan deflection at service load and EI = 0.5 x gross, from the frame\'s own service end moments, as L/n.\n'
@@ -90,10 +95,10 @@ fig.text(0.035, 0.184,
          'links are two legs of T8 and the spacing is what the excess needs, never more than 200 mm.',
          fontsize=6.9, color=MUT, va='top')
 
-fig.text(0.035, 0.122, 'B19, now that the south band is a flat slab', fontsize=8.4, fontweight='bold', color=INK)
+fig.text(0.035, 0.104, 'B19, now that the south band is a flat slab', fontsize=8.4, fontweight='bold', color=INK)
 _b = {r['mark']: r for r in rows}
 _deep = max(rows, key=lambda r: r['h'])
-fig.text(0.035, 0.110,
+fig.text(0.035, 0.092,
          f'B19 is {_b["B19"]["h"]} mm deep and its links are at {_b["B19"]["links"]} mm. Every beam around the flat slab drops with it: '
          f'the deepest member in\nthe building is now {_deep["h"]} mm, on {_deep["mark"]}. The depth is the frame\'s own moment '
          'divided by the concrete, rounded up to 50 mm.',
@@ -119,7 +124,7 @@ def _support_line(frame):
 
 _frame = json.load(open(os.path.join(DOCS, 'frame3d.json')))
 _sline, _scol = _support_line(_frame)
-fig.text(0.035, 0.068,
+fig.text(0.035, 0.056,
          f'count check: {len(_sched)} rows against {len(_sched)} frame members; {len(_drawn)} beam marks on his drawing,\n'
          f'{len(_norow)} of them with no row ({", ".join(_norow) if _norow else "none"}) and {len(_extra)} rows with no drawn beam.\n'
          + (f'{", ".join(_norow)} are lines on his beam layer with no column under either end, so they are\n'
@@ -127,7 +132,7 @@ fig.text(0.035, 0.068,
           if _norow else 'Every drawn beam has a row.')
          + ('\n' + _sline if _sline else ''),
          fontsize=6.9, color=(RED if (not _norow or _scol == RED) else '#0b6e0b'), va='top')
-fig.text(0.035, 0.018,
+fig.text(0.035, 0.010,
          'Not in it: torsion, lateral loads, the joint region, long-term and shrinkage deflection. The three passes are the same model with '
          'different depths\nand loads; nothing here is a new structure.',
          fontsize=6.6, color=MUT, va='top')
