@@ -25,7 +25,7 @@ for c in cols:
                            facecolor="#4d4d4d", edgecolor="black", lw=0.4, zorder=3))
 
 FREE = [
-    (1, "B3 end",    (31.171, 15.821), (1, 0),  (29.2, 14.55), "left"),
+    (1, "B3 end",    (31.171, 15.821), (1, 0),  (28.9, 14.15), "left"),
     (2, "B9 start",  (33.475, 17.935), (-1, 0), (35.2, 16.55), "right"),
     (3, "B10 start", (33.475, 15.829), (-1, 0), (35.0, 14.95), "right"),
     (4, "B38 end",   (31.171, 17.517), (1, 0),  (29.2, 16.95), "left"),
@@ -37,11 +37,15 @@ for n, name, (x, y), (dx, dy), (lx, ly), side in FREE:
                                  arrowstyle="-|>", mutation_scale=14, color="#d81b1b", lw=1.8, zorder=6))
     ax.add_patch(Circle((x, y), 0.28, facecolor="#d81b1b", edgecolor="white", lw=1.2, zorder=7))
     ax.text(x, y, str(n), color="white", fontsize=10, fontweight="bold", ha="center", va="center", zorder=8)
-    ax.annotate(f"{n}  {name}\nreaches nothing", (x, y), xytext=(lx, ly), fontsize=9.2, color="#a01010",
+    ax.annotate(f"{n}  {name}\nends on the stair wall", (x, y), xytext=(lx, ly), fontsize=9.2, color="#a01010",
                 ha="left" if side == "right" else "right", va="center", zorder=8,
                 bbox=dict(boxstyle="round,pad=0.26", fc="white", ec="#d81b1b", lw=0.8, alpha=0.97),
                 arrowprops=dict(arrowstyle="-", color="#d81b1b", lw=0.7, shrinkA=2, shrinkB=6))
 
+# the stair well the six ends stop on
+ax.add_patch(Rectangle((31.171, 15.821), 2.304, 2.590, facecolor="none", edgecolor="#8a2be2", lw=1.8, ls=(0, (4, 2)), zorder=5))
+ax.text(32.323, 17.12, "stair well\n2.304 x 2.590", fontsize=8.0, color="#6a1fb0", ha="center", va="center", zorder=9,
+        bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="#8a2be2", lw=0.7, alpha=0.97))
 for mk, dy in (("B30", -0.30), ("B35", 0.34)):
     b = beams[mk]
     ax.plot([b["x1"], b["x2"]], [b["y1"], b["y2"]], color="#0b6e0b", lw=4.6, solid_capstyle="butt", zorder=4)
@@ -64,9 +68,9 @@ for mk, note, (lx, ly), ha in (("B40", "cantilever? simple?", (28.75, 12.35), "r
                 bbox=dict(boxstyle="round,pad=0.26", fc="white", ec="#123a8c", lw=0.8, alpha=0.97),
                 arrowprops=dict(arrowstyle="-", color="#123a8c", lw=0.7, shrinkA=2, shrinkB=4))
 
-fig.text(0.5, 0.985, "plan3 - four questions, on the sheet's own marks", fontsize=14, fontweight="bold", ha="center", va="top")
+fig.text(0.5, 0.985, "plan3 - three questions, on the sheet's own marks", fontsize=14, fontweight="bold", ha="center", va="top")
 fig.text(0.5, 0.958,
-         "red 1-6: a beam end that reaches nothing - a cantilever, or a support missing\n"
+         "red 1-6: a beam end that stops on the stair well wall - no cantilever anywhere in his plan\n"
          "green: B30 and B35, parallel, 1.001 m apart in the same bay\n"
          "blue: B40 and B51, the other two rulings",
          fontsize=9.0, ha="center", va="top", linespacing=1.55)

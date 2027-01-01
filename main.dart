@@ -4109,6 +4109,9 @@ class DxfReport {
   final List<double> yAxes;
   final List<DxfSlabInfo> slabs;
   final List<DxfBeamInfo> beams;
+  /// The 0wall lines: the walls a beam end can land on, which a column or a beam
+  /// test cannot see. Read as segments, like a beam, so the test is one distance.
+  final List<DxfBeamInfo> walls;
   final double voidsArea;
   final int voidsCount;
   final List<DxfSlabInfo> voids;
@@ -4144,6 +4147,7 @@ class DxfReport {
     required this.yAxes,
     required this.slabs,
     required this.beams,
+    this.walls = const [],
     required this.voidsArea,
     required this.voidsCount,
       this.voids = const [],
@@ -4544,6 +4548,7 @@ DxfReport analyseDxf(String raw) {
   final slabs = <DxfSlabInfo>[];
   final voidPolys = <DxfSlabInfo>[];
   final beams = <DxfBeamInfo>[];
+  final walls = <DxfBeamInfo>[];
   var voidsArea = 0.0;
   var voidsCount = 0;
   bool inBlock(DxfEnt p) => cut.isNaN || p.cx < cut;
@@ -4569,6 +4574,26 @@ DxfReport analyseDxf(String raw) {
       final pts = <List<double>>[];
       for (var i = 0; i < p.xs.length; i++) pts.add([p.xs[i], p.ys[i]]);
       slabs.add(DxfSlabInfo(p.layer, p.area, p.closed, _slabThickness(p.layer), pts));
+      continue;
+    }
+    if (p.layer == '0wall') {
+      if (!inBlock(p)) continue;
+      if (p.type == 'LINE' && p.xs.length > 1) {
+        final len = math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2));
+        walls.add(DxfBeamInfo(p.layer, 0.20, len, p.xs[0], p.ys[0], p.xs[1], p.ys[1]));
+      } else if (p.xs.length > 1) {
+        for (var i = 1; i < p.xs.length; i++) {
+          final dx = p.xs[i] - p.xs[i - 1], dy = p.ys[i] - p.ys[i - 1];
+          final len = math.sqrt(dx * dx + dy * dy);
+          if (len < 1e-6) continue;
+          walls.add(DxfBeamInfo(p.layer, 0.20, len, p.xs[i - 1], p.ys[i - 1], p.xs[i], p.ys[i]));
+        }
+        if (p.closed && p.xs.length > 2) {
+          final dx = p.xs[0] - p.xs.last, dy = p.ys[0] - p.ys.last;
+          final len = math.sqrt(dx * dx + dy * dy);
+          if (len > 1e-6) walls.add(DxfBeamInfo(p.layer, 0.20, len, p.xs.last, p.ys.last, p.xs[0], p.ys[0]));
+        }
+      }
       continue;
     }
     if (_isBeamLayer(p.layer)) {
@@ -4655,6 +4680,7 @@ DxfReport analyseDxf(String raw) {
     yAxes: yAxes,
     slabs: slabs,
     beams: beams,
+    walls: walls,
     voidsArea: voidsArea,
     voidsCount: voidsCount,
     voids: voidPolys,
@@ -9904,6 +9930,23 @@ double tributaryWidth(List<BeamMember> members, BeamMember m) {
     if (oo < -0.3 && -oo < right) right = -oo;
   }
   return (left + right) / 2;
+}
+
+/// The nearest wall line to a point, or infinity when the drawing has none there.
+/// A beam that stops on a wall is supported by it; a test that only knows
+/// columns and beams calls that end free, which is what this fixes.
+double wallDistance(DxfReport rep, double x, double y) {
+  var best = double.infinity;
+  for (final w in rep.walls) {
+    final dx = w.x2 - w.x1, dy = w.y2 - w.y1;
+    final l2 = dx * dx + dy * dy;
+    var t = l2 < 1e-9 ? 0.0 : ((x - w.x1) * dx + (y - w.y1) * dy) / l2;
+    t = t.clamp(0.0, 1.0);
+    final px = w.x1 + t * dx, py = w.y1 + t * dy;
+    final d = math.sqrt(math.pow(x - px, 2) + math.pow(y - py, 2));
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 double _distToSeg(double px, double py, BeamMember o) {

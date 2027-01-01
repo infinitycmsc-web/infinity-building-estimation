@@ -27,9 +27,9 @@
     "member": "B3",
     "station": 5.993,
     "atEnd": true,
-    "support": "nothing within 0.30 m of its face",
+    "support": "wall",
     "continuesWith": "",
-    "state": "free"
+    "state": "simple"
   },
   {
     "member": "B4",
@@ -115,9 +115,9 @@
     "member": "B9",
     "station": 0.0,
     "atEnd": true,
-    "support": "nothing within 0.30 m of its face",
+    "support": "wall",
     "continuesWith": "",
-    "state": "free"
+    "state": "simple"
   },
   {
     "member": "B9",
@@ -131,9 +131,9 @@
     "member": "B10",
     "station": 0.0,
     "atEnd": true,
-    "support": "nothing within 0.30 m of its face",
+    "support": "wall",
     "continuesWith": "",
-    "state": "free"
+    "state": "simple"
   },
   {
     "member": "B10",
@@ -619,25 +619,25 @@
     "member": "B38",
     "station": 2.346,
     "atEnd": true,
-    "support": "nothing within 0.30 m of its face",
+    "support": "wall",
     "continuesWith": "",
-    "state": "free"
+    "state": "simple"
   },
   {
     "member": "B39",
     "station": 0.0,
     "atEnd": true,
-    "support": "nothing within 0.30 m of its face",
+    "support": "wall",
     "continuesWith": "",
-    "state": "free"
+    "state": "simple"
   },
   {
     "member": "B39",
     "station": 2.304,
     "atEnd": true,
-    "support": "nothing within 0.30 m of its face",
+    "support": "wall",
     "continuesWith": "",
-    "state": "free"
+    "state": "simple"
   },
   {
     "member": "B40",

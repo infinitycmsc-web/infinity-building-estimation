@@ -70,7 +70,14 @@ void main() {
             final face = d - members[k].width / 2;
             bestD = math.min(bestD, face);
           }
-          kind = bestD <= 0.30 ? 'beam' : 'nothing within 0.30 m of its face';
+          if (bestD <= 0.30) {
+            kind = 'beam';
+          } else {
+            // a beam that stops on a wall is carried by it; the 0wall layer is
+            // what the column-and-beam test could not see
+            final dw = wallDistance(rep, x, y);
+            kind = dw <= 0.30 ? 'wall' : 'nothing within 0.30 m of its face';
+          }
         }
         final cont2 = continues(r.index, x, y, ux, uy);
         final String state;
