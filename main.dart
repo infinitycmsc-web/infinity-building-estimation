@@ -10942,6 +10942,581 @@ List<BeamClearance> beamClearance(List<double> depths, double floorToFloor,
 double maxBeamDepth(double floorToFloor, {double minClear = 2.20}) =>
     floorToFloor - minClear;
 
+// ------------------------------------------------- design from the loads up
+// Loads -> moment -> depth -> steel, for every member, in that order. Nothing
+// here starts from a section: the section comes out of the moment.
+//
+// Load basis, each value with where it comes from:
+//   slab    the floor analysis's factored slab load, kN/m2, times this member's
+//           tributary width. Its own breakdown is in the slab sheets.
+//   self    concrete 25 kN/m3 on this member's own section b x h
+//   wall    the file carries no wall over any beam, so this is 0 and says so
+// The load factors are code figures and their clauses are not verified.
+
+class MemberLoad {
+  final double tributary, slabKPa, slab, selfWeight, wall, w;
+  const MemberLoad(this.tributary, this.slabKPa, this.slab, this.selfWeight, this.wall, this.w)
+      ;
+  List<String> get basis => [
+        'tributary ${tributary.toStringAsFixed(2)} m',
+        'slab ${slabKPa.toStringAsFixed(2)} kN/m2 x ${tributary.toStringAsFixed(2)} = ${slab.toStringAsFixed(1)} kN/m',
+        'self ${selfWeight.toStringAsFixed(2)} kN/m at 25 kN/m3',
+        wall > 0 ? 'wall ${wall.toStringAsFixed(1)} kN/m' : 'no wall load: the file carries none over this beam',
+      ];
+}
+
+MemberLoad memberLoad(double tributary, double widthM, double hM, {double slabKPa = 10.90, double wall = 0}) {
+  final slab = slabKPa * tributary;
+  final selfWeight = 25 * widthM * hM;
+  return MemberLoad(tributary, slabKPa, slab, selfWeight, wall, slab + selfWeight + wall);
+}
+
+/// One span of a run: its length, its load, and the point loads on it.
+class SpanLoad {
+  final double length, w, ei;
+  final List<List<double>> points; // [P kN, a m from the left end]
+  const SpanLoad(this.length, this.w, this.ei, this.points);
+}
+
+/// The result of a continuous-beam solve over one run.
+class RunSolve {
+  final List<double> supportMoment; // hogging at each support, kNm, positive
+  final List<double> spanSagging; // max sagging in each span, kNm
+  final List<double> spanSaggingAt; // where it occurs, m from the span start
+  final List<double> spanShear; // max |V| in each span, kN
+  final List<double> reactions; // per support, kN
+  const RunSolve(this.supportMoment, this.spanSagging, this.spanSaggingAt, this.spanShear, this.reactions);
+}
+
+/// Solve a continuous beam by slope-deflection. `fixity` per support: 'fixed'
+/// (no rotation, a member frames in there), 'simple' (zero moment) or 'interior'.
+RunSolve solveRun(List<SpanLoad> spans, List<String> fixity) {
+  final n = fixity.length;
+  final k = <double>[for (final sp in spans) sp.ei / sp.length];
+  // fixed-end moments, clockwise positive on the member end
+  final mfLeft = List<double>.filled(spans.length, 0.0);
+  final mfRight = List<double>.filled(spans.length, 0.0);
+  for (var i = 0; i < spans.length; i++) {
+    final sp = spans[i];
+    var l = -sp.w * sp.length * sp.length / 12;
+    var r = sp.w * sp.length * sp.length / 12;
+    for (final p in sp.points) {
+      final a = p[1], b = sp.length - a, pw = p[0];
+      l -= pw * a * b * b / (sp.length * sp.length);
+      r += pw * a * a * b / (sp.length * sp.length);
+    }
+    mfLeft[i] = l;
+    mfRight[i] = r;
+  }
+  // unknowns: rotation at each support
+  final a = List.generate(n, (_) => List<double>.filled(n, 0.0));
+  final rhs = List<double>.filled(n, 0.0);
+  for (var s = 0; s < n; s++) {
+    if (fixity[s] == 'fixed') {
+      a[s][s] = 1;
+      rhs[s] = 0;
+      continue;
+    }
+    if (fixity[s] == 'simple') {
+      // moment at this end is zero
+      if (s == 0) {
+        a[s][s] = 4 * k[0];
+        if (n > 1) a[s][s + 1] = 2 * k[0];
+        rhs[s] = -mfLeft[0];
+      } else {
+        a[s][s] = 4 * k[s - 1];
+        a[s][s - 1] = 2 * k[s - 1];
+        rhs[s] = -mfRight[s - 1];
+      }
+      continue;
+    }
+    // interior: the moments from the two spans sum to zero
+    if (s > 0) {
+      a[s][s] += 4 * k[s - 1];
+      a[s][s - 1] += 2 * k[s - 1];
+      rhs[s] -= mfRight[s - 1];
+    }
+    if (s < spans.length) {
+      a[s][s] += 4 * k[s];
+      if (s + 1 < n) a[s][s + 1] += 2 * k[s];
+      rhs[s] -= mfLeft[s];
+    }
+  }
+  // gaussian elimination
+  final th = List<double>.filled(n, 0.0);
+  final m = List.generate(n, (i) => List<double>.from(a[i]));
+  final b = List<double>.from(rhs);
+  for (var col = 0; col < n; col++) {
+    var piv = col;
+    for (var r = col + 1; r < n; r++) {
+      if (m[r][col].abs() > m[piv][col].abs()) piv = r;
+    }
+    final tmp = m[col];
+    m[col] = m[piv];
+    m[piv] = tmp;
+    final tb = b[col];
+    b[col] = b[piv];
+    b[piv] = tb;
+    final d = m[col][col];
+    if (d.abs() < 1e-12) continue;
+    for (var r = 0; r < n; r++) {
+      if (r == col) continue;
+      final f = m[r][col] / d;
+      if (f == 0) continue;
+      for (var c = col; c < n; c++) {
+        m[r][c] -= f * m[col][c];
+      }
+      b[r] -= f * b[col];
+    }
+  }
+  for (var i = 0; i < n; i++) {
+    final d = m[i][i];
+    th[i] = d.abs() < 1e-12 ? 0 : b[i] / d;
+  }
+  // end moments per span, then the diagrams
+  final hog = List<double>.filled(n, 0.0);
+  final sag = List<double>.filled(spans.length, 0.0);
+  final sagAt = List<double>.filled(spans.length, 0.0);
+  final shear = List<double>.filled(spans.length, 0.0);
+  final reactions = List<double>.filled(n, 0.0);
+  for (var i = 0; i < spans.length; i++) {
+    final sp = spans[i];
+    final ml = 2 * k[i] * (2 * th[i] + th[i + 1]) + mfLeft[i];
+    final mr = 2 * k[i] * (2 * th[i + 1] + th[i]) + mfRight[i];
+    // slope-deflection moments are clockwise-positive at both ends; a hogging
+    // moment is anti-clockwise at the left end and clockwise at the right
+    final hl = -ml, hr = mr;
+    hog[i] = math.max(hog[i], hl.abs());
+    hog[i + 1] = math.max(hog[i + 1], hr.abs());
+    var vLeft = (sp.w * sp.length * sp.length / 2 +
+            sp.points.fold<double>(0, (t, p) => t + p[0] * (sp.length - p[1]))) /
+        sp.length;
+    // bending moments are sagging-positive: M_A = -hl, M_B = -hr, so the left
+    // reaction is wL/2 + (M_B - M_A)/L = wL/2 + (hl - hr)/L
+    vLeft += (hl - hr) / sp.length;
+    // the moment diagram, sampled, plus the exact extremes
+    var best = 0.0, bestAt = 0.0, vmax = 0.0;
+    for (var q = 0; q <= 400; q++) {
+      final x = sp.length * q / 400;
+      var mm = -hl + vLeft * x - sp.w * x * x / 2;
+      var vv = vLeft - sp.w * x;
+      for (final p in sp.points) {
+        if (x > p[1]) {
+          mm -= p[0] * (x - p[1]);
+          vv -= p[0];
+        }
+      }
+      if (mm > best) {
+        best = mm;
+        bestAt = x;
+      }
+      vmax = math.max(vmax, vv.abs());
+    }
+    sag[i] = best;
+    sagAt[i] = bestAt;
+    shear[i] = vmax;
+    reactions[i] += vLeft;
+    reactions[i + 1] += sp.w * sp.length +
+        sp.points.fold<double>(0, (t, p) => t + p[0]) -
+        vLeft;
+  }
+  return RunSolve(hog, sag, sagAt, shear, reactions);
+}
+
+/// One member designed from its loads.
+class LoadDesign {
+  final int index;
+  final String mark;
+  final double span, tributary, w, wSlab, wSelf;
+  final double mHogStart, mHogEnd, mSag, vMax;
+  final double hGiven, dReq, hReq, hFinal;
+  final double asBottom, asTop, asBottomGiven, asTopGiven;
+  final String barsBottom, barsTop, barsBottomGiven, barsTopGiven;
+  final int bottomLayers, topLayers;
+  final List<String> pointLoads;
+  final double kg, kgGiven;
+  final String note;
+  const LoadDesign(this.index, this.mark, this.span, this.tributary, this.w, this.wSlab,
+      this.wSelf, this.mHogStart, this.mHogEnd, this.mSag, this.vMax, this.hGiven, this.dReq,
+      this.hReq, this.hFinal, this.asBottom, this.asTop, this.asBottomGiven, this.asTopGiven,
+      this.barsBottom, this.barsTop, this.barsBottomGiven, this.barsTopGiven, this.bottomLayers,
+      this.topLayers, this.pointLoads, this.kg, this.kgGiven, this.note);
+}
+
+/// Design every member from its loads, in the order loads -> moment -> depth ->
+/// steel. Two passes: the first takes each landing member's reaction as half its
+/// load, the second uses the reaction the solve actually produced.
+List<LoadDesign> designFromLoads(DxfReport rep, List<BeamCaseRow> rows, List<BeamChain> chains,
+    {double slabKPa = 10.90, double cover = 40, int linkDia = 8, double fcu = 25, double fy = 350,
+    double minH = 0.30, double maxH = 1.40}) {
+  final members = buildBeamMembers(rep).members;
+  double barKg(String bars, int layers, double lengthM) {
+    final m = RegExp(r'(\d+)T(\d+)').firstMatch(bars);
+    if (m == null) return 0;
+    final n = int.parse(m.group(1)!) * layers, dia = int.parse(m.group(2)!);
+    return n * (math.pi / 4 * dia * dia) * lengthM * 7850 / 1e6;
+  }
+
+  // who lands on whom, and where
+  double segDist(double px, double py, double ax, double ay, double bx, double by) {
+    final dx = bx - ax, dy = by - ay;
+    final l2 = dx * dx + dy * dy;
+    if (l2 < 1e-12) return math.sqrt(math.pow(px - ax, 2) + math.pow(py - ay, 2));
+    var t = ((px - ax) * dx + (py - ay) * dy) / l2;
+    t = t.clamp(0.0, 1.0);
+    return math.sqrt(math.pow(px - (ax + t * dx), 2) + math.pow(py - (ay + t * dy), 2));
+  }
+
+  bool columnAt(double x, double y) {
+    for (final c in rep.columns) {
+      if (math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2)) < 0.9) return true;
+    }
+    return false;
+  }
+
+  // landings: member -> list of [carrierIndex, stationOnCarrier]
+  final landingOn = <int, List<List<double>>>{};
+  final carries = <int, List<int>>{};
+  for (final r in rows) {
+    final m = r.member;
+    for (final e in [
+      [m.x1, m.y1],
+      [m.x2, m.y2]
+    ]) {
+      if (columnAt(e[0], e[1])) continue;
+      var bestD = double.infinity, bestK = -1, bestT = 0.0;
+      for (var k = 0; k < members.length; k++) {
+        if (k == r.index - 1) continue;
+        final o = members[k];
+        final d = segDist(e[0], e[1], o.x1, o.y1, o.x2, o.y2);
+        if (d < bestD) {
+          bestD = d;
+          bestK = k;
+          final ux = (o.x2 - o.x1) / o.length, uy = (o.y2 - o.y1) / o.length;
+          bestT = (e[0] - o.x1) * ux + (e[1] - o.y1) * uy;
+        }
+      }
+      if (bestK < 0 || bestD > 0.30) continue;
+      landingOn.putIfAbsent(r.index, () => []).add([bestK + 1, bestT]);
+      carries.putIfAbsent(bestK + 1, () => []).add(r.index);
+    }
+  }
+
+  // a member's own line load at a trial depth
+  MemberLoad loadOf(BeamCaseRow r, double h, {double? tributary}) {
+    final bw = beamDrawnWidth(rep, r.member, 0.25).width;
+    final tw = tributary ?? tributaryWidth(members, r.member);
+    return memberLoad(tw, bw, h, slabKPa: slabKPa);
+  }
+
+  // reactions from the previous pass, per member at the support it shares
+  var reactionGuess = <int, double>{};
+  for (final r in rows) {
+    final tw = tributaryWidth(members, r.member);
+    final w = slabKPa * tw + 25 * beamDrawnWidth(rep, r.member, 0.25).width * 0.40;
+    reactionGuess[r.index] = w * r.member.length / 2;
+  }
+
+  final hTrial = <int, double>{};
+  for (final r in rows) {
+    hTrial[r.index] = 0.40;
+  }
+
+  final sheetDesigns = <int, FrameBeam>{for (final g in designBeamsFromCases(rep, rows)) g.index: g};
+
+  List<LoadDesign> pass(int round) {
+    final perMember = <int, List<List<double>>>{}; // index -> [[mSag, hogS, hogE, vMax]]
+    final pointText = <int, List<String>>{};
+    final owners = <int, BeamCaseRow>{};
+    for (final ch in chains) {
+      final rs = <BeamCaseRow>[];
+      for (final i in ch.rows) {
+        for (final r in rows) {
+          if (r.index == i) rs.add(r);
+        }
+      }
+      if (rs.isEmpty) continue;
+      final a0 = rs.first.member;
+      final ux = (a0.x2 - a0.x1) / a0.length, uy = (a0.y2 - a0.y1) / a0.length;
+      double proj(double x, double y) => x * ux + y * uy;
+      final startOf = <int, double>{};
+      final stations = <double>[];
+      for (final r in rs) {
+        final p1 = proj(r.member.x1, r.member.y1), p2 = proj(r.member.x2, r.member.y2);
+        final lo = math.min(p1, p2);
+        startOf[r.index] = lo;
+        stations.add(lo);
+        stations.add(lo + r.member.length);
+        for (final t in r.supportTs) {
+          if (t > 0.30 && t < r.member.length - 0.30) stations.add(lo + t);
+        }
+        owners[r.index] = r;
+      }
+      stations.sort();
+      final sup = <double>[];
+      for (final v in stations) {
+        if (sup.isEmpty || (v - sup.last).abs() > 0.05) sup.add(v);
+      }
+      if (sup.length < 2) {
+        for (final r in rs) {
+          perMember[r.index] = [
+            [0, 0, 0, 0]
+          ];
+          pointText[r.index] = ['one support only: no span to design'];
+        }
+        continue;
+      }
+      final spans = <SpanLoad>[];
+      final spanOwner = <int>[];
+      for (var i = 0; i + 1 < sup.length; i++) {
+        final mid = (sup[i] + sup[i + 1]) / 2;
+        var owner = rs.first;
+        for (final r in rs) {
+          final lo = startOf[r.index]!;
+          if (mid >= lo - 1e-6 && mid <= lo + r.member.length + 1e-6) owner = r;
+        }
+        final l = loadOf(owner, hTrial[owner.index]!);
+        final pts = <List<double>>[];
+        for (final c in carries[owner.index] ?? const <int>[]) {
+          for (final land in landingOn[c] ?? const <List<double>>[]) {
+            if (land[0].round() != owner.index) continue;
+            final abs = startOf[owner.index]! + land[1];
+            final rel = abs - sup[i];
+            if (rel > 0.05 && rel < sup[i + 1] - sup[i] - 0.05) {
+              pts.add([reactionGuess[c] ?? 0, rel]);
+              pointText.putIfAbsent(owner.index, () => []).add(
+                  'B${c + 1} ${(reactionGuess[c] ?? 0).toStringAsFixed(1)} kN at ${rel.toStringAsFixed(2)} m');
+            }
+          }
+        }
+        spans.add(SpanLoad(sup[i + 1] - sup[i], l.w,
+            beamDrawnWidth(rep, owner.member, 0.25).width * math.pow(hTrial[owner.index]!, 3), pts));
+        spanOwner.add(owner.index);
+      }
+      final fixity = <String>[];
+      for (var i = 0; i < sup.length; i++) {
+        if (i == 0 || i == sup.length - 1) {
+          final x = rs.first.member.x1 + ux * sup[i];
+          final y = rs.first.member.y1 + uy * sup[i];
+          var framed = false;
+          for (final r in rows) {
+            if (ch.rows.contains(r.index)) continue;
+            if (segDist(x, y, r.member.x1, r.member.y1, r.member.x2, r.member.y2) < 0.30) framed = true;
+          }
+          fixity.add(framed ? 'fixed' : 'simple');
+        } else {
+          fixity.add('interior');
+        }
+      }
+      final sol = solveRun(spans, fixity);
+      for (var i = 0; i < spans.length; i++) {
+        perMember.putIfAbsent(spanOwner[i], () => []).add([
+          sol.spanSagging[i], sol.supportMoment[i], sol.supportMoment[i + 1], sol.spanShear[i]
+        ]);
+      }
+    }
+    // one row per member, governing over its spans
+    final out = <LoadDesign>[];
+    for (final r in rows) {
+      final rowsData = perMember[r.index];
+      if (rowsData == null) continue;
+      var mSag = 0.0, hogS = 0.0, hogE = 0.0, vMax = 0.0;
+      for (final q in rowsData) {
+        mSag = math.max(mSag, q[0]);
+        hogS = math.max(hogS, q[1]);
+        hogE = math.max(hogE, q[2]);
+        vMax = math.max(vMax, q[3]);
+      }
+      final bw = beamDrawnWidth(rep, r.member, 0.25).width;
+      final l = loadOf(r, hTrial[r.index]!);
+      final mMax = math.max(mSag, math.max(hogS, hogE));
+      final dReq = mMax <= 0 ? 0.0 : math.sqrt(2 * mMax * 1e6 / (0.67 * fcu * bw * 1000));
+      var hReq = (dReq + cover + linkDia + 8) / 1000;
+      hReq = (hReq * 20).ceil() / 20;
+      final hFin = hReq.clamp(minH, maxH);
+      final dEff = hFin * 1000 - cover - linkDia - 8;
+      final asMin = 0.0025 * bw * 1000 * hFin * 1000;
+      final bReq = steelForMoment(mSag, dEff, fcu, fy, b: bw * 1000);
+      final asBottom = math.max(bReq.isFinite ? bReq : double.infinity, asMin);
+      final tReq = steelForMoment(math.max(hogS, hogE), dEff, fcu, fy, b: bw * 1000);
+      final asTop = math.max(tReq.isFinite ? tReq : double.infinity, asMin);
+      final bot = barArrangement(asBottom, bw, cover: cover, linkDia: linkDia);
+      final top = barArrangement(asTop, bw, cover: cover, linkDia: linkDia);
+      final botLayers = bot.contains('x2') ? 2 : 1;
+      final topLayers = top.contains('x2') ? 2 : 1;
+      final links = (r.member.length / 0.20).floor() + 1;
+      final linkLen = 2 * ((bw - 0.08) + (hFin - 0.08)) + 0.2;
+      final kg = barKg(bot, botLayers, r.member.length) +
+          barKg(top, topLayers, r.member.length) +
+          links * (math.pi / 4 * linkDia * linkDia) * linkLen * 7850 / 1e6;
+      final gf = sheetDesigns[r.index];
+      out.add(LoadDesign(r.index, 'B${r.index + 1}', r.member.length, l.tributary, l.w, l.slab,
+          l.selfWeight, hogS, hogE, mSag, vMax, gf?.h ?? 0.40, dReq, hReq, hFin, asBottom, asTop,
+          gf?.asBottom ?? 0, gf?.asTop ?? 0, bot, top, gf?.barsBottom ?? '-', gf?.barsTop ?? '-',
+          botLayers, topLayers, pointText[r.index] ?? const [], kg, 0, ''));
+    }
+    return out;
+  }
+
+  var designs = pass(0);
+  for (var round = 0; round < 3; round++) {
+    // update the trial depths and the reaction guesses, then solve again
+    for (final d in designs) {
+      hTrial[d.index] = d.hFinal;
+    }
+    for (final d in designs) {
+      final tw = d.tributary;
+      final w = slabKPa * tw + 25 * beamDrawnWidth(rep, rows.firstWhere((q) => q.index == d.index).member, 0.25).width * d.hFinal;
+      reactionGuess[d.index] = w * d.span / 2;
+    }
+    designs = pass(round + 1);
+  }
+  return designs;
+}
+
+// ------------------------------------------------- beams designed as continuous
+// A member drawn as one piece per bay is still continuous when a collinear member
+// carries on over the same column: the reinforcement runs through and the column
+// takes a support moment. The coefficients below are the values used; the clause
+// numbers are not verified.
+//   end span          positive w L^2 / 14
+//   interior span     positive w L^2 / 16
+//   exterior support  negative w L^2 / 24   (at a column, no collinear neighbour)
+//   first interior    negative w L^2 / 10
+//   interior support  negative w L^2 / 12
+const double kPosEndSpan = 1 / 14;
+const double kPosInterior = 1 / 16;
+const double kNegExterior = 1 / 24;
+const double kNegFirstInterior = 1 / 10;
+const double kNegInterior = 1 / 12;
+
+/// One member of a continuous run, designed as part of that run.
+class RunMember {
+  final int index;
+  final String mark;
+  final int chain;
+  final int position;
+  final int runSpans;
+  final double span, wLine, width, h;
+  final double mPos, mNegStart, mNegEnd;
+  final double asBottom, asTop, asTopBefore;
+  final String barsBottom, barsTop, barsTopBefore;
+  final double kg, kgBefore;
+  const RunMember(this.index, this.mark, this.chain, this.position, this.runSpans,
+      this.span, this.wLine, this.width, this.h, this.mPos, this.mNegStart, this.mNegEnd,
+      this.asBottom, this.asTop, this.asTopBefore, this.barsBottom, this.barsTop,
+      this.barsTopBefore, this.kg, this.kgBefore);
+  double get topGrowth => asTop - asTopBefore;
+  bool get topGrew => barsTop != barsTopBefore;
+}
+
+/// Design every member of a collinear run as a continuous beam over its columns.
+/// Members that belong to no run keep the design they had.
+List<RunMember> designRuns(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> frame,
+    List<BeamChain> chains,
+    {double cover = 40, int linkDia = 8, double fcu = 25, double fy = 350}) {
+  final byIndex = <int, FrameBeam>{for (final g in frame) g.index: g};
+  final out = <RunMember>[];
+  double barKg(String bars, double lengthM) {
+    final m = RegExp(r'(\d+)T(\d+)').firstMatch(bars);
+    if (m == null) return 0;
+    final n = int.parse(m.group(1)!), dia = int.parse(m.group(2)!);
+    return n * (math.pi / 4 * dia * dia) * lengthM * 7850 / 1e6;
+  }
+
+  double kgOf(FrameBeam g, String bot, String top) {
+    final links = (g.span / (g.linkSpacing / 1000)).floor() + 1;
+    final linkLen = 2 * ((g.width - 0.08) + (g.h - 0.08)) + 0.2;
+    return barKg(bot, g.span) +
+        barKg(top, g.span) +
+        links * (math.pi / 4 * g.linkDia * g.linkDia) * linkLen * 7850 / 1e6;
+  }
+
+  bool columnAt(double x, double y, {double tol = 0.9}) {
+    for (final c in rep.columns) {
+      if (math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2)) < tol) return true;
+    }
+    return false;
+  }
+
+  for (final ch in chains.where((c) => c.rows.length > 1)) {
+    final members = <BeamCaseRow>[];
+    for (final i in ch.rows) {
+      for (final r in rows) {
+        if (r.index == i) members.add(r);
+      }
+    }
+    if (members.length < 2) continue;
+    // order the members along the run
+    final a = members.first.member;
+    final ux = (a.x2 - a.x1) / a.length, uy = (a.y2 - a.y1) / a.length;
+    members.sort((p, q) {
+      final ps = p.member.x1 * ux + p.member.y1 * uy;
+      final qs = q.member.x1 * ux + q.member.y1 * uy;
+      return ps.compareTo(qs);
+    });
+    final n = members.length;
+    // the support moment each member sees at each end
+    final negStart = List<double>.filled(n, 0.0);
+    final negEnd = List<double>.filled(n, 0.0);
+    for (var k = 0; k < n; k++) {
+      final g = byIndex[members[k].index];
+      if (g == null) continue;
+      final firstInterior = (k == 1) || (k == n - 1);
+      if (k == 0) {
+        // the exterior end of the run: a column there holds a small moment
+        final m = members[k].member;
+        final atCol = columnAt(m.x1, m.y1) || columnAt(m.x2, m.y2);
+        negStart[k] = atCol ? kNegExterior * g.wLine * g.span * g.span : 0.0;
+      } else {
+        negStart[k] = (firstInterior ? kNegFirstInterior : kNegInterior) * g.wLine * g.span * g.span;
+        // the same support is seen from the other side: the longer span governs
+        final prev = byIndex[members[k - 1].index];
+        if (prev != null) {
+          final other = (firstInterior ? kNegFirstInterior : kNegInterior) *
+              prev.wLine * prev.span * prev.span;
+          negStart[k] = math.max(negStart[k], other);
+        }
+      }
+    }
+    // a support between two members is one moment: both sides see the larger
+    for (var k = 0; k < n; k++) {
+      if (k < n - 1) {
+        negEnd[k] = negStart[k + 1];
+      } else {
+        final g = byIndex[members[k].index];
+        if (g == null) continue;
+        final m = members[k].member;
+        final atCol = columnAt(m.x1, m.y1) || columnAt(m.x2, m.y2);
+        negEnd[k] = atCol ? kNegExterior * g.wLine * g.span * g.span : 0.0;
+      }
+    }
+    for (var k = 0; k < n; k++) {
+      final r = members[k];
+      final g = byIndex[r.index];
+      if (g == null) continue; // no case of its own: not designed
+      final interior = n >= 3 && k > 0 && k < n - 1;
+      final coefPos = interior ? kPosInterior : kPosEndSpan;
+      final mPos = coefPos * g.wLine * g.span * g.span;
+      final d = g.h * 1000 - cover - linkDia - 8;
+      final asMin = 0.0025 * g.width * 1000 * g.h * 1000;
+      final bReq = steelForMoment(mPos, d, fcu, fy, b: g.width * 1000);
+      final asBottom = math.max(bReq.isFinite ? bReq : double.infinity, asMin);
+      final mNeg = math.max(negStart[k], negEnd[k]);
+      final tReq = steelForMoment(mNeg, d, fcu, fy, b: g.width * 1000);
+      final asTopMoment = mNeg <= 0 ? 0.0 : math.max(tReq.isFinite ? tReq : double.infinity, asMin);
+      final asTop = math.max(asTopMoment, math.max(0.10 * asBottom, 2 * math.pi / 4 * 12 * 12));
+      final barsBottom = barChoiceInWidth(asBottom, g.width, cover: cover, linkDia: linkDia);
+      final barsTop = barChoiceInWidth(asTop, g.width, cover: cover, linkDia: linkDia);
+      out.add(RunMember(r.index, 'B${r.index + 1}', ch.index, k, n, g.span, g.wLine,
+          g.width, g.h, mPos, negStart[k], negEnd[k], asBottom, asTop, g.asTop,
+          barsBottom, barsTop, g.barsTop, kgOf(g, barsBottom, barsTop),
+          kgOf(g, g.barsBottom, g.barsTop)));
+    }
+  }
+  return out;
+}
+
 /// The rows the beam sheet is built from, with every member's bars checked against
 /// the width his file draws. Where the width can hold the designed steel, the row
 /// carries the arrangement that fits; where it cannot - the 120 mm question - the
