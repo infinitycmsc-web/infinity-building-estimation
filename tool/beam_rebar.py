@@ -8,8 +8,9 @@ the anchorage at each end and the curtailment points.
 Rules, each with the value it uses:
   concrete 0.67 fcu block, fcu 25; steel design 350 N/mm2
   K limit   0.156, above which the section would need compression steel
-  minimum   0.25 % b d, and not less than 1.3 x the area the moment needs
-  cover 40, link 8: clear width between links = b - 96
+  minimum   0.25 % b d, and not less than REDIST_FACTOR (1.3) x the area the moment
+            needs - that factor is unsourced and under review, see the constant
+  cover 25, link 8: clear width between links = b - 66
   bar fit   n bars in one layer need n*d + (n-1)*max(25, d) <= that clear width
   anchorage ld = 40 d (the repo's value, clause not verified against his copy)
   curtailment and lap from his own detailing guide: case 5-6 continuous beams
@@ -24,9 +25,15 @@ D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 FCU, FY = 25.0, 350.0
 B = 250.0
-COVER, LINK = 40.0, 8.0
+COVER, LINK = 25.0, 8.0      # beams: 25 mm cover
 KLIM = 0.156
 MINRATIO = 0.0025
+# 1.3 x the area the moment needs: UNSOURCED and under review. It came in with the
+# first version of this file (2fd333a), has no clause behind it, and it is what
+# decides whether B6, B19 and B49 are built at 120 or 250 mm. If it turns out to be
+# a real provision it belongs in the depth rule too, which does not use it. One edit
+# here changes every place it is applied.
+REDIST_FACTOR = 1.3
 LD_FACTOR = 40.0
 DIAS = [12, 16, 19, 20, 22, 25]
 CLEARW = B - 2 * COVER - 2 * LINK          # 154 mm between links
@@ -61,18 +68,27 @@ def fitBars(As, b=B, minimum=2):
                 break
             n += 1
     if best is None:
-        # two layers: take the largest that fits one layer and say so
+        # Nothing that fits one layer carries this area. At a 120 mm web with 25 mm
+        # cover and 8 mm links the clear width is 54 mm, so a layer holds one bar:
+        # the arrangement is one bar per layer, and the row says how many layers.
         for dia in reversed(DIAS):
-            n = minimum
-            while n * dia + (n - 1) * max(25.0, dia) <= clearw:
-                n += 1
-            n -= 1
-            a = n * math.pi * dia ** 2 / 4
-            if a >= As:
-                return dict(n=n, dia=dia, asProv=a, layers=1, ok=True)
-        return dict(n=0, dia=0, asProv=0, layers=2, ok=False)
+            a1 = math.pi * dia ** 2 / 4
+            for layers in (2, 3):
+                if layers * a1 >= As:
+                    return dict(n=layers, dia=dia, asProv=layers * a1,
+                                layers=layers, ok=True)
+        return dict(n=0, dia=0, asProv=0, layers=0, ok=False)
     n, dia, a = best
     return dict(n=n, dia=dia, asProv=a, layers=1, ok=True)
+
+
+def _label(f):
+    """How a row says its bars. Two layers at a 120 mm web are one bar each, so the
+    row names both layers rather than a count that reads like two bars in one."""
+    if f.get('layers', 1) > 1:
+        one = f"1T{f['dia']}"
+        return f"{'+'.join([one] * f['layers'])} ({f['layers']}L)"
+    return f"{f['n']}T{f['dia']}"
 
 
 def main():
@@ -119,16 +135,27 @@ def main():
         Lmax = max(e['L'] for e in ends)
         bw = widths.get(m, B)          # the width this member is built at, mm
         asTopI = asRequired(hi, d, bw); asTopJ = asRequired(hj, d, bw); asBot = asRequired(sag, d, bw)
-        minSteel = max(MINRATIO * bw * d, 1.3 * max(asTopI or 0, asTopJ or 0, asBot or 0))
+        minSteel = max(MINRATIO * bw * d, REDIST_FACTOR * max(asTopI or 0, asTopJ or 0, asBot or 0))
         def take(a):
             if a is None:
                 return None
-            return max(a, MINRATIO * bw * d, 1.3 * a)
+            return max(a, MINRATIO * bw * d, REDIST_FACTOR * a)
         # a 120 mm web leaves 24 mm clear between links: one bar, never two
         nmin = 1 if bw <= 150 else 2
         ti = fitBars(take(asTopI) if asTopI is not None else 9999, bw, nmin)
         tj = fitBars(take(asTopJ) if asTopJ is not None else 9999, bw, nmin)
         bo = fitBars(take(asBot) if asBot is not None else 9999, bw, nmin)
+        # Two layers change the lever arm: the steel sits at the centroid of the two
+        # layers, not the first, so the depth and the requirement are recomputed at
+        # that centroid before the bars are chosen again.
+        if max(ti['layers'], tj['layers'], bo['layers']) > 1:
+            _dia = max(ti['dia'], tj['dia'], bo['dia'])
+            d = h - (COVER + LINK) - (_dia + 25.0) / 2.0
+            asTopI = asRequired(hi, d, bw); asTopJ = asRequired(hj, d, bw); asBot = asRequired(sag, d, bw)
+            minSteel = max(MINRATIO * bw * d, REDIST_FACTOR * max(asTopI or 0, asTopJ or 0, asBot or 0))
+            ti = fitBars(take(asTopI) if asTopI is not None else 9999, bw, nmin)
+            tj = fitBars(take(asTopJ) if asTopJ is not None else 9999, bw, nmin)
+            bo = fitBars(take(asBot) if asBot is not None else 9999, bw, nmin)
         # anchorage: the length available past the face of the support
         bm = beamByMark[m]
         st = state.get(m, [])
@@ -155,8 +182,9 @@ def main():
                  min(ldTop, ldBot) > a['avail']]
         out.append(dict(mark=m, L=round(Lmax, 2), h=h, d=round(d, 0),
                         hi=round(hi, 1), hj=round(hj, 1), sag=round(sag, 1), V=round(V, 1),
-                        topI=f"{ti['n']}T{ti['dia']}", topJ=f"{tj['n']}T{tj['dia']}",
-                        bot=f"{bo['n']}T{bo['dia']}",
+                        topI=_label(ti), topJ=_label(tj),
+                        dUsed=round(d, 0), layers=max(ti['layers'], tj['layers'], bo['layers']),
+                        bot=_label(bo),
                         asTopI=round(ti['asProv'], 0), asTopJ=round(tj['asProv'], 0),
                         asBot=round(bo['asProv'], 0), minSteel=round(MINRATIO * bw * d, 0),
                         links=row['links'], v=row['v'],

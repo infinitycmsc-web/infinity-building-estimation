@@ -23,7 +23,7 @@ TOOL = os.path.join(ROOT, 'tool')
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 FCU, FY, B = 25.0, 350.0, 250.0     # N/mm2, N/mm2, mm
-COVER, LINK, BAR = 40.0, 8.0, 10.0
+COVER, LINK, BAR = 25.0, 8.0, 10.0   # beams: 25 mm cover, the value his office uses
 DEDUCT = COVER + LINK + BAR         # d = h - 58
 KLIM = 0.156
 GAMMA_G, GAMMA_Q = 1.4, 1.6
@@ -114,6 +114,41 @@ def widthFor(M, d, drawn_mm):
     return None, None
 
 
+def oneLayerCap(b):
+    """The largest steel area one layer holds at this width, mm2: the widest bar
+    that fits, times how many of them fit. At 120 mm with 25 cover and 8 links the
+    clear width is 54 mm, which holds a single T25 - 491 mm2."""
+    clearw = b - 2 * (COVER + LINK)
+    cap = 0.0
+    for dia in (25.0, 22.0, 20.0, 19.0, 16.0, 12.0):
+        n = 1
+        while (n + 1) * dia + n * max(25.0, dia) <= clearw:
+            n += 1
+        if n * dia + (n - 1) * max(25.0, dia) <= clearw:
+            cap = max(cap, n * math.pi * dia ** 2 / 4)
+    return cap
+
+
+def widthOverride():
+    """Members whose width is set by hand for one experiment, as MARK=mm,... in
+    WIDTH_OVERRIDE. Used to answer a question about a specific width without
+    changing the rule the sheet is built from."""
+    out = {}
+    for part in (os.environ.get('WIDTH_OVERRIDE') or '').split(','):
+        if '=' in part:
+            m, w = part.split('=')
+            out[m.strip()] = float(w)
+    return out
+
+
+def depthNeed(M, b, floor):
+    """The depth this member needs at width b for a singly reinforced section at
+    K = 0.156, plus cover, link and half a bar. This is the rule the sheet uses;
+    oneLayerCap() is the separate question of whether the steel that depth asks
+    for fits the width it has to go in."""
+    return max(dRequired(M, b) + DEDUCT, floor), 1
+
+
 def settle(geo0, floor_h, depths, widths, max_iters=24):
     """Descend to a fixed point from the depths given: d <- max(f(d), floor).
     A deeper member is heavier and carries more, so f rises with d and a walk
@@ -135,17 +170,17 @@ def settle(geo0, floor_h, depths, widths, max_iters=24):
             # a widened member was being asked for a depth at the narrow width and
             # then built at the wide one, which is why rows came out deeper than
             # their own printed moment needed
-            need = max(dRequired(b2[m]['M'], widths[m]) + DEDUCT, floor_h.get(m, 300))
+            need, _lay = depthNeed(b2[m]['M'], widths[m], floor_h.get(m, 300))
             new[m] = int(math.ceil(need / 50.0) * 50)
         # the width each member needs at the depth just found, from the same
         # moments; it only ever grows, so the loop cannot flip between two sets
         # recomputed from scratch at the depth just found, not carried forward:
         # a width fixed on the first pass, while every beam was still 300 mm deep,
         # would stay wide for ever
-        widthNew = {}
-        for m in b2:
-            w, _ = widthFor(worstM(p2, m), new[m] - DEDUCT, drawnWidth(geo0['beams'], m))
-            widthNew[m] = widths[m] if w is None else w
+        # no widening: the design carries the requirement in depth, not in width,
+        # so every member keeps the width the drawing gives it
+        _ov = widthOverride()
+        widthNew = {m: _ov.get(m, drawnWidth(geo0['beams'], m)) for m in b2}
         widthMoved = sum(1 for m in widthNew if widthNew[m] != widths.get(m))
         widths = widthNew
         # publish the widths before the next frame run, so the self weight the
@@ -258,7 +293,8 @@ def main():
     for m in sorted(b2, key=lambda k: int(k[1:])):
         a = b2[m]
         h = depths[m]
-        d = h - DEDUCT
+        _need, _lay = depthNeed(a['M'], widths[m], floor_h.get(m, 300))
+        d = h - (DEDUCT if _lay == 1 else COVER + LINK + (25.0 + 25.0) / 2.0)
         bw = float(widths[m])
         K = a['M'] * 1e6 / (0.67 * FCU * bw * d * d)
         # deflection from the service end moments and the service load

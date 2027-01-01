@@ -21,7 +21,7 @@ INK, MUT, RED, GREEN, BLUE = '#14213d', '#5b6472', '#b00020', '#0b6e0b', '#123a8
 fig = plt.figure(figsize=(7.76, 13.6), dpi=100, facecolor='white')
 fig.text(0.5, 0.986, 'Beam reinforcement - bars, links, curtailment', ha='center',
          fontsize=14, fontweight='bold', color=INK)
-fig.text(0.5, 0.972, 'from the frame\'s moments at the final depths, every member 250 wide',
+fig.text(0.5, 0.972, 'from the frame\'s moments at the final depths: nine members at 250 mm, the rest at the width his drawing gives them',
          ha='center', fontsize=7.8, color=MUT)
 
 # ---------------------------------------------------------------- case drawing
@@ -109,20 +109,32 @@ xs = [0.00, 0.07, 0.15, 0.25, 0.35, 0.46, 0.57, 0.67, 0.78, 0.87, 0.96]
 for x, h in zip(xs, hdr):
     ax3.text(x, 0.955, h, fontsize=6.4, color=MUT, va='top', ha='left' if x < 0.06 else 'right')
 rowh = 0.0205
+def _dia(label):
+    """The bar diameter a row prints, whether it says "2T25" or names its layers
+    as "2 x 1T25 (2 layers)"."""
+    digits = ''
+    for ch in label.split('T')[1]:
+        if ch.isdigit():
+            digits += ch
+        else:
+            break
+    return int(digits)
+
+
 for i, r in enumerate(sorted(rb, key=lambda r: int(r['mark'][1:]))):
     y = 0.925 - i * rowh
     Lm = r['L']
-    e = max(12 * max(int(r['topI'].split('T')[1]), int(r['bot'].split('T')[1])) / 1000, 0.25)
+    e = max(12 * max(_dia(r['topI']), _dia(r['bot'])) / 1000, 0.25)
     vals = [r['mark'], f'{Lm:.2f}', f'{r["h"]}', f'{max(r["hi"], r["hj"]):.0f}',
             f'{r["sag"]:.0f}', r['topI'], r['topJ'], r['bot'], f'T8@{r["links"]}',
             f'{0.10*Lm:.2f}', f'{e:.2f}']
     for k, (x, v) in enumerate(zip(xs, vals)):
         ax3.text(x, y, v, fontsize=6.1, color=INK, va='top',
                  ha='left' if k == 0 else 'right', fontweight='bold' if k == 0 else 'normal')
-fig.text(0.05, 0.028,
-         'M- is the hogging moment at the support, M+ the sagging in the span, both from the frame at the depth shown. '
-         'Bars are the lightest\narrangement that carries the steel inside one layer of the 250 mm width; every member fits in one layer. '
-         'd is the top bar extent\neach side of the support, e the bottom bar anchorage. The links carry what the concrete cannot.',
+fig.text(0.05, 0.036,
+         'M- hogging at the support, M+ sagging in the span, both from the frame at the depth shown. Bars are the lightest arrangement that carries the steel\n'
+         'inside the width the member is built at; a row marked (2L) needs a second layer at that width. d is the top bar extent each side of the support,\n'
+         'e the bottom bar anchorage. The links carry what the concrete cannot.',
          fontsize=6.6, color=MUT, va='top')
 out = os.path.join(OUT, 'beam_rebar.png')
 fig.savefig(out, dpi=100, facecolor='white')
