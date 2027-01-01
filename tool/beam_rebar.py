@@ -36,7 +36,7 @@ MINRATIO = 0.0025
 # nothing else needs to change.
 REDIST_FACTOR = 1.0
 LD_FACTOR = 40.0
-DIAS = [12, 16, 19, 20, 22, 25]
+DIAS = [10, 12, 14, 16, 19, 20, 22, 25]
 CLEARW = B - 2 * COVER - 2 * LINK          # 154 mm between links
 
 
@@ -69,15 +69,10 @@ def fitBars(As, b=B, minimum=2):
                 break
             n += 1
     if best is None:
-        # Nothing that fits one layer carries this area. At a 120 mm web with 25 mm
-        # cover and 8 mm links the clear width is 54 mm, so a layer holds one bar:
-        # the arrangement is one bar per layer, and the row says how many layers.
-        for dia in reversed(DIAS):
-            a1 = math.pi * dia ** 2 / 4
-            for layers in (2, 3):
-                if layers * a1 >= As:
-                    return dict(n=layers, dia=dia, asProv=layers * a1,
-                                layers=layers, ok=True)
+        # Nothing that fits one layer carries this area in two bars or more. There is
+        # no stacking to fall back on: a beam face carries two bars side by side, and a
+        # 120 mm web leaves 54 mm clear, which holds 2T14 and no more. The member is
+        # not wide enough - the width rule has to widen it, and the row says so.
         return dict(n=0, dia=0, asProv=0, layers=0, ok=False)
     n, dia, a = best
     return dict(n=n, dia=dia, asProv=a, layers=1, ok=True)
@@ -158,8 +153,9 @@ def main():
             if a is None:
                 return None
             return max(a, MINRATIO * bw * d, REDIST_FACTOR * a)
-        # a 120 mm web leaves 24 mm clear between links: one bar, never two
-        nmin = 1 if bw <= 150 else 2
+        # every face carries at least two bars, whatever the width: a single bar in a
+        # beam is not a detail, it is a mistake (Ahmed, 6:52 PM)
+        nmin = 2
         overK = dict(topI=asTopI is None, topJ=asTopJ is None, bot=asBot is None)
         # a face whose moment is past K = 0.156 still gets its minimum steel: a beam
         # end with no top reinforcement is not a drawing choice, it is a hole

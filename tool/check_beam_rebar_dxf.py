@@ -192,6 +192,8 @@ def main():
         for face in ('topI', 'topJ', 'bot'):
             n, dia = parse(r[face])
             need = n * dia + (n - 1) * max(25.0, float(dia))
+            if n < 2:
+                fit.append(f'{m} {face}: {r[face]} is one bar - every face carries two')
             if need > clear + 1e-6:
                 fit.append(f'{m} {face}: {r[face]} needs {need:.0f} mm of clear width, '
                            f'b = {b:.0f} mm leaves {clear:.0f} mm')

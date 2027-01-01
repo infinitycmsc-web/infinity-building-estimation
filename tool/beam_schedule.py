@@ -106,22 +106,22 @@ def widthFor(M, d, drawn_mm):
         As = asRequired(M, d, float(w))
         if As is None:
             continue                       # K over the limit: needs a wider web
-        # one bar in a layer counts: a 120 mm web leaves 24 mm clear between
-        # links, which is one bar and no more, so a two-bar minimum would widen
-        # every member instead of the ones the steel actually forces
-        if fitBars(As, float(w), minimum=1)['ok']:
+        # two bars minimum on every face: at 120 mm the widest pair that fits is
+        # 2T14 (53 mm of the 54 available), so a face needing more than 308 mm2
+        # widens the member rather than dropping to a smaller bar
+        if fitBars(As, float(w), minimum=2)['ok']:
             return w, As
     return None, None
 
 
 def oneLayerCap(b):
-    """The largest steel area one layer holds at this width, mm2: the widest bar
-    that fits, times how many of them fit. At 120 mm with 25 cover and 8 links the
-    clear width is 54 mm, which holds a single T25 - 491 mm2."""
+    """The largest steel area one layer holds at this width, mm2, with two bars as
+    the floor. At 120 mm with 25 cover and 8 links the clear width is 54 mm, which
+    holds 2T14 - 308 mm2 - and nothing larger."""
     clearw = b - 2 * (COVER + LINK)
     cap = 0.0
-    for dia in (25.0, 22.0, 20.0, 19.0, 16.0, 12.0):
-        n = 1
+    for dia in (25.0, 22.0, 20.0, 19.0, 16.0, 14.0, 12.0):
+        n = 2
         while (n + 1) * dia + n * max(25.0, dia) <= clearw:
             n += 1
         if n * dia + (n - 1) * max(25.0, dia) <= clearw:
@@ -159,16 +159,20 @@ def chooseWidth(M, drawn_mm, floor):
     The drawn width is his architecture and gives way only where it has to; a wide
     soffit is cosmetic, a beam at 2.15 m is somebody hitting their head.
     Returns (width, why)."""
+    last = ''
     for w in (drawn_mm, 250.0):
         h = int(math.ceil(max(dRequired(M, float(w)) + DEDUCT, floor) / 50.0) * 50)
         if h > (FLOOR2FLOOR - CLEAR_TARGET) * 1000.0 + 0.5:
+            last = 'the depth needed costs headroom'
             continue                       # this width costs headroom
         As = asRequired(M, h - DEDUCT, float(w))
         if As is None:
+            last = 'K over the limit'
             continue
-        if fitBars(max(As, 0.0025 * w * (h - DEDUCT)), float(w), 1 if w <= 150 else 2)['ok']:
-            return float(w), ('drawn width, steel and headroom both satisfied' if w == drawn_mm
-                              else '250 mm: the drawn width cannot hold the steel and keep 2.20 m clear')
+        if fitBars(max(As, 0.0025 * w * (h - DEDUCT)), float(w), 2)['ok']:
+            return float(w), ('drawn width, two bars in one layer and headroom both satisfied'
+                              if w == drawn_mm else
+                              f'250 mm: at {drawn_mm:.0f} mm {last or "the steel"}')
     # neither width satisfies both: keep the drawn width and say so, never widen silently
     return float(drawn_mm), 'NEITHER: cannot satisfy steel and headroom at 120 or 250'
 
