@@ -1,6 +1,6 @@
 [
   {
-    "member": "B2",
+    "member": "B1",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -8,7 +8,7 @@
     "state": "simple"
   },
   {
-    "member": "B2",
+    "member": "B1",
     "station": 5.998,
     "atEnd": true,
     "support": "beam",
@@ -16,7 +16,7 @@
     "state": "simple"
   },
   {
-    "member": "B3",
+    "member": "B2",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -24,15 +24,15 @@
     "state": "simple"
   },
   {
-    "member": "B3",
+    "member": "B2",
     "station": 5.993,
     "atEnd": true,
-    "support": "nothing within 0.30 m",
+    "support": "nothing within 0.30 m of its face",
     "continuesWith": "",
-    "state": "unresolved"
+    "state": "free"
   },
   {
-    "member": "B4",
+    "member": "B3",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -40,7 +40,7 @@
     "state": "simple"
   },
   {
-    "member": "B4",
+    "member": "B3",
     "station": 5.078,
     "atEnd": true,
     "support": "column",
@@ -48,7 +48,7 @@
     "state": "continuous"
   },
   {
-    "member": "B5",
+    "member": "B4",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -56,7 +56,7 @@
     "state": "simple"
   },
   {
-    "member": "B5",
+    "member": "B4",
     "station": 4.828,
     "atEnd": true,
     "support": "column",
@@ -64,7 +64,7 @@
     "state": "continuous"
   },
   {
-    "member": "B6",
+    "member": "B5",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -72,7 +72,7 @@
     "state": "continuous"
   },
   {
-    "member": "B6",
+    "member": "B5",
     "station": 4.799,
     "atEnd": true,
     "support": "column",
@@ -80,7 +80,7 @@
     "state": "continuous"
   },
   {
-    "member": "B7",
+    "member": "B6",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -88,7 +88,7 @@
     "state": "simple"
   },
   {
-    "member": "B7",
+    "member": "B6",
     "station": 4.773,
     "atEnd": true,
     "support": "column",
@@ -96,7 +96,7 @@
     "state": "simple"
   },
   {
-    "member": "B8",
+    "member": "B7",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -104,7 +104,7 @@
     "state": "simple"
   },
   {
-    "member": "B8",
+    "member": "B7",
     "station": 4.701,
     "atEnd": true,
     "support": "column",
@@ -112,12 +112,28 @@
     "state": "simple"
   },
   {
+    "member": "B8",
+    "station": 0.0,
+    "atEnd": true,
+    "support": "nothing within 0.30 m of its face",
+    "continuesWith": "",
+    "state": "free"
+  },
+  {
+    "member": "B8",
+    "station": 4.602,
+    "atEnd": true,
+    "support": "beam",
+    "continuesWith": "",
+    "state": "simple"
+  },
+  {
     "member": "B9",
     "station": 0.0,
     "atEnd": true,
-    "support": "nothing within 0.30 m",
+    "support": "nothing within 0.30 m of its face",
     "continuesWith": "",
-    "state": "unresolved"
+    "state": "free"
   },
   {
     "member": "B9",
@@ -129,22 +145,6 @@
   },
   {
     "member": "B10",
-    "station": 0.0,
-    "atEnd": true,
-    "support": "nothing within 0.30 m",
-    "continuesWith": "",
-    "state": "unresolved"
-  },
-  {
-    "member": "B10",
-    "station": 4.602,
-    "atEnd": true,
-    "support": "beam",
-    "continuesWith": "",
-    "state": "simple"
-  },
-  {
-    "member": "B11",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -152,7 +152,7 @@
     "state": "simple"
   },
   {
-    "member": "B11",
+    "member": "B10",
     "station": 4.251,
     "atEnd": true,
     "support": "beam",
@@ -160,7 +160,7 @@
     "state": "simple"
   },
   {
-    "member": "B12",
+    "member": "B11",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -168,7 +168,7 @@
     "state": "continuous"
   },
   {
-    "member": "B12",
+    "member": "B11",
     "station": 4.02,
     "atEnd": true,
     "support": "column",
@@ -176,7 +176,7 @@
     "state": "continuous"
   },
   {
-    "member": "B13",
+    "member": "B12",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -184,7 +184,7 @@
     "state": "simple"
   },
   {
-    "member": "B13",
+    "member": "B12",
     "station": 3.993,
     "atEnd": true,
     "support": "beam",
@@ -192,7 +192,7 @@
     "state": "simple"
   },
   {
-    "member": "B14",
+    "member": "B13",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -200,7 +200,7 @@
     "state": "simple"
   },
   {
-    "member": "B14",
+    "member": "B13",
     "station": 3.986,
     "atEnd": true,
     "support": "beam",
@@ -208,7 +208,7 @@
     "state": "simple"
   },
   {
-    "member": "B15",
+    "member": "B14",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -216,7 +216,7 @@
     "state": "continuous"
   },
   {
-    "member": "B15",
+    "member": "B14",
     "station": 3.898,
     "atEnd": true,
     "support": "column",
@@ -224,7 +224,7 @@
     "state": "continuous"
   },
   {
-    "member": "B16",
+    "member": "B15",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -232,7 +232,7 @@
     "state": "continuous"
   },
   {
-    "member": "B16",
+    "member": "B15",
     "station": 3.701,
     "atEnd": true,
     "support": "column",
@@ -240,7 +240,7 @@
     "state": "continuous"
   },
   {
-    "member": "B17",
+    "member": "B16",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -248,7 +248,7 @@
     "state": "simple"
   },
   {
-    "member": "B17",
+    "member": "B16",
     "station": 3.545,
     "atEnd": false,
     "support": "column",
@@ -256,7 +256,7 @@
     "state": "continuous"
   },
   {
-    "member": "B17",
+    "member": "B16",
     "station": 3.691,
     "atEnd": true,
     "support": "column",
@@ -264,7 +264,7 @@
     "state": "simple"
   },
   {
-    "member": "B18",
+    "member": "B17",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -272,7 +272,7 @@
     "state": "simple"
   },
   {
-    "member": "B18",
+    "member": "B17",
     "station": 3.007,
     "atEnd": false,
     "support": "column",
@@ -280,7 +280,7 @@
     "state": "continuous"
   },
   {
-    "member": "B18",
+    "member": "B17",
     "station": 3.501,
     "atEnd": true,
     "support": "column",
@@ -288,7 +288,7 @@
     "state": "continuous"
   },
   {
-    "member": "B19",
+    "member": "B18",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -296,7 +296,7 @@
     "state": "simple"
   },
   {
-    "member": "B19",
+    "member": "B18",
     "station": 3.501,
     "atEnd": true,
     "support": "column",
@@ -304,7 +304,7 @@
     "state": "continuous"
   },
   {
-    "member": "B20",
+    "member": "B19",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -312,7 +312,7 @@
     "state": "simple"
   },
   {
-    "member": "B20",
+    "member": "B19",
     "station": 3.348,
     "atEnd": true,
     "support": "column",
@@ -320,7 +320,7 @@
     "state": "simple"
   },
   {
-    "member": "B21",
+    "member": "B20",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -328,7 +328,7 @@
     "state": "continuous"
   },
   {
-    "member": "B21",
+    "member": "B20",
     "station": 3.3,
     "atEnd": true,
     "support": "column",
@@ -336,7 +336,7 @@
     "state": "simple"
   },
   {
-    "member": "B22",
+    "member": "B21",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -344,7 +344,7 @@
     "state": "simple"
   },
   {
-    "member": "B22",
+    "member": "B21",
     "station": 3.201,
     "atEnd": true,
     "support": "column",
@@ -352,7 +352,7 @@
     "state": "continuous"
   },
   {
-    "member": "B23",
+    "member": "B22",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -360,7 +360,7 @@
     "state": "continuous"
   },
   {
-    "member": "B23",
+    "member": "B22",
     "station": 3.2,
     "atEnd": true,
     "support": "column",
@@ -368,7 +368,7 @@
     "state": "continuous"
   },
   {
-    "member": "B24",
+    "member": "B23",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -376,7 +376,7 @@
     "state": "continuous"
   },
   {
-    "member": "B24",
+    "member": "B23",
     "station": 3.102,
     "atEnd": true,
     "support": "column",
@@ -384,7 +384,7 @@
     "state": "simple"
   },
   {
-    "member": "B25",
+    "member": "B24",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -392,7 +392,7 @@
     "state": "simple"
   },
   {
-    "member": "B25",
+    "member": "B24",
     "station": 3.051,
     "atEnd": true,
     "support": "column",
@@ -400,7 +400,7 @@
     "state": "continuous"
   },
   {
-    "member": "B26",
+    "member": "B25",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -408,7 +408,7 @@
     "state": "simple"
   },
   {
-    "member": "B26",
+    "member": "B25",
     "station": 3.008,
     "atEnd": true,
     "support": "beam",
@@ -416,7 +416,7 @@
     "state": "simple"
   },
   {
-    "member": "B27",
+    "member": "B26",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -424,7 +424,7 @@
     "state": "simple"
   },
   {
-    "member": "B27",
+    "member": "B26",
     "station": 3.007,
     "atEnd": true,
     "support": "beam",
@@ -432,7 +432,7 @@
     "state": "simple"
   },
   {
-    "member": "B28",
+    "member": "B27",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -440,7 +440,7 @@
     "state": "simple"
   },
   {
-    "member": "B28",
+    "member": "B27",
     "station": 2.903,
     "atEnd": true,
     "support": "beam",
@@ -448,7 +448,7 @@
     "state": "simple"
   },
   {
-    "member": "B29",
+    "member": "B28",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -456,7 +456,7 @@
     "state": "continuous"
   },
   {
-    "member": "B29",
+    "member": "B28",
     "station": 2.347,
     "atEnd": false,
     "support": "column",
@@ -464,7 +464,7 @@
     "state": "continuous"
   },
   {
-    "member": "B29",
+    "member": "B28",
     "station": 2.851,
     "atEnd": true,
     "support": "column",
@@ -472,7 +472,7 @@
     "state": "simple"
   },
   {
-    "member": "B30",
+    "member": "B29",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -480,7 +480,7 @@
     "state": "continuous"
   },
   {
-    "member": "B30",
+    "member": "B29",
     "station": 2.85,
     "atEnd": true,
     "support": "column",
@@ -488,7 +488,7 @@
     "state": "simple"
   },
   {
-    "member": "B31",
+    "member": "B30",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -496,7 +496,7 @@
     "state": "simple"
   },
   {
-    "member": "B31",
+    "member": "B30",
     "station": 2.849,
     "atEnd": true,
     "support": "column",
@@ -504,7 +504,7 @@
     "state": "continuous"
   },
   {
-    "member": "B32",
+    "member": "B31",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -512,7 +512,7 @@
     "state": "continuous"
   },
   {
-    "member": "B32",
+    "member": "B31",
     "station": 2.8,
     "atEnd": true,
     "support": "column",
@@ -520,7 +520,7 @@
     "state": "simple"
   },
   {
-    "member": "B33",
+    "member": "B32",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -528,7 +528,7 @@
     "state": "continuous"
   },
   {
-    "member": "B33",
+    "member": "B32",
     "station": 2.752,
     "atEnd": true,
     "support": "column",
@@ -536,7 +536,7 @@
     "state": "continuous"
   },
   {
-    "member": "B34",
+    "member": "B33",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -544,7 +544,7 @@
     "state": "simple"
   },
   {
-    "member": "B34",
+    "member": "B33",
     "station": 2.649,
     "atEnd": true,
     "support": "beam",
@@ -552,7 +552,7 @@
     "state": "simple"
   },
   {
-    "member": "B35",
+    "member": "B34",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -560,7 +560,7 @@
     "state": "simple"
   },
   {
-    "member": "B35",
+    "member": "B34",
     "station": 2.648,
     "atEnd": true,
     "support": "column",
@@ -568,7 +568,7 @@
     "state": "simple"
   },
   {
-    "member": "B36",
+    "member": "B35",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -576,7 +576,7 @@
     "state": "continuous"
   },
   {
-    "member": "B36",
+    "member": "B35",
     "station": 2.599,
     "atEnd": true,
     "support": "column",
@@ -584,7 +584,7 @@
     "state": "continuous"
   },
   {
-    "member": "B37",
+    "member": "B36",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -592,7 +592,7 @@
     "state": "simple"
   },
   {
-    "member": "B37",
+    "member": "B36",
     "station": 2.292,
     "atEnd": false,
     "support": "column",
@@ -600,7 +600,7 @@
     "state": "continuous"
   },
   {
-    "member": "B37",
+    "member": "B36",
     "station": 2.595,
     "atEnd": true,
     "support": "column",
@@ -608,7 +608,7 @@
     "state": "simple"
   },
   {
-    "member": "B38",
+    "member": "B37",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -616,31 +616,31 @@
     "state": "simple"
   },
   {
-    "member": "B38",
+    "member": "B37",
     "station": 2.346,
     "atEnd": true,
-    "support": "nothing within 0.30 m",
+    "support": "nothing within 0.30 m of its face",
     "continuesWith": "",
-    "state": "unresolved"
+    "state": "free"
   },
   {
-    "member": "B39",
+    "member": "B38",
     "station": 0.0,
     "atEnd": true,
-    "support": "nothing within 0.30 m",
+    "support": "nothing within 0.30 m of its face",
     "continuesWith": "",
-    "state": "unresolved"
+    "state": "free"
+  },
+  {
+    "member": "B38",
+    "station": 2.304,
+    "atEnd": true,
+    "support": "nothing within 0.30 m of its face",
+    "continuesWith": "",
+    "state": "free"
   },
   {
     "member": "B39",
-    "station": 2.304,
-    "atEnd": true,
-    "support": "nothing within 0.30 m",
-    "continuesWith": "",
-    "state": "unresolved"
-  },
-  {
-    "member": "B40",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -648,7 +648,7 @@
     "state": "simple"
   },
   {
-    "member": "B40",
+    "member": "B39",
     "station": 1.753,
     "atEnd": false,
     "support": "column",
@@ -656,7 +656,7 @@
     "state": "continuous"
   },
   {
-    "member": "B40",
+    "member": "B39",
     "station": 2.294,
     "atEnd": true,
     "support": "column",
@@ -664,7 +664,7 @@
     "state": "simple"
   },
   {
-    "member": "B41",
+    "member": "B40",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -672,7 +672,7 @@
     "state": "continuous"
   },
   {
-    "member": "B41",
+    "member": "B40",
     "station": 2.199,
     "atEnd": true,
     "support": "column",
@@ -680,7 +680,7 @@
     "state": "continuous"
   },
   {
-    "member": "B42",
+    "member": "B41",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -688,7 +688,7 @@
     "state": "continuous"
   },
   {
-    "member": "B42",
+    "member": "B41",
     "station": 1.943,
     "atEnd": true,
     "support": "column",
@@ -696,7 +696,7 @@
     "state": "simple"
   },
   {
-    "member": "B43",
+    "member": "B42",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -704,7 +704,7 @@
     "state": "continuous"
   },
   {
-    "member": "B43",
+    "member": "B42",
     "station": 1.849,
     "atEnd": true,
     "support": "beam",
@@ -712,7 +712,7 @@
     "state": "simple"
   },
   {
-    "member": "B44",
+    "member": "B43",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -720,7 +720,7 @@
     "state": "continuous"
   },
   {
-    "member": "B44",
+    "member": "B43",
     "station": 1.8,
     "atEnd": true,
     "support": "column",
@@ -728,7 +728,7 @@
     "state": "continuous"
   },
   {
-    "member": "B45",
+    "member": "B44",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -736,7 +736,7 @@
     "state": "simple"
   },
   {
-    "member": "B45",
+    "member": "B44",
     "station": 1.7,
     "atEnd": true,
     "support": "column",
@@ -744,7 +744,7 @@
     "state": "continuous"
   },
   {
-    "member": "B46",
+    "member": "B45",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -752,7 +752,7 @@
     "state": "simple"
   },
   {
-    "member": "B46",
+    "member": "B45",
     "station": 1.675,
     "atEnd": true,
     "support": "column",
@@ -760,7 +760,7 @@
     "state": "simple"
   },
   {
-    "member": "B47",
+    "member": "B46",
     "station": 0.0,
     "atEnd": true,
     "support": "beam",
@@ -768,7 +768,7 @@
     "state": "simple"
   },
   {
-    "member": "B47",
+    "member": "B46",
     "station": 1.64,
     "atEnd": true,
     "support": "column",
@@ -776,7 +776,7 @@
     "state": "simple"
   },
   {
-    "member": "B48",
+    "member": "B47",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -784,7 +784,7 @@
     "state": "simple"
   },
   {
-    "member": "B48",
+    "member": "B47",
     "station": 1.597,
     "atEnd": true,
     "support": "column",
@@ -792,7 +792,7 @@
     "state": "simple"
   },
   {
-    "member": "B49",
+    "member": "B48",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -800,7 +800,7 @@
     "state": "continuous"
   },
   {
-    "member": "B49",
+    "member": "B48",
     "station": 1.347,
     "atEnd": true,
     "support": "beam",
@@ -808,7 +808,7 @@
     "state": "simple"
   },
   {
-    "member": "B50",
+    "member": "B49",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -816,7 +816,7 @@
     "state": "simple"
   },
   {
-    "member": "B50",
+    "member": "B49",
     "station": 0.552,
     "atEnd": false,
     "support": "column",
@@ -824,7 +824,7 @@
     "state": "continuous"
   },
   {
-    "member": "B50",
+    "member": "B49",
     "station": 1.103,
     "atEnd": true,
     "support": "column",
@@ -832,7 +832,7 @@
     "state": "simple"
   },
   {
-    "member": "B51",
+    "member": "B50",
     "station": 0.0,
     "atEnd": true,
     "support": "column",
@@ -840,7 +840,7 @@
     "state": "simple"
   },
   {
-    "member": "B51",
+    "member": "B50",
     "station": 0.601,
     "atEnd": false,
     "support": "column",
@@ -848,7 +848,7 @@
     "state": "continuous"
   },
   {
-    "member": "B51",
+    "member": "B50",
     "station": 0.902,
     "atEnd": true,
     "support": "column",

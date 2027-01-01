@@ -10909,7 +10909,7 @@ List<FittedBeam> designBeamsInWidth(DxfReport rep, List<BeamCaseRow> rows,
     if (v > vc) sp = math.min(sp, asv * fy / (width * 1000 * (v - vc)));
     sp = (sp / 25).floor() * 25.0;
     sp = sp.clamp(75.0, maxLinkSpacing);
-    out.add(FittedBeam(r.index, 'B${r.index + 1}', width, h, d, bottom, top, bottomLayers,
+    out.add(FittedBeam(r.index, 'B${r.index}', width, h, d, bottom, top, bottomLayers,
         topLayers, asB, asT, v, vc, linkDia, sp, ok && v <= vMax, note, span));
   }
   return out;
@@ -11566,7 +11566,7 @@ List<LoadDesign> designFromLoads(DxfReport rep, List<BeamCaseRow> rows, List<Bea
           barKg(top, topLayers, r.member.length) +
           links * (math.pi / 4 * linkDia * linkDia) * linkLen * 7850 / 1e6;
       final gf = sheetDesigns[r.index];
-      out.add(LoadDesign(r.index, 'B${r.index + 1}', r.member.length, l.tributary, l.w, l.slab,
+      out.add(LoadDesign(r.index, 'B${r.index}', r.member.length, l.tributary, l.w, l.slab,
           l.selfWeight, hogS, hogE, mSag, vMax, gf?.h ?? 0.40, dReq, hReq, hFin, asBottom, asTop,
           gf?.asBottom ?? 0, gf?.asTop ?? 0, bot, top, gf?.barsBottom ?? '-', gf?.barsTop ?? '-',
           botLayers, topLayers, pointText[r.index] ?? const [], kg, 0, ''));
@@ -11724,7 +11724,7 @@ List<RunMember> designRuns(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam
       final asTop = math.max(asTopMoment, math.max(0.10 * asBottom, 2 * math.pi / 4 * 12 * 12));
       final barsBottom = barChoiceInWidth(asBottom, g.width, cover: cover, linkDia: linkDia);
       final barsTop = barChoiceInWidth(asTop, g.width, cover: cover, linkDia: linkDia);
-      out.add(RunMember(r.index, 'B${r.index + 1}', ch.index, k, n, g.span, g.wLine,
+      out.add(RunMember(r.index, 'B${r.index}', ch.index, k, n, g.span, g.wLine,
           g.width, g.h, mPos, negStart[k], negEnd[k], asBottom, asTop, g.asTop,
           barsBottom, barsTop, g.barsTop, kgOf(g, barsBottom, barsTop),
           kgOf(g, g.barsBottom, g.barsTop)));
@@ -11837,7 +11837,7 @@ List<BeamBarFit> beamBarFit(DxfReport rep, List<BeamCaseRow> rows, List<FrameBea
     final diaT = int.tryParse(RegExp(r'T(\d+)').firstMatch(g.barsTop)?.group(1) ?? '') ?? 12;
     out.add(BeamBarFit(
       r.index,
-      'B${r.index + 1}',
+      'B${r.index}',
       bw.width,
       g.h,
       asB,
@@ -15677,7 +15677,7 @@ List<BeamBbsSpec> beamBbsSpecsFrom(List<BeamDesign> designs) {
     final nBottom = math.max(2, (asBottom / (3.141592653589793 / 4 * 16 * 16)).ceil());
     final nTop = math.max(2, (asTop / (3.141592653589793 / 4 * 12 * 12)).ceil());
     final shear = designBeamShear(vu: d.shear, b: d.width * 1000, d: d.h * 1000 - 60);
-    out.add(BeamBbsSpec('B${d.index + 1}', 16, nBottom, 12, nTop,
+    out.add(BeamBbsSpec('B${d.index}', 16, nBottom, 12, nTop,
         shear.spacing / 1000, d.span));
   }
   return out;
@@ -15912,7 +15912,7 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
     final rot = math.atan2(uy, ux) * 180 / math.pi;
     // the mark and the section the beam was designed at; the band it sits on is
     // the width the file draws, and the notes say where the two differ
-    final label = 'B${r.index + 1} ${(g.width * 1000).round()}x${(g.h * 1000).round()}';
+    final label = 'B${r.index} ${(g.width * 1000).round()}x${(g.h * 1000).round()}';
     var done = false;
     // full size where there is room, smaller where there is not, on the line last
     for (final h in [beamMarkH, beamMarkH * 0.78]) {
@@ -15939,7 +15939,7 @@ ModelDxf buildModelDxf(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> fr
       final tw = label.length * beamMarkH * 0.62;
       final mx = (m.x1 + m.x2) / 2, my = (m.y1 + m.y2) / 2;
       text('BEAMS', mx - ux * (tw / 2), my - uy * (tw / 2), beamMarkH, label, rot, true);
-      crowded.add(r.index + 1);
+      crowded.add(r.index);
     }
   }
 
@@ -16207,7 +16207,7 @@ ModelDxfCheck checkModelDxf(String dxf, DxfReport rep, List<BeamCaseRow> rows,
           final d = math.sqrt(math.pow(c.cx - end[0], 2) + math.pow(c.cy - end[1], 2));
           if (d < stationGap) {
             stationGap = d;
-            stationMark = 'B${r.index + 1}';
+            stationMark = 'B${r.index}';
             spanMeasured = math.sqrt(math.pow(p2x - p1x, 2) + math.pow(p2y - p1y, 2));
             spanDesign = g.span;
             var face = double.infinity;

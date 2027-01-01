@@ -51,7 +51,8 @@ void main() {
       final ux = (m.x2 - m.x1) / m.length, uy = (m.y2 - m.y1) / m.length;
       final stations = <double>{0.0, m.length};
       for (final t in r.supportTs) {
-        stations.add(t);
+        // a support station beyond the drawn end is not a support on this member
+        stations.add(t.clamp(0.0, m.length));
       }
       final sorted = stations.toList()..sort();
       for (final t in sorted) {
@@ -64,9 +65,12 @@ void main() {
           for (var k = 0; k < members.length; k++) {
             if (k == r.index - 1) continue;
             final d = segDist(x, y, members[k].x1, members[k].y1, members[k].x2, members[k].y2);
-            bestD = math.min(bestD, d);
+            // his beams stop at the face of the member they meet, so a support on a
+            // beam is its centreline distance minus that member's half width
+            final face = d - members[k].width / 2;
+            bestD = math.min(bestD, face);
           }
-          kind = bestD <= 0.30 ? 'beam' : 'nothing within 0.30 m';
+          kind = bestD <= 0.30 ? 'beam' : 'nothing within 0.30 m of its face';
         }
         final cont2 = continues(r.index, x, y, ux, uy);
         final String state;
@@ -75,18 +79,19 @@ void main() {
         } else if (cont2.isNotEmpty) {
           state = 'continuous';
         } else if (kind.startsWith('nothing')) {
-          state = 'unresolved';
+          state = 'free'; // nothing reaches it: report it, do not guess a support
         } else {
           state = 'simple';
         }
         if (state == 'continuous') { cont++; } else if (state == 'simple') { simple++; } else { unres++; }
-        out.add({'member': 'B${r.index + 1}', 'station': double.parse(t.toStringAsFixed(3)),
-          'atEnd': atEnd, 'support': kind, 'continuesWith': cont2, 'state': state});
-        print('B${r.index + 1} at ${t.toStringAsFixed(2)} m${atEnd ? " (end)" : " (inside)"}  support: $kind  '
+        out.add({'member': 'B${r.index}', 'station': double.parse(t.toStringAsFixed(3)),
+          'atEnd': atEnd, 'support': kind, 'continuesWith': cont2, 'state': state,
+          });
+        print('B${r.index} at ${t.toStringAsFixed(2)} m${atEnd ? " (end)" : " (inside)"}  support: $kind  '
             'continues: ${cont2.isEmpty ? "no" : cont2}  -> $state');
       }
     }
-    print('SUPPORT POINTS: continuous $cont, simple $simple, unresolved $unres');
+    print('SUPPORT POINTS: continuous $cont, simple $simple, free $unres');
     File('/workspace/repo/docs/continuity_list.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(out));
     // B30 and B35
     for (final i in [30, 35]) {

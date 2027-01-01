@@ -220,3 +220,26 @@ holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the 
   is 2.30 m; at 3.00 it is 2.50 m. The 450 mm beam (B6 in the 120 case) stops leaving 2.20 m
   clear below a 2.65 m floor-to-floor, and a 500 mm member below 2.70 m.
 - Nothing in his file contradicts the depths: it draws no ceiling, no levels and no depths.
+
+## The continuity list, settled
+- **The marks were off by one.** `assignBeamCases` numbers its rows 1..50 while the member
+  list is 0-based, so every sheet mark read `B${index + 1}` and ran B2..B51: there was no
+  B1, and a neighbour named in one place was a different member from the same name in
+  another. Fixed: the mark is now the member's own position, B1..B50, and the neighbour
+  names in the continuity list agree with the row names. Anything quoted from before this
+  fix carries a mark one higher than the member it describes.
+- A support station beyond the drawn end is not a support on that member: stations are
+  clamped to the member's length before they are counted.
+- A support on a beam is measured to that beam's face (centreline distance minus half its
+  width), not to its centreline, because his beams stop at the face of what they meet.
+- The list settles at **107 support points: 41 continuous, 60 simple, 6 free**. There is no
+  fourth state left: an end that lands on nothing is a free end, recorded as such with the
+  measurement, never guessed into a support.
+- The six free ends, measured: B2 end 31.171,15.821 (nearest column centre 1.969 m, nearest
+  beam centreline 1.400 m); B8 start 33.475,17.935 (1.905 m, 0.476 m); B9 start
+  33.475,15.829 (1.754 m, 1.407 m); B37 end 31.171,17.517 (2.505 m, 0.894 m); B38 start
+  31.171,18.411 (1.960 m, 0.894 m); B38 end 33.475,18.411 (1.466 m, 0.476 m). None of the
+  six reaches another member's face or a column; they stop in space.
+- Still open and only his word settles them: B30, B40 and B51 continuity (the three the
+  parent is asking him about). The list carries what the drawing shows; it does not invent
+  a continuity his drawing does not draw.
