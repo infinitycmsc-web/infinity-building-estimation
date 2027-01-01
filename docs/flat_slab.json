@@ -3400,11 +3400,14 @@
  "Mneg": 44.2,
  "Mpos": 41.3,
  "minAs": 258.0,
- "meshTopAs": 770.0,
+ "meshTopAs": 376.0,
  "meshBotAs": 717.0,
- "meshTopCap": 44.2,
+ "meshTopCap": 22.1,
  "meshBotCap": 41.3,
- "extraM": 0.0,
- "extraAs": 0,
- "extraGoverning": "minimum"
+ "Mcol": 66.3,
+ "Mmid": 22.1,
+ "extraM": 44.2,
+ "extraAs": 770.0,
+ "extraGoverning": "moment",
+ "extentAlong": 0.6
 }

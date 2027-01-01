@@ -137,26 +137,55 @@ def main():
     # the moment is hogging-positive in this reporting: negative = sagging
     Mneg = abs(worst_neg)      # hogging at the supports
     Mpos = abs(worst_pos)      # sagging in the span
+    # The strip moment is the total for the panel width, and it is not uniform
+    # across that width: the direct design method gives 75 per cent to the column
+    # strip (half the panel width) and 25 per cent to each middle strip. That is
+    # what makes the additional over the column a real piece of steel rather than
+    # a duplicate of the mesh. The split is a code rule; the value is printed and
+    # the clause is not verified against his copy.
+    L2 = 3.0
+    Mcol = 1.5 * Mneg        # intensity over the column strip
+    Mmid = 0.5 * Mneg        # intensity over the middle strip
     minAs = MINRATIO * 1000 * D_TOP
-    meshTop = max(minAs, asFor(Mneg, D_TOP) or minAs)
+    meshTop = max(minAs, asFor(Mmid, D_TOP) or minAs)
     meshBot = max(minAs, asFor(Mpos, D_BOT) or minAs)
     res.update(Mneg=round(Mneg, 1), Mpos=round(Mpos, 1), minAs=round(minAs, 0),
                meshTopAs=round(meshTop, 0), meshBotAs=round(meshBot, 0),
                meshTopCap=round(capacity(meshTop, D_TOP), 1),
                meshBotCap=round(capacity(meshBot, D_BOT), 1))
-    # additional over the column: the moment above what the mesh carries
-    extra = Mneg - res['meshTopCap']
-    extra = max(extra, 0.0)
+    # additional over the column: the column strip moment less what the mesh
+    # already carries there, and its extent along the span is where the strip
+    # moment falls to the mesh's own capacity
+    extra = max(Mcol - res['meshTopCap'], 0.0)
+    res['Mcol'] = round(Mcol, 1)
+    res['Mmid'] = round(Mmid, 1)
     res['extraM'] = round(extra, 1)
     res['extraAs'] = round(asFor(extra, D_TOP) or 0, 0)
     res['extraGoverning'] = 'minimum' if res['extraAs'] < 0.25 * meshTop else 'moment'
+    # extent: distance from the support where |M| drops to the mesh capacity
+    ext = None
+    for k, line in list(res['linesY'].items()) + list(res['linesX'].items()):
+        for seg in line:
+            xs = seg['xs']; Ms = [abs(m) for m in seg['M']]
+            if Ms[0] <= res['meshTopCap']:
+                continue
+            for i in range(len(Ms) - 1):
+                if Ms[i] > res['meshTopCap'] >= Ms[i + 1]:
+                    ext = round(xs[i + 1] - seg['x0'], 2)
+                    break
+            if ext:
+                break
+        if ext:
+            break
+    res['extentAlong'] = ext
     json.dump(res, open(os.path.join(ROOT, 'docs', 'flat_slab.json'), 'w'), indent=1)
     print('flat slab strip: w %.1f kN/m2, t %.0f, d %.0f' % (W, T, D_TOP))
     print('worst hogging %.1f kNm/m, worst sagging %.1f kNm/m' % (Mneg, Mpos))
     print('mesh top As %.0f mm2/m (capacity %.1f), mesh bottom As %.0f (capacity %.1f)'
           % (meshTop, res['meshTopCap'], meshBot, res['meshBotCap']))
-    print('additional top: moment above the mesh %.1f kNm/m, As %.0f mm2/m, governed by %s'
-          % (extra, res['extraAs'], res['extraGoverning']))
+    print('column strip %.1f kNm/m, middle strip %.1f kNm/m' % (res['Mcol'], res['Mmid']))
+    print('additional top: %.1f kNm/m above the mesh, As %.0f mm2/m, governed by %s, extent %.2f m'
+          % (extra, res['extraAs'], res['extraGoverning'], res['extentAlong'] or 0))
     print('minimum steel %.0f mm2/m' % minAs)
 
 

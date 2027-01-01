@@ -1,0 +1,77 @@
+{
+ "note": "raft re-run on the frame loads after the flat slab was separated",
+ "serviceTotal": 34507.5,
+ "pressure": 115.7,
+ "area": 298.35,
+ "moments": {
+  "M0x": 122.5,
+  "M0y": 331.7,
+  "negX": 79.7,
+  "posX": 42.9,
+  "negY": 215.6,
+  "posY": 116.1
+ },
+ "marks": [
+  {
+   "mark": "R1",
+   "what": "bottom mesh both ways",
+   "asReq": 1050,
+   "bar": "T16@150",
+   "asProv": 1340,
+   "governs": "minimum"
+  },
+  {
+   "mark": "R2",
+   "what": "top mesh both ways",
+   "asReq": 1050,
+   "bar": "T16@150",
+   "asProv": 1340,
+   "governs": "minimum"
+  },
+  {
+   "mark": "R3",
+   "what": "additional bottom under every column",
+   "asReq": 1050,
+   "bar": "T16@150",
+   "asProv": 1340,
+   "governs": "minimum"
+  },
+  {
+   "mark": "R4",
+   "what": "additional top over every column",
+   "asReq": 1050,
+   "bar": "T16@150",
+   "asProv": 1340,
+   "governs": "minimum"
+  }
+ ],
+ "minimumAs": 1050,
+ "meshCapacity": 252.0,
+ "punching": {
+  "d": 600,
+  "vc": 0.8,
+  "worst": [
+   [
+    "C16",
+    2532,
+    0.75
+   ],
+   [
+    "C27",
+    2265,
+    0.7
+   ],
+   [
+    "C28",
+    2274,
+    0.68
+   ],
+   [
+    "C31",
+    2609,
+    0.64
+   ]
+  ]
+ },
+ "open": "the slab-column moment transfer into the flat slab columns is not in the frame model"
+}
