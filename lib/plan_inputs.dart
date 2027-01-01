@@ -19,8 +19,17 @@ Map<String, String> planInputs(
   double storeyHeight = 3.0,
   required Map<String, dynamic> raft,
 }) {
+  // the steel each beam needs, so the geometry can carry the width it is drawn at
+  // and the width the steel needs when the drawn one cannot hold it
+  final loads = loadsDesignJson(rep);
+  final asReq = <String, double>{};
+  for (final r in (jsonDecode(loads) as List)) {
+    final a = (r['asBottom'] as num).toDouble();
+    final b = (r['asTop'] as num).toDouble();
+    asReq[r['mark'] as String] = math.max(a, b);
+  }
   return {
-    'plan_geometry.json': planGeometryJson(rep),
+    'plan_geometry.json': planGeometryJson(rep, asReq: asReq),
     'continuity_list.json': continuityListJson(rep),
     'loads_design.json': loadsDesignJson(rep),
     'column_bars_table.json': columnBarsTableJson(rep, slabT: slabT, use: use, floors: floors, storeyHeight: storeyHeight),
@@ -30,8 +39,20 @@ Map<String, String> planInputs(
 
 String _j(Object o) => const JsonEncoder.withIndent(' ').convert(o);
 
+/// The narrowest of the widths this repo will build at that holds [asReq] in one
+/// layer: the drawn width when it can, otherwise 200 mm.
+double _designedWidth(double asReq, double drawn) {
+  if (asReq <= 0) return drawn;
+  if (barArrangement(asReq, drawn) != 'does not fit') return drawn;
+  return 0.20;
+}
+
+String _barsAt(double asReq, double width) =>
+    asReq <= 0 ? '' : barArrangement(asReq, width);
+
+
 // --------------------------------------------------------------- plan geometry
-String planGeometryJson(DxfReport rep) {
+String planGeometryJson(DxfReport rep, {Map<String, double> asReq = const {}}) {
   final rows = assignBeamCases(rep);
   final bySource = <String, int>{};
   final beams = <Map<String, dynamic>>[];
@@ -43,6 +64,13 @@ String planGeometryJson(DxfReport rep) {
       'mark': 'B${r.index + 1}',
       'x1': m.x1, 'y1': m.y1, 'x2': m.x2, 'y2': m.y2,
       'memberWidth': m.width, 'drawnWidth': w.width, 'source': w.source,
+      // The width the drawing gives, and the width the steel needs. They differ
+      // only where the drawn width cannot hold the required bars in one layer:
+      // 120 mm leaves 24 mm between the links, which is one bar. Nothing is
+      // widened silently - both numbers go on the sheet with the reason.
+      'asRequired': asReq['B${r.index + 1}'] ?? 0.0,
+      'designedWidth': _designedWidth(asReq['B${r.index + 1}'] ?? 0.0, w.width),
+      'barsAtDesigned': _barsAt(asReq['B${r.index + 1}'] ?? 0.0, _designedWidth(asReq['B${r.index + 1}'] ?? 0.0, w.width)),
       'layer': m.lines.isEmpty ? '' : rep.beams[m.lines.first - 1].layer,
     });
   }

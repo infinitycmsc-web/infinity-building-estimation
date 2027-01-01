@@ -3,3 +3,5 @@ assets/fonts/
 .dart_tool/
 build/
 app/
+__pycache__/
+*.pyc

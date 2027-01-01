@@ -34,6 +34,17 @@ cols = D('raft_columns.json')['columns']
 # The column list is whatever the reader gated: a column-shaped closed polyline on
 # the slab layer is not a column there, and nothing here keys on a mark name.
 geo = D('plan_geometry.json')
+
+# The width each member is built at comes from the width loop when it has run
+# (beam_widths.json, written by beam_schedule.py inside its own fixed point), and
+# from the drawing before that. A widened member is heavier, so this is what makes
+# the frame in the loop the frame at the widths the loop is testing.
+_wf = os.path.join(DOCS, 'beam_widths.json')
+if os.path.exists(_wf):
+    _w = {r['mark']: r['designedWidth'] for r in json.load(open(_wf))['rows']}
+    for _b in geo['beams']:
+        if _b['mark'] in _w:
+            _b['designedWidth'] = _w[_b['mark']] / 1000.0
 beams = geo['beams']
 slabs = geo['slabs']
 cont = D('continuity_list.json')
@@ -264,7 +275,7 @@ loads = {}
 for b in beams:
     t = slabThickFor(b)
     q = qOfT(t)
-    width = b['drawnWidth']
+    width = b.get('designedWidth', b['drawnWidth'])
     h = design[b['mark']]['hFinal']
     selfW = C['gammaG'] * C['concreteUnit'] * width * h
     loads[b['mark']] = dict(t=t, qSlab=q, trib=trib[b['mark']]['t'],
@@ -390,7 +401,7 @@ if __name__ == '__main__':
           ', '.join(f'{t*1000:.0f} mm {a:.1f} m2' for t, a in sorted(sl['byThickness'].items())))
     print(f'slab + live, service   {sum(sl["service"].values()):9.1f} kN/floor')
     print(f'slab + live, 1.4G+1.6Q {sum(sl["factored"].values()):9.1f} kN/floor')
-    bw = sum(C['concreteUnit'] * b['drawnWidth'] * design[b['mark']]['hGiven'] * beamDir(b)[2] for b in beams)
+    bw = sum(C['concreteUnit'] * b.get('designedWidth', b['drawnWidth']) * design[b['mark']]['hGiven'] * beamDir(b)[2] for b in beams)
     cw = sum(C['concreteUnit'] * c['w'] * c['h'] * C['storeyHeight'] for c in cols)
     print(f'beam self weight (service) {bw:8.1f} kN/floor    column self weight {cw:8.1f} kN/floor')
     print(f'floor total (service)      {sum(sl["service"].values()) + bw + cw:8.1f} kN   against 3,592 quoted')
@@ -409,7 +420,7 @@ def rectJ(a, b):
     return (1.0 / 3.0) * lo**3 * hi * (1 - 0.63 * lo / hi)
 
 def beamSection(b):
-    w = b['drawnWidth']; h = design[b['mark']]['hGiven']
+    w = b.get('designedWidth', b['drawnWidth']); h = design[b['mark']]['hGiven']
     # the solver wants EI, not I: E times the section property
     return dict(w=w, h=h, iy=E * w * h**3 / 12, iz=E * h * w**3 / 12, j=rectJ(w, h),
                 ea=E * w * h)

@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Beam depths and shear from the frame's own moments, all at 250 mm wide.
+"""Beam depths, widths and shear from the frame's own moments.
 
 Pass 1: the frame as drawn. From its moments, the depth each member needs at
 250 mm wide for a singly reinforced section. The depth taken is that rounded up
 to 50 mm.
 Pass 2: the frame re-run with those depths, because a deeper beam is stiffer and
 the moments move. The table is built from pass 2.
+Width: every member is checked at the width the drawing gives it. Where the
+steel the moment needs does not fit in one layer of that width, the member is
+widened to the narrowest of 150, 200, 250, 300 mm that holds it. Widening a
+member adds to its self weight, which moves the frame and the moments, so the
+width is part of the same fixed point as the depth: the loop runs until neither
+moves, and a width only ever grows.
 Deflection: the frame re-run again with service loads at the pass-2 depths.
 """
 import json, math, os, subprocess, sys
@@ -25,6 +31,7 @@ E = 22000.0                          # N/mm2
 FLOOR2FLOOR = 2.80
 MIN_CLEAR = 2.20
 from ecp203 import shear_stress
+from beam_rebar import asRequired, fitBars
 VC = shear_stress(FCU)                # N/mm2, from tool/ecp203.py
 
 
@@ -49,9 +56,62 @@ def perBeam(fr):
     return out
 
 
-def dRequired(M):
-    """The effective depth a singly reinforced 250 mm section needs for M kNm."""
-    return math.sqrt(M * 1e6 / (KLIM * 0.67 * FCU * B))
+def worstM(fr, mark):
+    """The largest moment anywhere in a member, hogging or sagging, from the
+    frame's own end forces: the same quantity beam_rebar.py designs to."""
+    best = 0.0
+    for r in fr['beams']:
+        if r['mark'] != mark:
+            continue
+        L = r['L']
+        q = (r['vi'] + r['vj']) / L
+        best = max(best, abs(r['mi']), abs(r['mj']))
+        for k in range(41):
+            s_ = L * k / 40
+            best = max(best, abs(-(r['mi'] + r['vi'] * s_ - q * s_ * s_ / 2)))
+    return best
+
+
+def widthOf(geo_beams, mark):
+    """The width this member is built at, mm: what the drawing gives, unless the
+    steel does not fit in it - then the narrowest that does. The geometry carries
+    both numbers, so the sheet can print them side by side."""
+    for b in geo_beams:
+        if b['mark'] == mark:
+            return b.get('designedWidth', b['drawnWidth']) * 1000.0
+    return B
+
+
+def dRequired(M, b=B):
+    """The effective depth a singly reinforced section of width b needs for M kNm."""
+    return math.sqrt(M * 1e6 / (KLIM * 0.67 * FCU * b))
+
+
+def drawnWidth(geo_beams, mark):
+    """The width the drawing gives this member, mm, as the geometry recorded it."""
+    for b in geo_beams:
+        if b['mark'] == mark:
+            return round(b['drawnWidth'] * 1000.0)
+    return int(B)
+
+
+WIDTHS = (150, 200, 250, 300)      # mm, the widths this repo will build at
+
+
+def widthFor(M, d, drawn_mm):
+    """The narrowest width, at or above the drawn one, that carries M in one
+    layer: the drawn width itself when it can, otherwise the first of WIDTHS
+    above it. None when even 300 mm needs compression steel."""
+    for w in [drawn_mm] + [w for w in WIDTHS if w > drawn_mm]:
+        As = asRequired(M, d, float(w))
+        if As is None:
+            continue                       # K over the limit: needs a wider web
+        # one bar in a layer counts: a 120 mm web leaves 24 mm clear between
+        # links, which is one bar and no more, so a two-bar minimum would widen
+        # every member instead of the ones the steel actually forces
+        if fitBars(As, float(w), minimum=1)['ok']:
+            return w, As
+    return None, None
 
 
 def main():
@@ -66,6 +126,8 @@ def main():
     # different depths depending on how many times the tool had been run.
     floor_h = {m: max(300, int(math.ceil((drawn[m] * 1000.0 / 12.0) / 50.0) * 50)) for m in drawn}
     depths = dict(floor_h)
+    widths = {m: drawnWidth(geo0['beams'], m) for m in drawn}
+    widthHistory = []
     seen = []
     hist = []
     iters = 0
@@ -78,27 +140,46 @@ def main():
         iters += 1
         new = {}
         for m in b2:
-            need = max(dRequired(b2[m]['M']) + DEDUCT, floor_h.get(m, 300))
+            need = max(dRequired(b2[m]['M'], widthOf(geo0['beams'], m)) + DEDUCT, floor_h.get(m, 300))
             new[m] = int(math.ceil(need / 50.0) * 50)
+        # the width each member needs at the depth just found, from the same
+        # moments; it only ever grows, so the loop cannot flip between two sets
+        # recomputed from scratch at the depth just found, not carried forward:
+        # a width fixed on the first pass, while every beam was still 300 mm deep,
+        # would stay wide for ever
+        widthNew = {}
+        for m in b2:
+            w, _ = widthFor(worstM(p2, m), new[m] - DEDUCT, drawnWidth(geo0['beams'], m))
+            widthNew[m] = widths[m] if w is None else w
+        widthMoved = sum(1 for m in widthNew if widthNew[m] != widths.get(m))
+        widths = widthNew
+        # publish the widths before the next frame run, so the self weight the
+        # frame sees is the width this iteration decided
+        json.dump(dict(iter=iters, rows=[dict(mark=m, drawnWidth=drawnWidth(geo0['beams'], m),
+                                              designedWidth=int(widths[m])) for m in widths]),
+                  open(os.path.join(DOCS, 'beam_widths.json'), 'w'), indent=1)
+        widthHistory.append(dict(iter=iters, widthMoved=widthMoved,
+                                 widened=sum(1 for m in widths if widths[m] > drawnWidth(geo0['beams'], m))))
         hist.append(dict(iter=iters, moved=sum(1 for m in new if new[m] != depths.get(m)),
-                         maxK=round(max(b2[m]['M'] * 1e6 / (0.67 * FCU * B * (depths[m] - DEDUCT) ** 2)
+                         maxK=round(max(b2[m]['M'] * 1e6 / (0.67 * FCU * widths[m] * (depths[m] - DEDUCT) ** 2)
                                         for m in b2), 3)))
-        if new == depths:
+        if new == depths and widthMoved == 0:
             converged = 'fixed point'
             break
-        if new in seen:
+        if (tuple(sorted(new.items())), tuple(sorted(widthNew.items()))) in seen:
             # the depth map can oscillate between two sets when a beam's moment
             # rises and falls with its own depth; take the deeper of the pair so
             # the answer is on the safe side and run once more at that
             depths = {m: max(depths.get(m, 300), new[m]) for m in new}
+            widths = {m: max(widths.get(m, 120), widthNew[m]) for m in widthNew}
             override = {m: v / 1000.0 for m, v in depths.items()}
             json.dump(override, open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
             p2 = run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json')
             b2 = perBeam(p2)
             iters += 1
-            converged = 'cycle, deeper set taken'
+            converged = 'cycle, deeper and wider set taken'
             break
-        seen.append(dict(depths))
+        seen.append((tuple(sorted(depths.items())), tuple(sorted(widths.items()))))
         depths = new
     if not converged:
         converged = f'stopped after {iters} iterations without settling'
@@ -114,10 +195,11 @@ def main():
         a = b2[m]
         h = depths[m]
         d = h - DEDUCT
-        K = a['M'] * 1e6 / (0.67 * FCU * B * d * d)
+        bw = float(widths[m])
+        K = a['M'] * 1e6 / (0.67 * FCU * bw * d * d)
         # deflection from the service end moments and the service load
         mem = [r for r in sv['beams'] if r['mark'] == m]
-        ig = B * h ** 3 / 12 / 1e12                              # m4
+        ig = bw * h ** 3 / 12 / 1e12                              # m4
         ei = E * 1000 * ig * 0.5                                 # kN.m2, cracked
         eif = E * 1000 * ig
         best = None
@@ -132,7 +214,7 @@ def main():
             if best is None or dl > best[0]:
                 best = (dl, dg, L, w)
         delta, delta_gross, L, w = best
-        v = a['V'] * 1000 / (B * d)                              # N/mm2
+        v = a['V'] * 1000 / (bw * d)                              # N/mm2
         clear = FLOOR2FLOOR - h / 1000.0
         # links: 2 legs T8
         asv = 2 * math.pi * 8 ** 2 / 4
@@ -140,14 +222,14 @@ def main():
             s_req = 200.0
             note = 'concrete alone'
         else:
-            asv_s = (v - VC) * B / (0.87 * FY)                   # mm2/mm
+            asv_s = (v - VC) * bw / (0.87 * FY)                   # mm2/mm
             s_req = asv / asv_s
             note = 'links carry the rest'
         s_take = min(200.0, math.floor(s_req / 25.0) * 25.0)
         rows.append(dict(mark=m, level=a['level'], L=round(L, 2), M=round(a['M'], 1),
                          V=round(a['V'], 1), h=depths[m], d=round(d, 0),
                          hDrawn=round(D('loads_design.json') and [r for r in D('loads_design.json') if r['mark']==m][0]['hGiven']*1000, 0),
-                         hRequired=round(dRequired(a['M']) + DEDUCT, 0),
+                         hRequired=round(dRequired(a['M'], bw) + DEDUCT, 0), width=round(bw, 0),
                          K=round(K, 3), delta_mm=round(delta * 1000, 1),
                          deltaGross_mm=round(delta_gross * 1000, 1),
                          spanOver=(round(L / delta, 0) if delta > 5e-5 else None),
@@ -169,6 +251,22 @@ def main():
     out['B19'] = band
     json.dump(out, open(os.path.join(DOCS, 'beam_schedule.json'), 'w'), indent=1)
 
+    # The width table on its own: what the drawing gives, what the steel needs,
+    # and the area that forced the change. Every other tool reads this rather
+    # than deciding a width of its own.
+    wrows = []
+    for m in sorted(b2, key=lambda k: int(k[1:])):
+        drawn_mm = drawnWidth(geo['beams'], m)
+        As = asRequired(worstM(D('frame3d_pass2.json'), m), depths[m] - DEDUCT, float(widths[m])) or 0.0
+        wrows.append(dict(mark=m, drawnWidth=drawn_mm, designedWidth=int(widths[m]),
+                          asRequired=round(As, 0),
+                          bars=fitBars(As, float(widths[m]), minimum=1) if As else None,
+                          widened=int(widths[m]) > drawn_mm,
+                          K=round(b2[m]['M'] * 1e6 / (0.67 * FCU * widths[m] * (depths[m] - DEDUCT) ** 2), 3)))
+    json.dump(dict(converged=converged, iterations=iters, log=hist, widthLog=widthHistory,
+                   params=dict(cover=COVER, link=LINK, widths=list(WIDTHS), fcu=FCU, fy=FY),
+                   rows=wrows), open(os.path.join(DOCS, 'beam_widths.json'), 'w'), indent=1)
+
     print(f'{"beam":5s} {"L":>5s} {"M":>7s} {"h req":>6s} {"h":>5s} {"K":>6s} '
           f'{"def":>7s} {"L/n":>6s} {"clear":>6s} {"v":>5s} {"links":>6s}')
     for r in rows:
@@ -176,6 +274,12 @@ def main():
         print(f'{r["mark"]:5s} {r["L"]:5.2f} {r["M"]:7.1f} {r["hRequired"]:6.0f} {r["h"]:5d} '
               f'{r["K"]:6.3f} {r["delta_mm"]:7.1f} {so:>6s} {r["clear"]:6.2f} '
               f'{r["v"]:5.2f} {r["links"]:6d}')
+    wide = [r for r in wrows if r['widened']]
+    print(f'widths: {len(wide)} of {len(wrows)} members widened; converged {converged} '
+          f'after {iters} iterations')
+    for r in wide:
+        print(f'  {r["mark"]:4s} drawn {r["drawnWidth"]} -> designed {r["designedWidth"]} mm, '
+              f'As {r["asRequired"]:.0f} mm2')
     over = [r for r in rows if r['clear'] < MIN_CLEAR]
     print(f'\nbeams below {MIN_CLEAR} m clear: {len(over)}')
     for r in over:

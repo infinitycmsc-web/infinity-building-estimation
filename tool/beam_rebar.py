@@ -43,13 +43,15 @@ def asRequired(M, d, b=B):
 
 
 def fitBars(As, b=B, minimum=2):
-    """The lightest arrangement that carries As inside one layer of the drawn
-    width: fewest bars first, then the smaller diameter."""
+    """The lightest arrangement that carries As inside one layer of width b:
+    fewest bars first, then the smaller diameter. The clear width between links
+    is b - 2 cover - 2 link, so a wider member holds more bars."""
+    clearw = b - 2 * COVER - 2 * LINK
     best = None
     for dia in DIAS:
         n = minimum
         while n <= 8:
-            if n * dia + (n - 1) * max(25.0, dia) > CLEARW:
+            if n * dia + (n - 1) * max(25.0, dia) > clearw:
                 break
             a = n * math.pi * dia ** 2 / 4
             if a >= As:
@@ -62,7 +64,7 @@ def fitBars(As, b=B, minimum=2):
         # two layers: take the largest that fits one layer and say so
         for dia in reversed(DIAS):
             n = minimum
-            while n * dia + (n - 1) * max(25.0, dia) <= CLEARW:
+            while n * dia + (n - 1) * max(25.0, dia) <= clearw:
                 n += 1
             n -= 1
             a = n * math.pi * dia ** 2 / 4
@@ -79,6 +81,12 @@ def main():
     fr = D('frame3d_pass2.json')
     geo = D('plan_geometry.json')
     beamByMark = {b['mark']: b for b in geo['beams']}
+    # the width each member is built at, from the depth/width loop; a member the
+    # loop has not reported keeps the width the drawing gives
+    wf = os.path.join(DOCS, 'beam_widths.json')
+    widths = {}
+    if os.path.exists(wf):
+        widths = {r['mark']: r['designedWidth'] for r in json.load(open(wf))['rows']}
     cols = D('raft_columns.json')['columns']
     cont = D('continuity_list.json')
     state = {}
@@ -109,15 +117,18 @@ def main():
         sag = max(e['sag'] for e in ends)
         V = max(e['v'] for e in ends)
         Lmax = max(e['L'] for e in ends)
-        asTopI = asRequired(hi, d); asTopJ = asRequired(hj, d); asBot = asRequired(sag, d)
-        minSteel = max(MINRATIO * B * d, 1.3 * max(asTopI or 0, asTopJ or 0, asBot or 0))
+        bw = widths.get(m, B)          # the width this member is built at, mm
+        asTopI = asRequired(hi, d, bw); asTopJ = asRequired(hj, d, bw); asBot = asRequired(sag, d, bw)
+        minSteel = max(MINRATIO * bw * d, 1.3 * max(asTopI or 0, asTopJ or 0, asBot or 0))
         def take(a):
             if a is None:
                 return None
-            return max(a, MINRATIO * B * d, 1.3 * a)
-        ti = fitBars(take(asTopI) if asTopI is not None else 9999)
-        tj = fitBars(take(asTopJ) if asTopJ is not None else 9999)
-        bo = fitBars(take(asBot) if asBot is not None else 9999)
+            return max(a, MINRATIO * bw * d, 1.3 * a)
+        # a 120 mm web leaves 24 mm clear between links: one bar, never two
+        nmin = 1 if bw <= 150 else 2
+        ti = fitBars(take(asTopI) if asTopI is not None else 9999, bw, nmin)
+        tj = fitBars(take(asTopJ) if asTopJ is not None else 9999, bw, nmin)
+        bo = fitBars(take(asBot) if asBot is not None else 9999, bw, nmin)
         # anchorage: the length available past the face of the support
         bm = beamByMark[m]
         st = state.get(m, [])
@@ -147,7 +158,7 @@ def main():
                         topI=f"{ti['n']}T{ti['dia']}", topJ=f"{tj['n']}T{tj['dia']}",
                         bot=f"{bo['n']}T{bo['dia']}",
                         asTopI=round(ti['asProv'], 0), asTopJ=round(tj['asProv'], 0),
-                        asBot=round(bo['asProv'], 0), minSteel=round(MINRATIO * B * d, 0),
+                        asBot=round(bo['asProv'], 0), minSteel=round(MINRATIO * bw * d, 0),
                         links=row['links'], v=row['v'],
                         anchor=anchor, ldTop=ldTop, ldBot=ldBot,
                         hook=bool(hooks), availMin=min([a['avail'] for a in anchor], default=0),

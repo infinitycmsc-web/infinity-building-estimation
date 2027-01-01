@@ -1,23 +1,23 @@
 {
- "work": "/tmp/chain6",
- "seconds": 50.5,
+ "work": "/tmp/wid5",
+ "seconds": 92.5,
  "steps": [
   {
    "step": "frame3d",
    "ok": true,
-   "seconds": 7.5,
+   "seconds": 6.7,
    "output": [
     "",
-    "written /tmp/chain6/frame3d.json",
-    "shaft base reaction 3727.2 kN axial"
+    "written /tmp/wid5/frame3d.json",
+    "shaft base reaction 3709.8 kN axial"
    ]
   },
   {
    "step": "beam_depths",
    "ok": true,
-   "seconds": 25.7,
+   "seconds": 67.0,
    "output": [
-    "beams below 2.2 m clear: 0",
+    "  B49: h 650 mm, clear 2.15 m",
     "links closer than 200: 0",
     "deflection over L/250 at 0.5 EI: 0"
    ]
@@ -25,11 +25,11 @@
   {
    "step": "frame3d_final",
    "ok": true,
-   "seconds": 6.3,
+   "seconds": 6.8,
    "output": [
     "",
-    "written /tmp/chain6/frame3d.json",
-    "shaft base reaction 3727.2 kN axial"
+    "written /tmp/wid5/frame3d.json",
+    "shaft base reaction 3904.3 kN axial"
    ]
   },
   {
@@ -37,9 +37,9 @@
    "ok": true,
    "seconds": 0.0,
    "output": [
-    "B49    300  242    32.6   -11.8    12.1    2T19    2T12    2T12  0.52   200",
-    "",
-    "members whose steel does not fit one layer: 0"
+    "  B38 1T16 0T0 1T19 hi 25.4 sag 32.5",
+    "  B46 1T12 0T0 1T12 hi -1.9 sag 3.2",
+    "  B51 1T16 0T0 1T16 hi -1.2 sag 1.6"
    ]
   },
   {
@@ -65,11 +65,11 @@
   {
    "step": "frame3d_service",
    "ok": true,
-   "seconds": 6.3,
+   "seconds": 6.7,
    "output": [
     "",
-    "written /tmp/chain6/frame3d_service.json",
-    "shaft base reaction 2619.1 kN axial"
+    "written /tmp/wid5/frame3d_service.json",
+    "shaft base reaction 2744.4 kN axial"
    ]
   },
   {
@@ -77,9 +77,9 @@
    "ok": true,
    "seconds": 0.0,
    "output": [
-    "pressure 109.93 kPa, pMax 120.3 pMin 99.6 against 156.9 allowed",
-    "worst C16 1350x300 1772 kN service, 2544 factored against a punching cap of 2377 kN at d 634 mm = 1.070",
-    "top: [('C16', 1772), ('C27', 1690), ('C28', 1668), ('C6', 1526), ('C7', 1386), ('C17', 1345)]"
+    "pressure 112.50 kPa, pMax 122.5 pMin 102.5 against 156.9 allowed",
+    "worst C28 1350x350 1710 kN service, 2454 factored against a punching cap of 2375 kN at d 634 mm = 1.033",
+    "top: [('C28', 1710), ('C27', 1696), ('C16', 1665), ('C6', 1586), ('C19', 1483), ('C9', 1472)]"
    ]
   },
   {
@@ -87,9 +87,9 @@
    "ok": true,
    "seconds": 0.1,
    "output": [
-    "  R2 top mesh, both ways                        M   20.3  As  1050 mm2/m",
-    "  R3 additional bottom, column strip            M   26.2  As  1050 mm2/m",
-    "  R4 additional top, column strip over columns  M   60.8  As  1050 mm2/m"
+    "  R2 top mesh, both ways                        M   20.7  As  1050 mm2/m",
+    "  R3 additional bottom, column strip            M   26.8  As  1050 mm2/m",
+    "  R4 additional top, column strip over columns  M   62.2  As  1050 mm2/m"
    ]
   },
   {
@@ -105,9 +105,9 @@
   {
    "step": "sheet_raft",
    "ok": true,
-   "seconds": 0.7,
+   "seconds": 0.6,
    "output": [
-    "saved /tmp/chain6/raft_rebar.png p700 0.699 p750 0.626"
+    "saved /tmp/wid5/raft_rebar.png p700 0.693 p750 0.62"
    ]
   },
   {
@@ -121,9 +121,9 @@
   {
    "step": "sheet_beam_schedule",
    "ok": true,
-   "seconds": 0.7,
+   "seconds": 1.4,
    "output": [
-    "saved /tmp/chain6/beam_schedule.png"
+    "saved /tmp/wid5/beam_schedule.png"
    ]
   },
   {
@@ -131,65 +131,43 @@
    "ok": true,
    "seconds": 0.9,
    "output": [
-    "saved /tmp/chain6/beam_rebar.png types 28"
+    "saved /tmp/wid5/beam_rebar.png types 43"
    ]
   },
   {
    "step": "sheet_flat_slab",
    "ok": true,
-   "seconds": 0.6,
+   "seconds": 0.7,
    "output": [
-    "saved /tmp/chain6/flat_slab_plan.png"
+    "saved /tmp/wid5/flat_slab_plan.png"
    ]
   },
   {
    "step": "sheet_slab_rebar",
    "ok": true,
-   "seconds": 0.6,
+   "seconds": 0.7,
    "output": [
-    "saved /tmp/chain6/slab_rebar.png 24 panels"
+    "saved /tmp/wid5/slab_rebar.png 24 panels"
    ]
   }
  ],
  "json": [
-  "bar_fit.json",
   "beam_depths.json",
-  "beam_dist.json",
   "beam_rebar.json",
   "beam_schedule.json",
-  "beam_sheet.json",
-  "beam_sheet_delivered.json",
-  "beam_sheet_ready.json",
-  "clearance.json",
+  "beam_widths.json",
   "column_bars_table.json",
   "continuity_list.json",
-  "fitted_25_6.json",
-  "fitted_40_8.json",
   "flat_punching.json",
   "flat_slab.json",
-  "footing_table.json",
   "frame3d.json",
   "frame3d_pass2.json",
   "frame3d_service.json",
   "frame3d_service2.json",
-  "junctions.json",
   "loads_design.json",
-  "manifest.json",
-  "model_dxf_check.json",
-  "panel_edges.json",
-  "panel_edges2.json",
-  "panel_methods.json",
-  "panel_rows.json",
-  "panel_sides.json",
-  "panel_snapshot_before.json",
   "plan_geometry.json",
-  "raft.json",
   "raft_columns.json",
   "raft_ddm.json",
-  "raft_new.json",
-  "raft_strips.json",
-  "ring_table.json",
-  "runs.json",
   "slab_design.json"
  ],
  "sheets": [
@@ -202,11 +180,11 @@
  ],
  "headlines": {
   "frame": {
-   "applied": 47042.2,
-   "reactions": 47042.2,
-   "outOfBalance": 1.8917489796876907e-10,
+   "applied": 48115.2,
+   "reactions": 48115.2,
+   "outOfBalance": 1.382431946694851e-10,
    "columns": 29,
-   "beams": 50
+   "beams": 49
   },
   "columns": {
    "checked": 29,
@@ -214,16 +192,16 @@
    "worst": "C9"
   },
   "beams": {
-   "rows": 47,
-   "deepest": 500,
-   "deflectionOver": 39
+   "rows": 48,
+   "deepest": 850,
+   "deflectionOver": 38
   },
   "raft": {
-   "service": 32805.7,
-   "pressure": 109.93,
-   "pMax": 120.3,
+   "service": 33572.5,
+   "pressure": 112.5,
+   "pMax": 122.5,
    "allowed": 156.9,
-   "punchRatio": 1.07,
+   "punchRatio": 1.033,
    "marks": [
     [
      "R1",
