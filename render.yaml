@@ -1,0 +1,24 @@
+# Render blueprint: one free web service running the analysis chain.
+# The app starts a job and polls it, so no request is long; see main.py.
+services:
+  - type: web
+    name: infinity-analysis
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: PLAN_DROP_UNRESOLVED
+        value: "1"
+      # matplotlib writes a font cache on first use; the free filesystem is wiped
+      # on every restart, so point it at the run's own temporary directory instead
+      # of a home directory that may not exist
+      - key: MPLCONFIGDIR
+        value: /tmp/mpl
+      # the app polls a job rather than holding a request open, so nothing here
+      # depends on a long HTTP timeout
+      - key: PYTHONUNBUFFERED
+        value: "1"
