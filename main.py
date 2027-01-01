@@ -3,6 +3,8 @@ import sys
 import tempfile
 from pathlib import Path
 from uuid import uuid4
+import threading
+import time
 
 from fastapi import FastAPI, HTTPException, File, UploadFile
 from fastapi.responses import FileResponse
@@ -94,6 +96,78 @@ async def analyse_dxf(
     return dict(run_id=run_id, seconds=man['seconds'], headlines=man['headlines'],
                 sheets=man['sheets'], steps=man['steps'],
                 sheet_urls={s: f"/api/analyse-dxf/{run_id}/{s}" for s in man['sheets']})
+
+
+# The chain takes about 90 seconds on one core, and a free host gives a tenth of
+# a core, so the work cannot live inside the HTTP request: it runs as a job the
+# app starts and then asks about. Nothing about the analysis changes - the same
+# plan_chain.run, in the same work directory, with the same manifest.
+JOBS = {}
+
+
+def _run_job(run_id, work):
+    job = JOBS[run_id]
+    try:
+        man = plan_chain.run(str(work), seed=None)
+        job.update(state='done', seconds=man['seconds'], headlines=man['headlines'],
+                   sheets=man['sheets'], steps=man['steps'],
+                   sheet_urls={s: f"/api/analyse-dxf/{run_id}/{s}" for s in man['sheets']})
+    except plan_chain.PlanError as exc:
+        job.update(state='failed', error=str(exc))
+    except Exception as exc:                       # never leave a job spinning for ever
+        job.update(state='failed', error=f'{type(exc).__name__}: {exc}')
+    finally:
+        job['finished'] = time.time()
+
+
+@app.post("/api/analyse-dxf/start")
+async def analyse_dxf_start(
+        plan_geometry: UploadFile = File(...),
+        continuity_list: UploadFile = File(...),
+        raft_columns: UploadFile = File(...),
+        loads_design: UploadFile = File(...),
+        column_bars_table: UploadFile = File(...)):
+    """Accept the five inputs, start the chain in the background, answer at once."""
+    if plan_chain is None:
+        raise HTTPException(503, "the analysis chain is not available on this server")
+    uploads = dict(plan_geometry=plan_geometry, continuity_list=continuity_list,
+                   raft_columns=raft_columns, loads_design=loads_design,
+                   column_bars_table=column_bars_table)
+    run_id = uuid4().hex
+    work = RUNS / run_id
+    work.mkdir(parents=True, exist_ok=True)
+    for field, name in INPUTS:
+        data = await uploads[field].read()
+        try:
+            json.loads(data)
+        except Exception:
+            raise HTTPException(400, f"{name} is not JSON")
+        (work / name).write_bytes(data)
+    JOBS[run_id] = dict(state='running', started=time.time(), work=str(work))
+    threading.Thread(target=_run_job, args=(run_id, work), daemon=True).start()
+    return dict(run_id=run_id, state='running',
+                status_url=f"/api/analyse-dxf/{run_id}/status")
+
+
+@app.get("/api/analyse-dxf/{run_id}/status")
+def analyse_dxf_status(run_id: str):
+    """What the app polls: the state, how long it has been running, and on success
+    the sheets it can fetch. On failure the reason, in the chain's own words."""
+    job = JOBS.get(run_id)
+    if job is None:
+        man = RUNS / run_id / 'manifest.json'
+        if man.exists():                       # a run from before a restart
+            m = json.loads(man.read_text())
+            return dict(run_id=run_id, state='done', seconds=m['seconds'],
+                        headlines=m['headlines'], sheets=m['sheets'],
+                        sheet_urls={s: f"/api/analyse-dxf/{run_id}/{s}" for s in m['sheets']})
+        raise HTTPException(404, "no such run")
+    out = dict(run_id=run_id, state=job['state'],
+               elapsed=round((job.get('finished') or time.time()) - job['started'], 1))
+    for k in ('seconds', 'headlines', 'sheets', 'sheet_urls', 'steps', 'error'):
+        if k in job:
+            out[k] = job[k]
+    return out
 
 
 @app.get("/api/analyse-dxf/{run_id}/{name}")
