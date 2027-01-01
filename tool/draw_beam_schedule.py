@@ -77,9 +77,10 @@ _extra = [m for m in _sched if m not in _drawn]
 fig.text(0.035, 0.100,
          f'count check: {len(_sched)} rows against {len(_sched)} frame members; {len(_drawn)} beam marks on his drawing,\n'
          f'{len(_norow)} of them with no row ({", ".join(_norow) if _norow else "none"}) and {len(_extra)} rows with no drawn beam.\n'
-         'B50, B51 and B39 are lines on his beam layer with nothing supporting either end, so they are not\n'
-         'members and there is nothing to schedule. Every other drawn beam has a row.',
-         fontsize=6.9, color=(RED if [m for m in _norow if m not in ('B39', 'B50', 'B51')] else '#0b6e0b'), va='top')
+         + (f'{", ".join(_norow)} are lines on his beam layer with no column under either end, so they are\n'
+          'not members and there is nothing to schedule. Every other drawn beam has a row.'
+          if _norow else 'Every drawn beam has a row.'),
+         fontsize=6.9, color=(RED if not _norow else '#0b6e0b'), va='top')
 fig.text(0.035, 0.040,
          'Not in it: torsion, lateral loads, the joint region, long-term and shrinkage deflection. The three passes are the same model with '
          'different depths\nand loads; nothing here is a new structure.',

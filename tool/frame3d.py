@@ -31,13 +31,8 @@ CHOICES = dict(
 
 # ------------------------------------------------------------------ geometry
 cols = D('raft_columns.json')['columns']
-# C30 and C31 are not columns. They come from closed polylines on layer 0s12,
-# the slab layer, that fall inside the reader's column size range: 1.008 x 1.202
-# at 34.674,26.419 and 1.083 x 1.103 at 31.433,13.870. Every real column on this
-# plan is on 0cols, and 0cols holds 30 entities of which two are the same
-# rectangle a millimetre apart, so there are 29 columns, not 31.
-PHANTOM = {'C30', 'C31'}
-cols = [c for c in cols if c['mark'] not in PHANTOM]
+# The column list is whatever the reader gated: a column-shaped closed polyline on
+# the slab layer is not a column there, and nothing here keys on a mark name.
 geo = D('plan_geometry.json')
 beams = geo['beams']
 slabs = geo['slabs']
@@ -95,6 +90,8 @@ def key(x, y):
     return (round(x, 3), round(y, 3))
 
 supportsOf = {}   # mark -> list of dicts along the member: s, x, y, kind, holds
+checks = []       # every column support, with the face check that allowed it
+unresolved = []   # supports the drawing names but no column face holds
 for mark, rows in supportRows.items():
     b = beamByMark[mark]
     ux, uy, L = beamDir(b)
@@ -105,18 +102,35 @@ for mark, rows in supportRows.items():
         kind = r['support']
         holds = ''
         if kind == 'column':
-            # snap to the column whose face this end lands on: nearest centre
-            best, bd = None, 1e9
+            # A support point is a column support only if a column's FACE holds
+            # it. Snapping to the nearest centre regardless of distance put load
+            # into columns that are not there: on plan3 nine points landed 0.97
+            # to 1.96 m from the centre of a column whose face reaches 0.6 to
+            # 0.7 m, and the run carried them anyway. A point outside every face
+            # is unresolved: it is named here and the run stops.
+            holder, hd, hout = None, 1e9, 1e9
             for c in cols:
-                d = math.hypot(c['cx'] - x, c['cy'] - y)
-                if d < bd:
-                    best, bd = c, d
-            # a column face is at most half its diagonal from the centre
-            half = 0.5 * math.hypot(best['b'], best['t']) / 1000.0
-            if bd > half + 0.25:
-                warn.append(f'{mark} s={s:.3f}: column support {bd:.2f} m from '
-                            f'{best["mark"]} centre, face is {half:.2f} m out')
-            holds = best['mark']
+                dx, dy = x - c['cx'], y - c['cy']
+                hb, ht = c['b'] / 2000.0, c['t'] / 2000.0
+                if int(c.get('rot', 0)) % 180 == 90:
+                    hb, ht = ht, hb
+                d = math.hypot(dx, dy)
+                out = max(abs(dx) - hb, abs(dy) - ht)
+                if d < hd:
+                    holder, hd, hout = c, d, out
+                if out <= 0.005:                     # inside the face, 5 mm slack
+                    holder, hd, hout = c, d, out
+                    break
+            checks.append(dict(mark=mark, station=round(s, 3),
+                               column=holder['mark'], distance=round(hd, 3),
+                               outsideFace=round(max(hout, 0.0), 3),
+                               inside=bool(hout <= 0.005)))
+            if hout > 0.005:
+                unresolved.append(
+                    f'{mark} at {s:.3f} m: column support named, but the nearest '
+                    f'column {holder["mark"]} is {hd:.2f} m from its centre and '
+                    f'its face is {hout:.2f} m short of the point')
+            holds = holder['mark']
         elif kind == 'beam':
             sb, sd, st = supportingBeam(mark, x, y)
             holds = sb['mark']
@@ -138,6 +152,17 @@ for mark, pts in supportsOf.items():
     _, _, L = beamDir(b)
     if not pts or pts[0]['s'] > 0.02 or pts[-1]['s'] < L - 0.02:
         warn.append(f'{mark}: support list does not reach both ends ({pts[0]["s"]:.2f}, {pts[-1]["s"]:.2f} of {L:.2f})')
+
+# Nothing is solved while a support the drawing names has no column under it.
+# A frame that carries a point at a column two metres away is worse than a run
+# that refuses, because the sheet cannot show what the model did.
+if unresolved:
+    print('UNRESOLVED SUPPORTS - no column face holds these points:', file=sys.stderr)
+    for u in unresolved:
+        print('  ' + u, file=sys.stderr)
+    print('The drawing names a column support where no column is. Nothing is '
+          'solved. Answer the drawing question, then run again.', file=sys.stderr)
+    sys.exit(2)
 
 if __name__ == '__main__':
     from collections import Counter
@@ -232,7 +257,7 @@ if __name__ == '__main__':
     print(f'beam line load total {tot:9.1f} kN  (factored, per floor)')
     print(f'tributary area carried by the beam grid {area:7.1f} m2 of the 280.3 m2 footprint')
     print('thicknesses used:', sorted({loads[m]['t'] for m in loads}))
-    for m in ['B2','B4','B6','B31','B50']:
+    for m in sorted(beamByMark)[:5]:
         print(m, {k: (round(v,2) if isinstance(v,float) else v) for k,v in loads[m].items()})
     print('tributary oddities:', {m:trib[m] for m in trib if trib[m]['note']})
 
@@ -700,7 +725,10 @@ def writeJson(cf, bf, rows):
         choices=CHOICES,
         model=dict(nodes=len(nodes), members=len(members), dof=6 * len(nodes),
                    storeys=LEVELS, height=H,
-                   columns=len(cols), beams=len(beams), phantomRemoved=sorted(PHANTOM),
+                   columns=len(cols), beams=len(beams),
+                   supportChecks=dict(column=len(checks),
+                                      outsideFace=sum(1 for c in checks if not c['inside']),
+                                      list=checks),
                    shaft=dict(x=SHAFT['x'], y=SHAFT['y'], bx=SHAFT['bx'], by=SHAFT['by'],
                               t=SHAFT['t'], area=SHAFT['area'], ix=SHAFT['ix'], iy=SHAFT['iy'])),
         baseReactions={r['mark']: float(r['ni']) for r in cf if r['level'] == 0},

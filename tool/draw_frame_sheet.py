@@ -153,6 +153,18 @@ fig.text(0.06, 0.122,
          fontsize=7.0, color=MUT, va='top')
 fig.text(0.06, 0.075,
          'The check behind it', fontsize=8.6, fontweight='bold', color=INK)
+_sc = frame.get('supportChecks')
+if _sc:
+    _col = _sc['column']
+    _out = _sc['outsideFace']
+    _worst = max(_sc['list'], key=lambda c: c['outsideFace']) if _sc['list'] else None
+    _line = (f'Every one of the {_col} column supports sits inside its column face - '
+             f'none was moved onto a column it does not touch' if _out == 0 else
+             f'{_out} of {_col} column supports sit outside their column face: '
+             + ', '.join(f'{c["mark"]} at {c["station"]:.2f} m {c["outsideFace"]:.2f} m out'
+                         for c in _sc['list'] if not c['inside']))
+    fig.text(0.06, 0.088, _line, fontsize=7.0, color=(GREEN if _out == 0 else RED), va='top')
+
 fig.text(0.06, 0.062,
          f'Applied {frame["equilibrium"]["applied"]:,.1f} kN factored, reactions '
          f'{frame["equilibrium"]["reactions"]:,.1f} kN, out of balance '

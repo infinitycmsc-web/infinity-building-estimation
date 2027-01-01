@@ -12,7 +12,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
-PHANTOM = {'C30', 'C31'}
 
 d = D('raft_columns.json')
 svc = D('frame3d_service.json')
@@ -23,7 +22,7 @@ shaftN = sum(r['f'][0] for r in [] ) if False else None
 # the shaft's own service base reaction: total applied less the column bases
 shaftN = svc['equilibrium']['applied'] - sum(base.values())
 
-cols = [c for c in d['columns'] if c['mark'] not in PHANTOM]
+cols = d['columns']
 missing = [c['mark'] for c in cols if c['mark'] not in base]
 assert not missing, missing
 for c in cols:
