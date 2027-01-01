@@ -329,10 +329,15 @@ The schedule now carries 47 rows for 47 members. Three of his 50 beam marks stil
 have no row - B39, B50, B51 - and all three are LINES ON LAYER 0b12, not polygon
 edges: B50 and B51 are the left edges of the same two rectangles that produced
 C30 and C31, and B39 lies on the stair well edge. They have no support at either
-end, so they are not members. The reader is already layer-gated for beams
-(`_isBeamLayer` cannot match 0s12 or 0voids), so slab and void edges can never
-become beams; what it does not do is report a beam-layer line that ends up with
-no support. That is the gap to close.
+end, so they are not members. The reader was already layer-gated for beams (`_isBeamLayer` cannot match 0s12
+or 0voids), so slab and void edges never become beams. It was NOT layer-gated
+for columns: any column-shaped closed polyline became a column wherever it was
+drawn, which is how C30 and C31 got in. That is now fixed in lib/main.dart - a
+column-shaped rectangle on a slab layer is recorded as slab geometry and named
+in `unread` instead of becoming a column - and test/reader_layer_gate_test.dart
+holds the rule. On the fixture the reader now reports 29 columns, and the two
+rectangles appear in unread as "slab layer 0s12: 1.01 x 1.20 at 34.67,26.42 is
+slab geometry, not a column".
 
 ## What the DXF button does today
 
@@ -342,19 +347,17 @@ tool/ (frame3d, beam_schedule, beam_rebar, column_check, flat_slab,
 flat_punching, raft_loads, raft_ddm, slab_design), which is Python and produced
 every sheet delivered so far.
 
-Two artifacts the Python chain reads have no generator in the repo:
-docs/plan_geometry.json (columns, beams, slabs) and docs/continuity_list.json
-(every beam end and what holds it). Both were produced once, by the app's Dart
-reader and a one-off. Until a Python reader produces them, the app cannot run
-the real chain, and the DXF button cannot show the real sheets.
+The two artifacts the Python chain reads are both written by the app's own
+reader, through two dump tests, not by a separate Python reader:
+test/dump_plan_geometry_test.dart writes docs/plan_geometry.json and
+test/continuity_list_test.dart writes docs/continuity_list.json. So the app can
+already produce everything the chain needs; what is missing is the call.
 
 The wiring, in order:
-1. tool/read_plan.py - ezdxf, same classification as the Dart reader, writing
-   plan_geometry.json and continuity_list.json with the same marks. Verify it
-   reproduces 29 columns, 47 beams, 24 one-way panels and the same C and B marks
-   on the fixture before anything else uses it.
-2. tool/analyse_plan.py - the chain, in order, into one JSON.
-3. POST /api/analyse-dxf on the FastAPI service in main.py - upload, run in a
-   temp directory, return the JSON and the PNG paths.
-4. The app's DXF button posts the file and renders the returned sheets instead
-   of buildSheetsFromPlan.
+1. In the app, run the same two dumps from the DXF the user picked (not from a
+   fixture path) and keep the two JSONs in memory.
+2. POST them to /api/analyse-dxf on the FastAPI service in main.py, which runs
+   the chain in a temp directory and returns the JSON plus the rendered sheets.
+3. Render what comes back instead of buildSheetsFromPlan.
+
+None of this is started: the button still calls buildSheetsFromPlan.

@@ -4408,10 +4408,21 @@ DxfReport analyseDxf(String raw) {
 
   final colEnts = <DxfEnt>[];
   final wallEnts = <DxfEnt>[];
+  final slabShapedAsColumn = <DxfEnt>[];
   for (final p in parsed) {
     if (_isVoidLayer(p.layer) || _isAnnotationLayer(p.layer)) continue;
     if (colShaped(p)) {
-      colEnts.add(p);
+      // A column-shaped rectangle on a slab layer is slab geometry, not a
+      // column. C30 and C31 on his plan are exactly that - 1.008 x 1.202 and
+      // 1.083 x 1.103 closed polylines on 0s12 - and shape-first reading turned
+      // them into two phantom columns that carried 2,706 kN and governed the
+      // raft punching. The column layer is the only thing that makes a column;
+      // anything column-shaped elsewhere is reported, never silently adopted.
+      if (_isSlabLayer(p.layer)) {
+        slabShapedAsColumn.add(p);
+      } else {
+        colEnts.add(p);
+      }
     } else if (wallShaped(p) ||
         (_isWallLayer(p.layer) && p.type == 'LWPOLYLINE' && p.closed)) {
       wallEnts.add(p);
@@ -4687,7 +4698,10 @@ DxfReport analyseDxf(String raw) {
     unitsScale: scale,
     unitsInferred: inferred,
     unitsCode: insunits,
-    unread: unread.toSet().toList(),
+    unread: unread.toSet().toList()
+      ..addAll(slabShapedAsColumn.map((p) => 'slab layer ${p.layer}: '
+          '${p.w.toStringAsFixed(2)} x ${p.h.toStringAsFixed(2)} at '
+          '${p.cx.toStringAsFixed(2)},${p.cy.toStringAsFixed(2)} is slab geometry, not a column')),
   );
 }
 
