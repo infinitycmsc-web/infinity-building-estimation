@@ -17,10 +17,14 @@ OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 SLAB_EDGE, SLAB_TXT, SLAB_BAR = 'INF-SLAB-EDGE', 'INF-SLAB-TEXT', 'INF-SLAB-REBAR'
+SLAB_TOP, FLAT_TXT, PUNCH = 'INF-SLAB-TOP', 'INF-SLAB-FLAT', 'INF-SLAB-PUNCH'
 SEC, SCHED, NOTE = 'INF-SLAB-SECTION', 'INF-SLAB-SCHEDULE', 'INF-SLAB-NOTES'
 COL, BEAM = 'INF-COLUMN', 'INF-BEAM-OUTLINE'
-LAYERS = [(SLAB_EDGE, 8), (SLAB_BAR, 5), (SLAB_TXT, 7), (COL, 9), (BEAM, 9),
-          (SEC, 4), (SCHED, 7), (NOTE, 7)]
+LAYERS = [(SLAB_EDGE, 8), (SLAB_BAR, 5), (SLAB_TOP, 1), (SLAB_TXT, 7), (FLAT_TXT, 6),
+          (COL, 9), (BEAM, 9), (SEC, 4), (SCHED, 7), (NOTE, 7), (PUNCH, 7)]
+
+BAND = 4.0        # m: Ahmed's top steel band, 4 m long centred on the column (his voice note)
+BAND_HALF = BAND / 2.0
 
 COVER = 0.020
 
@@ -96,6 +100,11 @@ def main():
         seen[k] = True
         idx = match(bb)
         if idx is None:
+            # the 0s20 panel is a flat slab with its own design, not a panel with none
+            if sl['layer'] == '0s20':
+                placed.append((dict(mark='FS', t=sl['thickness'], s=0, flat=True), pts))
+                msp.add_lwpolyline(pts, close=True, dxfattribs={'layer': SLAB_EDGE})
+                continue
             undesigned.append((pts, sl, 'no design row'))
             msp.add_lwpolyline(pts, close=True, dxfattribs={'layer': SLAB_EDGE})
             cx = (bb[0] + bb[2]) / 2
@@ -125,6 +134,86 @@ def main():
                      dxfattribs={'layer': SLAB_TXT}).set_placement((cx - 0.35, cy + 0.05))
         msp.add_text(f"T{K['bar']:.0f}@{p['s']}", height=0.13,
                      dxfattribs={'layer': SLAB_TXT}).set_placement((cx - 0.35, cy - 0.25))
+
+    # ------------------------------------------------------------------ flat slab
+    # The 0s20 panel is a flat slab on its own design (flat_slab.json), not a panel in
+    # the schedule below. Its top steel is Ahmed's detail: a 4.0 m band centred on each
+    # column, both directions. Where the column spacings are under 4.0 m the bands from
+    # neighbouring columns meet, so that direction is a continuous mat and is drawn and
+    # worded as one.
+    fp = None
+    fs = None
+    fp_path = os.path.join(DOCS, 'flat_punching.json')
+    fs_path = os.path.join(DOCS, 'flat_slab.json')
+    if os.path.exists(fp_path):
+        fp = json.load(open(fp_path))
+    if os.path.exists(fs_path):
+        fs = json.load(open(fs_path))
+    flat_panels = [s for s in drawn if s['layer'] == '0s20']
+    flat_note = []
+    if flat_panels and fs:
+        fx = [q[0] for sl in flat_panels for q in sl['pts']]
+        fy = [q[1] for sl in flat_panels for q in sl['pts']]
+        fx0, fy0, fx1, fy1 = min(fx), min(fy), max(fx), max(fy)
+        colp = os.path.join(DOCS, 'raft_columns.json')
+        cols = {c['mark']: c for c in json.load(open(colp))['columns']} if os.path.exists(colp) else {}
+        marks = [r['mark'] for r in (fp['rows'] if fp else [])]
+        cx = sorted({round(cols[m]['cx'], 2) for m in marks if m in cols})
+        cy = sorted({round(cols[m]['cy'], 2) for m in marks if m in cols})
+
+        def runs(vals):
+            """column lines merged into runs whose 4 m bands meet"""
+            out = []
+            for v in vals:
+                if out and v - out[-1][1] < BAND:
+                    out[-1][1] = v
+                else:
+                    out.append([v, v])
+            return out
+
+        xr, yr = runs(cx), runs(cy)
+        for a, b in xr:
+            lo, hi = max(a - BAND_HALF, fx0), min(b + BAND_HALF, fx1)
+            msp.add_lwpolyline([(lo, fy0), (hi, fy0), (hi, fy1), (lo, fy1)],
+                               close=True, dxfattribs={'layer': SLAB_TOP})
+        for a, b in yr:
+            lo, hi = max(a - BAND_HALF, fy0), min(b + BAND_HALF, fy1)
+            msp.add_lwpolyline([(fx0, lo), (fx1, lo), (fx1, hi), (fx0, hi)],
+                               close=True, dxfattribs={'layer': SLAB_TOP})
+        cont_x = len(xr) < len(cx)
+        cont_y = len(yr) < len(cy)
+        msp.add_text(f"FLAT SLAB {fs['T']:.0f} mm", height=0.18,
+                     dxfattribs={'layer': FLAT_TXT}).set_placement(
+            ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 + 0.2))
+        msp.add_text(f"top {fs['extraAs']:.0f} mm2/m over columns", height=0.13,
+                     dxfattribs={'layer': FLAT_TXT}).set_placement(
+            ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 - 0.1))
+        flat_note = [
+            f"The 0s20 panel is a flat slab on its own design, not a panel of the schedule above:",
+            f"{fs['T']:.0f} mm thick, d {fs['dTop']:.0f} both ways, load {fs['W']:.1f} kN/m2 factored,",
+            f"bottom mesh {fs['meshBotAs']:.0f} mm2/m, top mesh {fs['meshTopAs']:.0f} mm2/m.",
+            f"The column strip is 2T16@250 both ways = 804 mm2/m against the {fs['extraAs']:.0f} mm2/m",
+            f"the design needs above the top mesh. The mesh is NOT counted toward that figure: the",
+            f"column-strip steel is additional to it, which is the conservative reading and the one",
+            f"the design used. A detailer who adds the two together will find more steel than required.",
+            f"The band is his: 4.0 m long, 2.0 m each side of the column centre, both directions.",
+        ]
+        if cont_x or cont_y:
+            flat_note += [f"Where the column lines are {BAND:.1f} m apart or closer the bands meet, so in that",
+                          f"direction the top steel is one CONTINUOUS MAT and not separate bands."]
+        if cont_x or cont_y:
+            flat_note.append(f"continuous in {'x' if cont_x else 'y'}"
+                             f"{' and y' if cont_x and cont_y else ''}, bands in the other direction.")
+        if fp:
+            worst = max(fp['rows'], key=lambda r: r['ratio225'])
+            drop = worst['drop275']
+            flat_note += [
+                f"Punching at {fs['T']:.0f} mm: the worst column {worst['mark']} carries {worst['N']:.0f} kN",
+                f"against a capacity of {worst['cap225']:.0f} kN - ratio {worst['ratio225']:.2f}. A uniform",
+                f"{fs['T']:.0f} mm slab does not work. With a 275 mm drop, h {drop['h']:.0f} and d {drop['d']:.0f},",
+                f"capacity {drop['cap']:.0f} kN, ratio {drop['ratio']:.2f}. The drops are part of the design;",
+                f"more top steel does not replace them.",
+            ]
 
     # ------------------------------------------------------------------ schedule
     xs0 = max(b['x2'] for b in geo['beams']) + 6.0
@@ -196,6 +285,7 @@ def main():
         bb = bbox(pts)
         lines.append(f"NOT DESIGNED: a {sl['layer']} polyline {bb[2]-bb[0]:.2f} x {bb[3]-bb[1]:.2f} m "
                      f"at ({bb[0]:.2f}, {bb[1]:.2f}) - {why}.")
+    lines += flat_note
     lines += ['Top steel over supports is NOT in this design. The panel design holds a bottom mesh',
               'and a span moment per panel; it holds no support moment, so no top steel can be',
               'printed from it. What is missing is the panel-to-panel continuity moments, and until',
