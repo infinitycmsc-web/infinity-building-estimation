@@ -538,6 +538,8 @@ def beamForces(ends):
         mark, lv = nm.split('@')[0], int(nm.split('@')[1].split('#')[0])
         f = res['f']
         out.append(dict(mark=mark, level=lv, name=nm, L=res['L'],
+                        x1=float(nodes[res['ni']][0]), y1=float(nodes[res['ni']][1]),
+                        x2=float(nodes[res['nj']][0]), y2=float(nodes[res['nj']][1]),
                         mi=f[4], mj=f[10], vi=f[2], vj=f[8], n=f[0]))
     return out
 
