@@ -243,3 +243,25 @@ holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the 
 - Still open and only his word settles them: B30, B40 and B51 continuity (the three the
   parent is asking him about). The list carries what the drawing shows; it does not invent
   a continuity his drawing does not draw.
+
+## The six "free ends" were the stair well, and the reader was blind to walls
+- Read straight out of the file with a parser that does not touch the app: the plan holds
+  157 entities, and the layer counts are exactly 0cols 60, 0b12 41, 0b25 12, 0wall 4,
+  0s12 16, 0s14 11, 0s20 2, 0voids 11. The reader reports the same 157 and the same eight
+  counts, with nothing unread. It is not losing entities.
+- There is a floor opening at 31.171..33.475 x 15.821..18.411 (2.304 x 2.590 m): the stair
+  well. Its left and right sides are two of the four 0wall lines. All six ends that the
+  continuity list called free land on that boundary at 0.000 m from a wall line, or on the
+  beam that frames it: B3 and B38 stop on the west wall, B10 and B9 start on the east wall,
+  B39 spans wall to wall. There is no cantilever in his plan.
+- The defect was the support test, not the drawing: it knew columns and beams and had no
+  wall in the model at all, even though the 0wall layer was counted. `DxfReport.walls` now
+  carries the wall segments and `wallDistance` is the test. With it the continuity list
+  settles at **41 continuous, 66 simple, 0 free**.
+- Correction to an earlier claim: the 50 members are not fragments. `mergeBeamMembers`
+  joins collinear pieces across a crossing and refuses to join across a column, so a member
+  is a span between supports. Every gap between drawn pieces on this plan contains a
+  column (verified at 29.027, 31.776 and 34.126 on the y = 19.815 beam, all 0.8x0.3 or
+  0.3x1.2), so the splits are span boundaries and the count stands.
+- The file also carries a second copy of the plan shifted 26.77 m to the right, on 0voids
+  and 0wall only. The reader keeps 6 of the 11 void polylines and drops that copy.
