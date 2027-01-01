@@ -18,7 +18,9 @@ Rules, each with the value it uses:
 """
 import json, math, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 FCU, FY = 25.0, 350.0
 B = 250.0
@@ -151,7 +153,7 @@ def main():
                         hook=bool(hooks), availMin=min([a['avail'] for a in anchor], default=0),
                         curlTop=round(0.10 * Lmax, 2), curlBot=round(0.15 * Lmax, 2),
                         lap=max(12 * max(tj['dia'], bo['dia']), 250)))
-    json.dump(out, open(os.path.join(ROOT, 'docs', 'beam_rebar.json'), 'w'), indent=1)
+    json.dump(out, open(os.path.join(DOCS, 'beam_rebar.json'), 'w'), indent=1)
     print(f'{"beam":5s} {"h":>4s} {"d":>4s} {"Hi":>7s} {"Hj":>7s} {"Msag":>7s} '
           f'{"topI":>7s} {"topJ":>7s} {"bot":>7s} {"v":>5s} {"links":>5s}')
     for r in out:

@@ -9,7 +9,9 @@ sum. C30 and C31 are dropped: they are slab polylines on 0s12, not columns.
 """
 import json, math, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 PHANTOM = {'C30', 'C31'}
 
 d = D('raft_columns.json')
@@ -61,7 +63,7 @@ R.update(dict(loadCx=lcx, loadCy=lcy, eccX=ex, eccY=ey, totalService=round(P, 1)
 for k in ('scale', 'tribSum', 'slabLivePerFloor', 'beamSWPerFloor', 'colSWPerFloor', 'floorService'):
     R.pop(k, None)
 d['columns'] = cols
-json.dump(d, open(os.path.join(ROOT, 'docs', 'raft_columns.json'), 'w'), indent=1)
+json.dump(d, open(os.path.join(DOCS, 'raft_columns.json'), 'w'), indent=1)
 print(f'{len(cols)} columns, service total {P:.1f} kN over {area:.1f} m2')
 print(f'pressure {press:.2f} kPa, pMax {pMax:.1f} pMin {pMin:.1f} against {R["qAllow"]} allowed')
 print(f'worst {worst["mark"]} {worst["section"]} {worst["nService"]:.0f} kN service, '

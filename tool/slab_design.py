@@ -10,7 +10,9 @@ truth by half a beam width at each end. Loads are the frame's own constants:
 """
 import json, math, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 CONC, FIN, PART, LIVE = 24.0, 1.50, 1.00, 2.00
 GG, GQ = 1.4, 1.6
 FY, FCU = 400.0, 25.0
@@ -81,7 +83,7 @@ out = dict(constants=dict(conc=CONC, fin=FIN, part=PART, live=LIVE, gg=GG, gq=GQ
                        governs=max(p['governs'] for p in types[k]))
                   for k in order],
            panels=[{k: (round(v, 3) if isinstance(v, float) else v) for k, v in p.items()} for p in panels])
-json.dump(out, open(os.path.join(ROOT, 'docs', 'slab_design.json'), 'w'), indent=1)
+json.dump(out, open(os.path.join(DOCS, 'slab_design.json'), 'w'), indent=1)
 print(f'{len(panels)} panels, {len(types)} types')
 for k in order:
     ps = types[k]

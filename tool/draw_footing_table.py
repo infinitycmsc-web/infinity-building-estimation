@@ -1,10 +1,14 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """Footing area as a function of allowable bearing, one phone-width sheet."""
 import json
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-D = json.load(open("/workspace/repo/docs/footing_table.json"))
+D = json.load(open(os.path.join(DOCS, "footing_table.json")))
 QS = [str(int(q)) for q in D["qValues"]]
 cols = D["columns"]
 perQ = {int(p["q"]): p for p in D["perQ"]}
@@ -71,5 +75,5 @@ ax.text(0.5, y,
         "allowable bearing is his, and this table only shows what each choice costs.",
         fontsize=7.4, ha="center", va="top", linespacing=1.55, color="#333333")
 
-fig.savefig("/downloads/footing_table.png", dpi=150, facecolor="white")
+fig.savefig(os.path.join(OUT, "footing_table.png"), dpi=150, facecolor="white")
 print("saved", round(fig_h, 2))

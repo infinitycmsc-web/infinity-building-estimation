@@ -7,7 +7,9 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 sd = D('slab_design.json'); cols = D('raft_columns.json')['columns']
 geo = D('plan_geometry.json')
 INK, MUT, RED, BLUE, GREEN = '#14213d', '#5b6472', '#b00020', '#123a8c', '#0b6e0b'
@@ -104,6 +106,6 @@ fig.text(0.06, 0.048,
          f'{sum(p["area"] for p in sd["panels"]):.1f} m2 of one-way slab in {len(sd["panels"])} panels. '
          'The span is centre to centre, so it is longer than the clear span by half a beam width at each end.',
          fontsize=6.8, color=MUT, va='top')
-out = '/downloads/slab_rebar.png'
+out = os.path.join(OUT, 'slab_rebar.png')
 fig.savefig(out, dpi=100, facecolor='white')
 print('saved', out, len(sd['panels']), 'panels')

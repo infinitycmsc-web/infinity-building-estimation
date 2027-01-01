@@ -17,9 +17,11 @@ Method, stated so a row can be recomputed by hand:
 """
 import json, math, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 sys.path.insert(0, os.path.join(ROOT, 'tool'))
 from frame3d_solver import Member, solve
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 FCU, FY = 25.0, 350.0
 T = 200.0
@@ -178,7 +180,7 @@ def main():
         if ext:
             break
     res['extentAlong'] = ext
-    json.dump(res, open(os.path.join(ROOT, 'docs', 'flat_slab.json'), 'w'), indent=1)
+    json.dump(res, open(os.path.join(DOCS, 'flat_slab.json'), 'w'), indent=1)
     print('flat slab strip: w %.1f kN/m2, t %.0f, d %.0f' % (W, T, D_TOP))
     print('worst hogging %.1f kNm/m, worst sagging %.1f kNm/m' % (Mneg, Mpos))
     print('mesh top As %.0f mm2/m (capacity %.1f), mesh bottom As %.0f (capacity %.1f)'

@@ -11,8 +11,10 @@ Deflection: the frame re-run again with service loads at the pass-2 depths.
 import json, math, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 TOOL = os.path.join(ROOT, 'tool')
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 FCU, FY, B = 25.0, 350.0, 250.0     # N/mm2, N/mm2, mm
 COVER, LINK, BAR = 40.0, 8.0, 10.0
@@ -64,7 +66,7 @@ def main():
     hist = []
     while iters < 4:
         override = {m: v / 1000.0 for m, v in depths.items()}
-        json.dump(override, open(os.path.join(ROOT, 'docs', 'beam_depths.json'), 'w'), indent=1)
+        json.dump(override, open(os.path.join(DOCS, 'beam_depths.json'), 'w'), indent=1)
         p2 = run({'FRAME_OUT': 'frame3d_pass2.json'}, 'frame3d_pass2.json')
         b2 = perBeam(p2)
         iters += 1
@@ -147,7 +149,7 @@ def main():
                 withBeam=dict(q=19.6, h=300),
                 oneWay200=dict(q=38.8, M=round(13.7 * 5.67 ** 2 / 8 * 2.47, 1), h=350))
     out['B19'] = band
-    json.dump(out, open(os.path.join(ROOT, 'docs', 'beam_schedule.json'), 'w'), indent=1)
+    json.dump(out, open(os.path.join(DOCS, 'beam_schedule.json'), 'w'), indent=1)
 
     print(f'{"beam":5s} {"L":>5s} {"M":>7s} {"h req":>6s} {"h":>5s} {"K":>6s} '
           f'{"def":>7s} {"L/n":>6s} {"clear":>6s} {"v":>5s} {"links":>6s}')

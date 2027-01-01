@@ -7,9 +7,11 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 d = D('raft_columns.json'); R = d['raft']; cols = d['columns']
-new = D('raft_new.json'); dd = D('raft_ddm.json')
+dd = D('raft_ddm.json')   # the raft's own figures come from raft_columns.json, not a stale copy
 fr = D('frame3d.json')
 x0, x1 = d['colMinX'], d['colMaxX']; y0, y1 = d['colMinY'], d['colMaxY']
 W, L = x1 - x0, y1 - y0
@@ -119,6 +121,6 @@ ax3.text(0, 0.42, f'at 750 mm, d = 684: v = {p750[0][0]:.3f} N/mm2 against {QCU:
          fontsize=7.2, color=(GREEN if p750[0][0] <= QCU else RED), va='top')
 ax3.text(0, 0.14, 'The capacity is the repo\'s own: 0.16 sqrt(fcu/1.5) on the perimeter at d/2 from the face. '
          'The clause is not verified against his copy.', fontsize=6.8, color=MUT, va='top')
-out = '/downloads/raft_rebar.png'
+out = os.path.join(OUT, 'raft_rebar.png')
 fig.savefig(out, dpi=100, facecolor='white')
 print('saved', out, 'p700', round(p700[0][0], 3), 'p750', round(p750[0][0], 3))

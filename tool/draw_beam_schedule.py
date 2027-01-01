@@ -8,7 +8,9 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-d = json.load(open(os.path.join(ROOT, 'docs', 'beam_schedule.json')))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+d = json.load(open(os.path.join(DOCS, 'beam_schedule.json')))
 rows = d['rows']
 INK, MUT, RED = '#14213d', '#5b6472', '#b00020'
 
@@ -67,7 +69,7 @@ fig.text(0.035, 0.122,
          'divided by the concrete, rounded up to 50 mm.',
          fontsize=6.9, color=MUT, va='top')
 
-_drawn = [b['mark'] for b in json.load(open(os.path.join(ROOT, 'docs', 'plan_geometry.json')))['beams']]
+_drawn = [b['mark'] for b in json.load(open(os.path.join(DOCS, 'plan_geometry.json')))['beams']]
 _sched = [r['mark'] for r in rows]
 _norow = [m for m in _drawn if m not in _sched]
 _extra = [m for m in _sched if m not in _drawn]
@@ -82,6 +84,6 @@ fig.text(0.035, 0.040,
          'different depths\nand loads; nothing here is a new structure.',
          fontsize=6.6, color=MUT, va='top')
 
-out = '/downloads/beam_schedule.png'
+out = os.path.join(OUT, 'beam_schedule.png')
 fig.savefig(out, dpi=100, facecolor='white')
 print('saved', out)

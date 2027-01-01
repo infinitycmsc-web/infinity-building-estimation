@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """One phone-width sheet carrying the four questions about plan3."""
 import json
 import matplotlib
@@ -5,7 +9,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon, Rectangle, FancyArrowPatch, Circle
 
-G = json.load(open("/workspace/repo/docs/plan_geometry.json"))
+G = json.load(open(os.path.join(DOCS, "plan_geometry.json")))
 beams = {b["mark"]: b for b in G["beams"]}
 slabs = G["slabs"]; cols = G["columns"]
 
@@ -76,5 +80,5 @@ fig.text(0.5, 0.958,
          fontsize=9.0, ha="center", va="top", linespacing=1.55)
 fig.text(0.5, 0.008, "plan3.dxf | 31 columns | 50 beam members | marks as delivered, B2..B51 | metres",
          fontsize=8.0, ha="center", color="#555555")
-fig.savefig("/downloads/plan3_questions.png", dpi=150, facecolor="white")
+fig.savefig(os.path.join(OUT, "plan3_questions.png"), dpi=150, facecolor="white")
 print("saved")

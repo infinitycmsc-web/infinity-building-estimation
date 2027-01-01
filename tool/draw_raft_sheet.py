@@ -1,10 +1,14 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """The raft at his bearing capacity: one phone-width sheet, arithmetic shown."""
 import json
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-R = json.load(open("/workspace/repo/docs/raft.json"))
+R = json.load(open(os.path.join(DOCS, "raft.json")))
 fig = plt.figure(figsize=(7.2, 12.4), dpi=150)
 ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
 
@@ -93,5 +97,5 @@ ax.text(0.07, y, "The raft needs no projection: at 298.4 m2 it already exceeds t
                  "asks for, and the edge pressure check above is what decides the rest.",
         fontsize=7.8, ha="left", va="top", linespacing=1.5, color="#333333")
 
-fig.savefig("/downloads/raft_sheet.png", dpi=150, facecolor="white")
+fig.savefig(os.path.join(OUT, "raft_sheet.png"), dpi=150, facecolor="white")
 print("saved")

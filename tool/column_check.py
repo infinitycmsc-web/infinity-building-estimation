@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 # -*- coding: utf-8 -*-
 """Column capacity at the frame's real moments: a strain-compatibility
 interaction diagram per section, then a biaxial load contour.

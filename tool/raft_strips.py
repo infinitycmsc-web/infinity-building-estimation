@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """Raft as a set of strips on elastic foundation, one per column line, both ways.
 
 The raft is 700 mm of C25 on a Winkler bed. The bed modulus is derived from his
@@ -11,7 +15,7 @@ import numpy as np
 from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import spsolve
 
-D = json.load(open("/workspace/repo/docs/raft_columns.json"))
+D = json.load(open(os.path.join(DOCS, "raft_columns.json")))
 R = D["raft"]
 cols = D["columns"]
 x0, x1 = D["colMinX"], D["colMaxX"]
@@ -97,7 +101,7 @@ for yl in ylines:
     res["stripsY"].append({"at": yl, "width": bw, "Mmin": float(M.min()), "Mmax": float(M.max()),
                            "atMin": float(ys[int(np.argmin(M))] + x0), "atMax": float(ys[int(np.argmax(M))] + x0)})
 
-json.dump(res, open("/workspace/repo/docs/raft_strips.json", "w"), indent=1)
+json.dump(res, open(os.path.join(DOCS, "raft_strips.json"), "w"), indent=1)
 print("EI %.0f kNm2/m, ks %.0f kN/m3 (q_allow %.1f / %.0f mm)" % (EI, ks, q_allow, settle * 1000))
 print("x lines %s" % [round(v, 2) for v in xlines])
 print("y lines %s" % [round(v, 2) for v in ylines])

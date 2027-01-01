@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """Sheet two: column sections to the area-and-spacing rule, with links and ties."""
 import json
 import matplotlib
@@ -5,10 +9,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Circle
 
-D = json.load(open("/workspace/repo/docs/raft_columns.json"))
-T = {r["section"]: r for r in json.load(open("/workspace/repo/docs/column_bars_table.json"))}
+D = json.load(open(os.path.join(DOCS, "raft_columns.json")))
+T = {r["section"]: r for r in json.load(open(os.path.join(DOCS, "column_bars_table.json")))}
 # the frame's own biaxial check replaces the old N/Nu + M/Mu line
-_FR = json.load(open("/workspace/repo/docs/frame3d.json"))
+_FR = json.load(open(os.path.join(DOCS, "frame3d.json")))
 FRAME = {r["mark"]: r for r in _FR["columns"]}
 cols = D["columns"]
 by_mark = {c["mark"]: c for c in cols}
@@ -122,5 +126,5 @@ fig.text(0.5, 0.012,
 fig.text(0.5, 0.001,
          "Green dashed line is a cross-tie: with bars along a face, a single perimeter link does not restrain them between the corners.",
          fontsize=6.9, ha="center", va="bottom", color="#0b6e0b")
-fig.savefig("/downloads/column_sections.png", dpi=150, facecolor="white")
+fig.savefig(os.path.join(OUT, "column_sections.png"), dpi=150, facecolor="white")
 print("saved")

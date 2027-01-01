@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 # -*- coding: utf-8 -*-
 """The 3D frame element against closed-form answers, before it is used on the
 building. Run: python3 tool/frame3d_check.py"""

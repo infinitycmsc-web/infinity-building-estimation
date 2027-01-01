@@ -1,8 +1,24 @@
 import json
+import sys
+import tempfile
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, File, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from .estimator import estimate
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'tool'))
+try:                                     # the chain is only needed by /api/analyse-dxf
+    import analyse_plan as plan_chain
+except Exception:                        # keep the estimation API up if numpy is absent
+    plan_chain = None
+
+try:
+    from .estimator import estimate
+except ImportError:                      # run as a plain script, not as a package
+    from estimator import estimate
 
 app = FastAPI(title="INFINITY Building Estimation API", version="0.2.0")
 PRICING_PATH = Path(__file__).with_name("pricing.json")
@@ -33,3 +49,59 @@ def create_estimate(request: EstimateRequest):
         return estimate(request.model_dump(), load_pricing())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ---------------------------------------------------------------- the plan chain
+# The analysis that produces the sheets is the chain in tool/, run in a directory
+# of its own per request. This endpoint takes the five inputs that describe the
+# building, runs the chain, and returns what it made. It does not design anything
+# itself and it does not fall back to the fixture: a missing input is an error,
+# because a plausible sheet for the wrong building is worse than no sheet.
+RUNS = Path(tempfile.gettempdir()) / 'infinity-runs'
+INPUTS = [('plan_geometry', 'plan_geometry.json'),
+          ('continuity_list', 'continuity_list.json'),
+          ('raft_columns', 'raft_columns.json'),
+          ('loads_design', 'loads_design.json'),
+          ('column_bars_table', 'column_bars_table.json')]
+
+
+@app.post("/api/analyse-dxf")
+async def analyse_dxf(
+        plan_geometry: UploadFile = File(...),
+        continuity_list: UploadFile = File(...),
+        raft_columns: UploadFile = File(...),
+        loads_design: UploadFile = File(...),
+        column_bars_table: UploadFile = File(...)):
+    if plan_chain is None:
+        raise HTTPException(503, "the analysis chain is not available on this server")
+    uploads = dict(plan_geometry=plan_geometry, continuity_list=continuity_list,
+                   raft_columns=raft_columns, loads_design=loads_design,
+                   column_bars_table=column_bars_table)
+    run_id = uuid4().hex
+    work = RUNS / run_id
+    work.mkdir(parents=True, exist_ok=True)
+    for field, name in INPUTS:
+        data = await uploads[field].read()
+        try:
+            json.loads(data)
+        except Exception:
+            raise HTTPException(400, f"{name} is not JSON")
+        (work / name).write_bytes(data)
+    try:
+        man = plan_chain.run(str(work), seed=None)
+    except plan_chain.PlanError as exc:
+        raise HTTPException(400, str(exc))
+    return dict(run_id=run_id, seconds=man['seconds'], headlines=man['headlines'],
+                sheets=man['sheets'], steps=man['steps'],
+                sheet_urls={s: f"/api/analyse-dxf/{run_id}/{s}" for s in man['sheets']})
+
+
+@app.get("/api/analyse-dxf/{run_id}/{name}")
+def analyse_sheet(run_id: str, name: str):
+    work = RUNS / run_id
+    man = work / 'manifest.json'
+    if not man.exists():
+        raise HTTPException(404, "no such run")
+    if name not in json.loads(man.read_text())['sheets']:
+        raise HTTPException(404, "no such sheet in this run")
+    return FileResponse(work / name, media_type='image/png')

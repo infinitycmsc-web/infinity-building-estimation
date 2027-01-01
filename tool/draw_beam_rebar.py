@@ -9,7 +9,9 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 rb = D('beam_rebar.json')
 sch = {r['mark']: r for r in D('beam_schedule.json')['rows']}
 geo = D('plan_geometry.json')
@@ -122,6 +124,6 @@ fig.text(0.05, 0.028,
          'Bars are the lightest\narrangement that carries the steel inside one layer of the 250 mm width; every member fits in one layer. '
          'd is the top bar extent\neach side of the support, e the bottom bar anchorage. The links carry what the concrete cannot.',
          fontsize=6.6, color=MUT, va='top')
-out = '/downloads/beam_rebar.png'
+out = os.path.join(OUT, 'beam_rebar.png')
 fig.savefig(out, dpi=100, facecolor='white')
 print('saved', out, 'types', len(types))

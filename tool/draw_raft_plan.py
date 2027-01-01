@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """Sheet one: the raft plan and a section through it."""
 import json
 import matplotlib
@@ -5,7 +9,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, FancyArrowPatch
 
-D = json.load(open("/workspace/repo/docs/raft_columns.json"))
+D = json.load(open(os.path.join(DOCS, "raft_columns.json")))
 R = D["raft"]
 cols = D["columns"]
 x0, x1 = D["colMinX"], D["colMaxX"]
@@ -98,5 +102,5 @@ fig.text(0.06, 0.012,
          "It decides the waterproofing and the cover to the ground.",
          fontsize=7.8, ha="left", va="bottom", linespacing=1.5, color="#333333")
 
-fig.savefig("/downloads/raft_plan.png", dpi=150, facecolor="white")
+fig.savefig(os.path.join(OUT, "raft_plan.png"), dpi=150, facecolor="white")
 print("saved")

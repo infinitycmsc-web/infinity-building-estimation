@@ -14,7 +14,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
 CHOICES = dict(
     storeys=10,
@@ -43,7 +45,7 @@ cont = D('continuity_list.json')
 design = {r['mark']: r for r in D('loads_design.json')}
 # a depth override lets the same model be re-run after the schedule changes the
 # depths, which is the only honest way to answer "did the moments move"
-_OVR = os.path.join(ROOT, 'docs', 'beam_depths.json')
+_OVR = os.path.join(DOCS, 'beam_depths.json')
 if os.path.exists(_OVR):
     for _k, _v in json.load(open(_OVR)).items():
         if _k in design:
@@ -717,7 +719,7 @@ def writeJson(cf, bf, rows):
         columnForces=cf,
         beams=bf,
     )
-    p = os.path.join(ROOT, 'docs', os.environ.get('FRAME_OUT', 'frame3d.json'))
+    p = os.path.join(DOCS, os.environ.get('FRAME_OUT', 'frame3d.json'))
     def conv(o):
         if isinstance(o, (np.bool_,)):
             return bool(o)

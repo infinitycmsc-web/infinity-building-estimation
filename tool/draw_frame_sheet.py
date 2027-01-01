@@ -8,7 +8,9 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Circle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 frame = D('frame3d.json')
 cols = D('raft_columns.json')['columns']
 geo = D('plan_geometry.json')
@@ -159,6 +161,6 @@ fig.text(0.06, 0.062,
          'frame\'s rotation and both column moments, a lateral PL3/3EI and PL/EA.',
          fontsize=7.0, color=MUT, va='top')
 
-out = '/downloads/frame_sheet.png'
+out = os.path.join(OUT, 'frame_sheet.png')
 fig.savefig(out, dpi=100, facecolor='white')
 print('saved', out)

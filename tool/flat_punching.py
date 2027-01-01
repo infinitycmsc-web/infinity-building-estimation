@@ -8,7 +8,9 @@ a column also carries never pass through the slab, so they are not in it.
 """
 import json, math, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 FCU, GAMMA = 25.0, 1.5
 QCU = 0.16 * math.sqrt(FCU / GAMMA)          # 0.653 N/mm2
 FLOORS_ABOVE = 9
@@ -69,7 +71,7 @@ def main():
         r['clear200'] = round(F2F - r['drop200']['h'] / 1000, 2)
         r['clear275'] = round(F2F - r['drop275']['h'] / 1000, 2)
     json.dump(dict(qcu=round(QCU, 3), floorsAbove=FLOORS_ABOVE, rows=rows),
-              open(os.path.join(ROOT, 'docs', 'flat_punching.json'), 'w'), indent=1)
+              open(os.path.join(DOCS, 'flat_punching.json'), 'w'), indent=1)
     print(f'q_cu {QCU:.3f} N/mm2, {FLOORS_ABOVE} floors above the first floor slab')
     print(f'{"col":5s} {"section":10s} {"N kN":>6s} {"d225":>5s} {"cap":>5s} {"ratio":>5s} '
           f'{"d need":>6s} {"drop200":>8s} {"drop500":>8s} {"capital+600":>11s}')

@@ -7,7 +7,9 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Polygon
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = lambda f: json.load(open(os.path.join(ROOT, 'docs', f)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
+D = lambda f: json.load(open(os.path.join(DOCS, f)))
 fr = D('frame3d.json'); fs = D('flat_slab.json'); fp = D('flat_punching.json')
 cols = D('raft_columns.json')['columns']
 geo = D('plan_geometry.json')
@@ -90,6 +92,6 @@ fig.text(0.06, 0.038,
          'The last column is the punching ratio on the 225 mm slab: every one of them is over 1, so the steel does not\n'
          'fix the slab. That is a separate decision - drop, capital or shear reinforcement.',
          fontsize=6.8, color=MUT, va='top')
-out = '/downloads/flat_slab_plan.png'
+out = os.path.join(OUT, 'flat_slab_plan.png')
 fig.savefig(out, dpi=100, facecolor='white')
 print('saved', out)

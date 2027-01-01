@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 """Raft reinforcement by the Direct Design Method for a flat plate, named as such.
 
 The raft is treated as a flat plate on columns - the standard Egyptian practice for
@@ -11,7 +15,7 @@ would look like soil-structure interaction without being it.
 import json, math
 import numpy as np
 
-D = json.load(open("/workspace/repo/docs/raft_columns.json"))
+D = json.load(open(os.path.join(DOCS, "raft_columns.json")))
 R = D["raft"]
 cols = D["columns"]
 x0, x1 = D["colMinX"], D["colMaxX"]
@@ -89,7 +93,7 @@ out = {"panels": panels, "w": w, "h": h, "d": d,
          {"mark": "R4", "use": "additional top, column strip over columns", "M": col_neg_x, "M2": col_neg_y,
           "As": max(steel(col_neg_x, d), steel(col_neg_y, d))},
        ]}
-json.dump(out, open("/workspace/repo/docs/raft_ddm.json", "w"), indent=1)
+json.dump(out, open(os.path.join(DOCS, "raft_ddm.json"), "w"), indent=1)
 print("panels %d" % len(panels))
 print("M0x max %.1f kNm/m, M0y max %.1f kNm/m" % (M0x_max, M0y_max))
 print("neg x %.1f pos x %.1f | neg y %.1f pos y %.1f kNm/m" % (neg_x, pos_x, neg_y, pos_y))

@@ -1,3 +1,7 @@
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
+OUT = os.environ.get('PLAN_OUT') or '/downloads'
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -60,6 +64,6 @@ def draw(path, out_png, figsize, dpi, zoom=None, pad=0.6):
 
 
 if __name__ == '__main__':
-    draw('/downloads/infinity-floor.dxf', '/downloads/infinity-floor-opened.png', (8.27, 11.69), 170)
-    draw('/downloads/infinity-floor.dxf', '/downloads/infinity-floor-zoom.png', (9, 6.5), 200,
+    draw('/downloads/infinity-floor.dxf', os.path.join(OUT, 'infinity-floor-opened.png'), (8.27, 11.69), 170)
+    draw('/downloads/infinity-floor.dxf', os.path.join(OUT, 'infinity-floor-zoom.png'), (9, 6.5), 200,
          zoom=(27.0, 35.5, 14.0, 20.0), pad=0)
