@@ -8913,35 +8913,49 @@ BarChoice? chooseBars(double asRequired,
 /// the spacing along each face is held at or under the maximum, and there is no
 /// cap on the count other than that. The beam fitter caps at 12 bars in one
 /// layer, which is why a 1250x1050 needing 10,500 mm2 came back with no fit.
+/// Bars round a column's perimeter, satisfying two rules at once: the area the
+/// design needs, and a maximum spacing along every face so that no face runs
+/// more than [maxSpacing] without a bar. Spacing governs wherever it asks for
+/// more bars than the area does - a 1000 mm face with a corner bar and one in
+/// the middle is not a distribution, whatever the area says.
+///
+/// The count is 2 nb + 2 nt - 4, corners shared. Among the diameters that can
+/// carry the area the fitter takes the fewest bars, then the smaller bar.
 BarChoice? chooseColumnBars(double asRequired,
     {required double b,
     required double t,
     double cover = 40,
     double stirrup = 10,
     List<int>? dias,
-    double maxSpacing = 250}) {
+    double maxSpacing = 200}) {
   final list = dias ?? const [16, 19, 22, 25];
   BarChoice? best;
   final usableB = b - 2 * (cover + stirrup);
   final usableT = t - 2 * (cover + stirrup);
-  final perimeter = 2 * (usableB + usableT);
   for (final d in list) {
     final a = kBarArea[d];
     if (a == null) continue;
-    var n = (asRequired / a).ceil();
-    if (n < 4) n = 4;
-    // the bars go round the perimeter: the only limit is that they do not touch,
-    // clear spacing at least 25 mm. A spacing wider than the maximum is what the
-    // count decides; a count that cannot be placed at 25 mm clear is what rejects
-    // the diameter. Capping the count, as the beam fitter does, rejects legal
-    // arrangements and is why these two columns came back with no fit.
-    final need = n * (d + 25.0);
-    if (need > perimeter) continue;
-    final prov = n * a;
-    // the fewest bars that carry the steel: fewer bars of a larger size is the
-    // arrangement that can actually be placed and tied on site
-    if (best == null || n < best.count || (n == best.count && prov < best.provided)) {
-      best = BarChoice(n, d, prov, asRequired, 1);
+    final nArea = math.max(4, (asRequired / a).ceil());
+    // the fewest bars on each face that hold the spacing
+    var nb = (usableB / maxSpacing).ceil() + 1;
+    var nt = (usableT / maxSpacing).ceil() + 1;
+    if (nb < 2) nb = 2;
+    if (nt < 2) nt = 2;
+    var total = 2 * nb + 2 * nt - 4;
+    // if the area wants more bars than the spacing rule does, add them along
+    // the long faces first, keeping the spacing rule satisfied
+    while (total < nArea) {
+      if (usableB >= usableT) {
+        nb++;
+      } else {
+        nt++;
+      }
+      total = 2 * nb + 2 * nt - 4;
+    }
+    final prov = total * a;
+    if (prov < asRequired) continue;
+    if (best == null || total < best.count || (total == best.count && d < best.dia)) {
+      best = BarChoice(total, d, prov, asRequired, 1);
     }
   }
   return best;
