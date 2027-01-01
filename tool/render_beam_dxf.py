@@ -8,7 +8,8 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import ezdxf
 
-COLOUR = {'INF-BEAM-TOP': '#b00020', 'INF-BEAM-BOTTOM': '#0b6e0b',
+COLOUR = {'INF-SLAB': '#d2d6db', 'INF-OUTLINE': '#7d848f', 'INF-COLUMN': '#a7aeb8',
+          'INF-BEAM-TOP': '#b00020', 'INF-BEAM-BOTTOM': '#0b6e0b',
           'INF-BEAM-LINKS': '#123a8c', 'INF-BEAM-OUTLINE': '#5b6472',
           'INF-BEAM-TEXT': '#14213d', 'INF-SECTION': '#6a1b9a',
           'INF-SCHEDULE': '#14213d', 'INF-NOTES': '#5b6472'}

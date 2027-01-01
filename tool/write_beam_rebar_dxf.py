@@ -21,9 +21,88 @@ COVER, LINK = 0.025, 0.008          # m, the same 25 and 8 the bar fit uses
 TOP, BOT, LINKS = 'INF-BEAM-TOP', 'INF-BEAM-BOTTOM', 'INF-BEAM-LINKS'
 OUTLINE, TEXT = 'INF-BEAM-OUTLINE', 'INF-BEAM-TEXT'
 SEC, SCHED, NOTE = 'INF-SECTION', 'INF-SCHEDULE', 'INF-NOTES'
+SLAB, FLOOR, COL = 'INF-SLAB', 'INF-OUTLINE', 'INF-COLUMN'
 
-LAYERS = [(TOP, 1), (BOT, 3), (LINKS, 2), (OUTLINE, 8), (TEXT, 7),
-          (SEC, 4), (SCHED, 7), (NOTE, 7)]
+# the context layers come first in the list and are drawn before the beams, so the
+# steel reads as the subject and the floor reads as the setting
+LAYERS = [(SLAB, 9), (FLOOR, 9), (COL, 9), (TOP, 1), (BOT, 3), (LINKS, 2),
+          (OUTLINE, 8), (TEXT, 7), (SEC, 4), (SCHED, 7), (NOTE, 7)]
+
+
+def source_dxf():
+    """His drawing, for the two layers plan_geometry.json does not carry: the
+    openings and the walls. Read only, nothing is regenerated from it."""
+    p = os.environ.get('PLAN_SRC') or ''
+    if p and os.path.exists(p):
+        return p
+    for cand in (os.path.join(ROOT, 'fixtures'), '/workspace/fixtures',
+                 os.path.join(os.path.dirname(ROOT), 'fixtures')):
+        if os.path.isdir(cand):
+            fs = sorted(f for f in os.listdir(cand) if f.lower().endswith('.dxf'))
+            if fs:
+                return os.path.join(cand, fs[0])
+    return None
+
+
+def read_context():
+    """The openings and the walls, as he drew them."""
+    voids, walls = [], []
+    p = source_dxf()
+    if not p:
+        return voids, walls, None
+    import ezdxf as _ez
+    d = _ez.readfile(p)
+    for e in d.modelspace():
+        lay = e.dxf.layer
+        if lay == '0voids' and e.dxftype() == 'LWPOLYLINE':
+            pts = [(q[0], q[1]) for q in e.get_points()]
+            if len(pts) >= 3:
+                voids.append(pts)
+        elif lay == '0wall' and e.dxftype() == 'LINE':
+            walls.append(((e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)))
+    return voids, walls, p
+
+
+def outer_chains(polys):
+    """The boundary of the union of the slab panels, by cancelling shared edges: an
+    edge two panels share is interior, an edge only one panel has is boundary. His
+    drawing has no floor outline layer, so the outline is derived this way and the
+    sheet says so."""
+    count = {}
+    for pts in polys:
+        n = len(pts)
+        for i in range(n):
+            a = (round(pts[i][0], 3), round(pts[i][1], 3))
+            b = (round(pts[(i + 1) % n][0], 3), round(pts[(i + 1) % n][1], 3))
+            if a == b:
+                continue
+            k = (a, b) if a < b else (b, a)
+            count[k] = count.get(k, 0) + 1
+    bnd = [k for k, v in count.items() if v == 1]
+    adj = {}
+    for a, b in bnd:
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    used = set()
+    chains = []
+    for a, b in bnd:
+        if (a, b) in used:
+            continue
+        used.add((a, b))
+        chain = [a, b]
+        prev, cur = a, b
+        while True:
+            nxt = [x for x in adj.get(cur, []) if x != prev and ((cur, x) not in used and (x, cur) not in used)]
+            if not nxt:
+                break
+            nx = nxt[0]
+            used.add((cur, nx))
+            chain.append(nx)
+            prev, cur = cur, nx
+            if cur == a:
+                break
+        chains.append(chain)
+    return chains
 
 
 def parse(label):
@@ -65,6 +144,30 @@ def main():
     for name, colour in LAYERS:
         doc.layers.add(name, color=colour)
     msp = doc.modelspace()
+
+    # ---------------------------------------------------------------- context
+    # the floor his beams sit in: slab panels, openings and walls from his drawing,
+    # the outline derived from the panels, and the columns at their real size
+    geo_all = D('plan_geometry.json')
+    slabs = [s for s in geo_all.get('slabs', []) if len(s.get('pts', [])) >= 3]
+    for sl in slabs:
+        msp.add_lwpolyline([(q[0], q[1]) for q in sl['pts']], close=True,
+                           dxfattribs={'layer': SLAB})
+    voids, walls, src = read_context()
+    for v in voids:
+        msp.add_lwpolyline(v, close=True, dxfattribs={'layer': SLAB})
+    for a, b in walls:
+        msp.add_line(a, b, dxfattribs={'layer': FLOOR})
+    chains = outer_chains([[(q[0], q[1]) for q in sl['pts']] for sl in slabs])
+    for ch in chains:
+        if len(ch) >= 3:
+            msp.add_lwpolyline(ch, close=(ch[0] == ch[-1]), dxfattribs={'layer': FLOOR})
+    for c in geo_all.get('columns', []):
+        w, h = max(c['w'], 0.05), max(c['h'], 0.05)
+        msp.add_lwpolyline([(c['cx'] - w / 2, c['cy'] - h / 2), (c['cx'] + w / 2, c['cy'] - h / 2),
+                            (c['cx'] + w / 2, c['cy'] + h / 2), (c['cx'] - w / 2, c['cy'] + h / 2)],
+                           close=True, dxfattribs={'layer': COL})
+
     built = []
 
     for r in sorted(rows, key=lambda r: int(r['mark'][1:])):
@@ -273,7 +376,13 @@ def main():
         'stair wall. Both are on the questions sheet. 48 of his 50 drawn beams are here.',
         'The width is frozen, not converged: an earlier rule that let width and depth settle',
         'together had no answer - two runs of it disagreed with each other - so it was dropped.',
+        'The floor is his: slab panels from layers 0s12, 0s14 and 0s20, the openings from',
+        '0voids, the walls from 0wall, and the columns at their drawn size from 0cols.',
+        f'The floor outline is DERIVED, not drawn by him: it is the outer boundary of the',
+        f'{len(slabs)} slab panels, {len(chains)} closed chains, where a shared edge is',
+        'interior and an unshared edge is boundary. He has no outline layer.',
         'Layers: INF-BEAM-TOP, INF-BEAM-BOTTOM, INF-BEAM-LINKS, INF-BEAM-OUTLINE,',
+        'INF-SLAB, INF-OUTLINE, INF-COLUMN,',
         'INF-SECTION, INF-SCHEDULE, INF-NOTES, INF-BEAM-TEXT.',
     ]:
         msp.add_text(line, height=0.17, dxfattribs={'layer': NOTE}).set_placement((tx, ny))
