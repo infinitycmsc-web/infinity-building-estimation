@@ -238,8 +238,9 @@ def main():
         raise SystemExit('the width reasons do not cover every member moved to 250: '
                          f'{len(steel)} steel + {len(head)} headroom of {len(moved)}')
     def _lst(v):
-        v = sorted(v, key=lambda s: int(s[1:]))
-        return ', '.join(v) if len(v) <= 8 else ', '.join(v[:8]) + f' and {len(v) - 8} more'
+        # every name, never "and N more": he counts, and a drawing that stops counting
+        # for him is a drawing he stops trusting
+        return ', '.join(sorted(v, key=lambda s: int(s[1:])))
     import textwrap
     WIDEN_NOTE = textwrap.wrap(
         f"{len(drawn250)} members are at 250 mm because he drew them at 250 on layer 0b25. "
