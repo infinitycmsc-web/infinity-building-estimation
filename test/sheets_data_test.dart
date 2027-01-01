@@ -23,7 +23,8 @@ void main() {
       list.add({'mark': 'C${i + 1}', 'cx': e.cx, 'cy': e.cy,
         'w': w, 'h': h, 'rot': rot, 'b': c.b, 't': c.t,
         'section': key, 'asReq': c.asRequired, 'asProv': c.asProvided,
-        'nService': c.axialKN / 1.5, 'util': c.utilisation});
+        'nService': c.axialKN / 1.5, 'util': c.utilisation,
+        'tieDia': c.ties.dia, 'tieSpacing': c.ties.spacing});
       final g = groups.putIfAbsent(key, () => {'section': key, 'b': c.b, 't': c.t,
         'marks': <String>[], 'count': 0, 'asReq': 0.0, 'asProv': c.asProvided, 'bars': c.bars?.label ?? ''});
       (g['marks'] as List).add('C${i + 1}');
