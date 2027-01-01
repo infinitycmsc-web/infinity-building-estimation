@@ -38,6 +38,32 @@ def load_pricing():
     return json.loads(PRICING_PATH.read_text(encoding="utf-8"))
 
 @app.get("/health")
+def lan_addresses():
+    """Every IPv4 address this machine answers on, so the app can be pointed at one
+    of them. A machine with Wi-Fi and Ethernet has more than one, and the wrong one
+    is a silent failure, so all of them are printed rather than the first."""
+    out = []
+    try:
+        import socket
+        host = socket.gethostname()
+        for info in socket.getaddrinfo(host, None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in out and not ip.startswith('127.'):
+                out.append(ip)
+    except Exception:
+        pass
+    if not out:                                  # fall back to the route to the internet
+        try:
+            import socket
+            sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sk.connect(('8.8.8.8', 80))
+            out.append(sk.getsockname()[0])
+            sk.close()
+        except Exception:
+            pass
+    return out
+
+
 def health():
     return {"status": "ok", "version": "0.2.0"}
 
@@ -179,3 +205,23 @@ def analyse_sheet(run_id: str, name: str):
     if name not in json.loads(man.read_text())['sheets']:
         raise HTTPException(404, "no such sheet in this run")
     return FileResponse(work / name, media_type='image/png')
+
+
+def _banner(port):
+    print('=' * 62)
+    print('INFINITY analysis server')
+    print('  on this machine : http://127.0.0.1:%d/health' % port)
+    for ip in lan_addresses():
+        print('  from the phone  : http://%s:%d   <-- type this in the app' % (ip, port))
+    if not lan_addresses():
+        print('  no network address found: connect the machine to the office network')
+    print('  the phone and this machine must be on the same network')
+    print('=' * 62)
+
+
+if __name__ == '__main__':
+    import os
+    import uvicorn
+    port = int(os.environ.get('PORT', '8000'))
+    _banner(port)
+    uvicorn.run(app, host='0.0.0.0', port=port)
