@@ -78,7 +78,7 @@ fig.text(0.5, 0.958,
          "green: B30 and B35, parallel, 1.001 m apart in the same bay\n"
          "blue: B40 and B51, the other two rulings",
          fontsize=9.0, ha="center", va="top", linespacing=1.55)
-fig.text(0.5, 0.008, "plan3.dxf | {len(cols)} columns | {len(G['beams'])} beam members | marks as delivered, B2..B51 | metres",
+fig.text(0.5, 0.008, f"plan3.dxf | {len(cols)} columns | {len(G['beams'])} beam members | marks as delivered, B2..B51 | metres",
          fontsize=8.0, ha="center", color="#555555")
 fig.savefig(os.path.join(OUT, "plan3_questions.png"), dpi=150, facecolor="white")
 print("saved")
