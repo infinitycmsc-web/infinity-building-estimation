@@ -12,7 +12,12 @@ _FR = json.load(open("/workspace/repo/docs/frame3d.json"))
 FRAME = {r["mark"]: r for r in _FR["columns"]}
 cols = D["columns"]
 by_mark = {c["mark"]: c for c in cols}
-groups = sorted(D["groups"], key=lambda g: -g["b"])
+# a group whose marks are all gone from the column list must not be laid out at
+# all: an empty axes still draws a frame, and an unlabelled box on a sheet reads
+# as a section with no data. C30 and C31 were slab polylines on 0s12.
+_all = sorted(D["groups"], key=lambda g: -g["b"])
+groups = [g for g in _all if any(m in by_mark for m in g["marks"])]
+dropped = [g for g in _all if g not in groups]
 ncol = 3
 nrow = (len(groups) + ncol - 1) // ncol
 fig = plt.figure(figsize=(7.76, 3.9 + 2.05 * nrow), dpi=100)
@@ -78,10 +83,22 @@ def draw(ax, g):
 
 top, bottom = 0.905, 0.30
 cell = (top - bottom) / nrow
+drawn = 0
 for i, g in enumerate(groups):
     r, c = i // ncol, i % ncol
     ax = fig.add_axes([0.02 + c * 0.325, top - (r + 1) * cell + cell * 0.03, 0.30, cell * 0.95])
     draw(ax, g)
+    drawn += 1
+# the sheet counts itself: one section per group, every one labelled, and every
+# column on the plan inside exactly one group
+grouped = [m for g in groups for m in g["marks"] if m in by_mark]
+unplaced = [c["mark"] for c in cols if c["mark"] not in grouped]
+_ok = (drawn == len(groups)) and not unplaced
+fig.text(0.5, 0.052,
+         f"count check: {len(groups)} groups, {drawn} sections drawn, {len(cols)} columns on the plan, "
+         f"{len(unplaced)} without a section" + (f" ({', '.join(unplaced)})" if unplaced else "")
+         + (f"; dropped with no column left: {', '.join('/'.join(g['marks']) for g in dropped)}" if dropped else ""),
+         fontsize=6.9, ha="center", va="bottom", color=("#0b6e0b" if _ok else "#c00000"))
 
 axl = fig.add_axes([0.24, 0.075, 0.52, 0.17])
 x0, x1 = D["colMinX"], D["colMaxX"]; y0, y1 = D["colMinY"], D["colMaxY"]

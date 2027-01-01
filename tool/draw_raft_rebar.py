@@ -74,8 +74,12 @@ for c in cols:
 ax.text(x0 + 0.6, y1 + 1.0, 'R1 bottom mesh T16@150 both ways, R2 top mesh T16@150 both ways.\n'
         'The dashed band at every column is R4 top and R3 bottom, 0.60 m past the face on every side.',
         fontsize=7.4, color=INK, va='bottom')
-ax.text(x0 + 0.6, y0 - 1.2, f'geometric check: {len(cols)} bands, {len(bad)} wrong, {over} of them overhang the raft edge '
-        f'(reported, not moved)', fontsize=6.8, color=(RED if bad else GREEN), va='top')
+_fr = [c for c in fr['columns']]
+noband = [c['mark'] for c in cols if c['mark'] not in {b['mark'] for b in _fr}]
+ax.text(x0 + 0.6, y0 - 1.2, f'count check: {len(_fr)} frame columns, {len(cols)} raft columns, {len(cols)} bands, '
+        f'{len(noband)} bands on a column the frame lacks.\n'
+        f'geometric check: {len(bad)} off centre or off the 0.60 m; {over} overhang the raft edge '
+        f'(reported, not moved).', fontsize=6.6, color=(RED if (bad or noband) else GREEN), va='top')
 
 # schedule
 ax2 = fig.add_axes([0.04, 0.145, 0.92, 0.165]); ax2.axis('off')

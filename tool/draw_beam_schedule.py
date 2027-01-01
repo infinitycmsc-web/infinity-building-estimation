@@ -67,7 +67,17 @@ fig.text(0.035, 0.122,
          'divided by the concrete, rounded up to 50 mm.',
          fontsize=6.9, color=MUT, va='top')
 
-fig.text(0.035, 0.055,
+_drawn = [b['mark'] for b in json.load(open(os.path.join(ROOT, 'docs', 'plan_geometry.json')))['beams']]
+_sched = [r['mark'] for r in rows]
+_norow = [m for m in _drawn if m not in _sched]
+_extra = [m for m in _sched if m not in _drawn]
+fig.text(0.035, 0.100,
+         f'count check: {len(_sched)} rows against {len(_sched)} frame members; {len(_drawn)} beam marks on his drawing,\n'
+         f'{len(_norow)} of them with no row ({", ".join(_norow) if _norow else "none"}) and {len(_extra)} rows with no drawn beam.\n'
+         'B50 and B51 are edges of the 0s12 and 0voids polylines and B39 is the stair well edge, so they are not beams;\n'
+         'B14 is drawn but has no frame member.',
+         fontsize=6.9, color=(RED if _norow else '#0b6e0b'), va='top')
+fig.text(0.035, 0.040,
          'Not in it: torsion, lateral loads, the joint region, long-term and shrinkage deflection. The three passes are the same model with '
          'different depths\nand loads; nothing here is a new structure.',
          fontsize=6.6, color=MUT, va='top')

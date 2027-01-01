@@ -94,6 +94,12 @@ fig.text(0.06, 0.115,
          'columns, which no amount of slab steel fixes - at 225 mm every one of them is over 1. That is a\n'
          'decision for him: a drop, a capital, or shear reinforcement.',
          fontsize=6.8, color=MUT, va='top')
+_marks = {t['mark'] for t in sd['types']}
+_nosched = [p['mark'] for p in sd['panels'] if p['mark'] not in _marks]
+fig.text(0.06, 0.088,
+         f'count check: {len(sd["panels"])} panels drawn, {len(sd["panels"]) - len(_nosched)} with a schedule row, '
+         f'{len(_nosched)} without one' + (f' ({", ".join(_nosched)})' if _nosched else ''),
+         fontsize=6.9, color=(RED if _nosched else '#0b6e0b'), va='top')
 fig.text(0.06, 0.048,
          f'{sum(p["area"] for p in sd["panels"]):.1f} m2 of one-way slab in {len(sd["panels"])} panels. '
          'The span is centre to centre, so it is longer than the clear span by half a beam width at each end.',
