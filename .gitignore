@@ -1,5 +1,4 @@
 # build-only copies made locally and in CI, never committed
-lib/
 assets/fonts/
 .dart_tool/
 build/
