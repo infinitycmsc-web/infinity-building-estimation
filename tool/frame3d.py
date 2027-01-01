@@ -397,11 +397,16 @@ for smark, lst in splitsOnBeam.items():
 for m, pts in stationList.items():
     for p in pts:
         if p['kind'] == 'beam':
+            # the split this end registered on the beam it names, found by
+            # DISTANCE to the end it belongs to. Matching on the station number
+            # alone compared stations measured along two different beams: B14's
+            # start (station 0) matched the split it had put 3.51 m along B10
+            # because its own end sat at 3.986, and both ends collapsed onto one
+            # node, so a 3.99 m secondary beam vanished from the frame.
             hit = None
-            for smark, lst in splitsOnBeam.items():
-                for (s, px, py, other) in lst:
-                    if other == m and abs(s - p['s']) < 0.6:
-                        hit = (px, py)
+            for (s, px, py, other) in splitsOnBeam.get(p['holds'], []):
+                if other == m and math.hypot(px - p['x'], py - p['y']) < 0.05:
+                    hit = (px, py)
             if hit:
                 p['x'], p['y'] = hit
 

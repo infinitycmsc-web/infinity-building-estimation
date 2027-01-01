@@ -309,3 +309,52 @@ sits beside C19, not around it).
 
 Removed in `tool/frame3d.py` as `PHANTOM`. Frame now: 29 columns, 1020 members,
 applied 47,067.2 kN against reactions 47,067.2, out of balance 1.6e-10.
+
+## B14 was dropped by a station-matching bug, now fixed
+
+B14 is a real beam on layer 0b12, 3.99 m long at x 36.983 from y 15.83 to 19.81,
+supported by B10 at its south end and B21 at its north end - a secondary beam
+spanning between two beams, which is a normal member.
+
+It never reached the frame. The projection step matched a beam-supported end to
+the split it had registered by comparing STATION NUMBERS, and stations are
+measured along different members: B14's south end (station 0) matched the split
+it had put 3.51 m along B10 because B14's own end sat at station 3.986, so both
+ends collapsed onto one node, the member became zero length and turned into a
+point load. Matching is now by distance from the end it belongs to (0.05 m), and
+B14 is a member at every storey: 3.99 m, M 20.0 kNm, depth 350 against 400 drawn,
+clear 2.45 m, v 0.38, links 200.
+
+The schedule now carries 47 rows for 47 members. Three of his 50 beam marks still
+have no row - B39, B50, B51 - and all three are LINES ON LAYER 0b12, not polygon
+edges: B50 and B51 are the left edges of the same two rectangles that produced
+C30 and C31, and B39 lies on the stair well edge. They have no support at either
+end, so they are not members. The reader is already layer-gated for beams
+(`_isBeamLayer` cannot match 0s12 or 0voids), so slab and void edges can never
+become beams; what it does not do is report a beam-layer line that ends up with
+no support. That is the gap to close.
+
+## What the DXF button does today
+
+`buildSheetsFromPlan` in lib/main.dart (`const total = 7`) builds seven sheets in
+Dart from the app's own simplified design. None of it comes from the analysis in
+tool/ (frame3d, beam_schedule, beam_rebar, column_check, flat_slab,
+flat_punching, raft_loads, raft_ddm, slab_design), which is Python and produced
+every sheet delivered so far.
+
+Two artifacts the Python chain reads have no generator in the repo:
+docs/plan_geometry.json (columns, beams, slabs) and docs/continuity_list.json
+(every beam end and what holds it). Both were produced once, by the app's Dart
+reader and a one-off. Until a Python reader produces them, the app cannot run
+the real chain, and the DXF button cannot show the real sheets.
+
+The wiring, in order:
+1. tool/read_plan.py - ezdxf, same classification as the Dart reader, writing
+   plan_geometry.json and continuity_list.json with the same marks. Verify it
+   reproduces 29 columns, 47 beams, 24 one-way panels and the same C and B marks
+   on the fixture before anything else uses it.
+2. tool/analyse_plan.py - the chain, in order, into one JSON.
+3. POST /api/analyse-dxf on the FastAPI service in main.py - upload, run in a
+   temp directory, return the JSON and the PNG paths.
+4. The app's DXF button posts the file and renders the returned sheets instead
+   of buildSheetsFromPlan.
