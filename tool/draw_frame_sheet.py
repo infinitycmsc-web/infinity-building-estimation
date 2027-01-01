@@ -153,10 +153,11 @@ fig.text(0.06, 0.122,
          fontsize=7.0, color=MUT, va='top')
 fig.text(0.06, 0.075,
          'The check behind it', fontsize=8.6, fontweight='bold', color=INK)
-_sc = frame.get('supportChecks')
+_sc = frame.get('supportChecks') or frame.get('model', {}).get('supportChecks')
 if _sc:
     _col = _sc['column']
     _out = _sc['outsideFace']
+    _drop = frame.get('droppedMembers') or frame.get('model', {}).get('droppedMembers') or []
     _worst = max(_sc['list'], key=lambda c: c['outsideFace']) if _sc['list'] else None
     _line = (f'Every one of the {_col} column supports sits inside its column face - '
              f'none was moved onto a column it does not touch' if _out == 0 else

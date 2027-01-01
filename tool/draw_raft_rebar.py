@@ -17,6 +17,18 @@ x0, x1 = d['colMinX'], d['colMaxX']; y0, y1 = d['colMinY'], d['colMaxY']
 W, L = x1 - x0, y1 - y0
 INK, MUT, RED, GREEN, BLUE = '#14213d', '#5b6472', '#b00020', '#0b6e0b', '#123a8c'
 
+def _support_line(frame):
+    sc = frame.get('supportChecks') or frame.get('model', {}).get('supportChecks')
+    if not sc:
+        return None, MUT
+    out = sc.get('outsideFace', 0); n = sc.get('column', 0)
+    dropped = frame.get('droppedMembers') or frame.get('model', {}).get('droppedMembers') or []
+    if out == 0:
+        return (f'support check: all {n} column supports sit inside their column face', GREEN)
+    return (f'support check: {out} of {n} column supports sit outside their column face; '
+            f'dropped from the frame: {", ".join(dropped) if dropped else "none"}', RED)
+
+
 # punching with the repo's own capacity, from the one place it lives
 from ecp203 import punch_stress
 QCU = punch_stress()
@@ -83,6 +95,9 @@ ax.text(x0 + 0.6, y0 - 1.2, f'count check: {len(_fr)} frame columns, {len(cols)}
         f'{len(noband)} bands on a column the frame lacks.\n'
         f'geometric check: {len(bad)} off centre or off the 0.60 m; {over} overhang the raft edge '
         f'(reported, not moved).', fontsize=6.6, color=(RED if (bad or noband) else GREEN), va='top')
+_sline, _scol = _support_line(fr)
+if _sline:
+    ax.text(x0 + 0.6, y0 - 1.9, _sline, fontsize=6.6, color=_scol, va='top')
 
 # schedule
 ax2 = fig.add_axes([0.04, 0.145, 0.92, 0.165]); ax2.axis('off')

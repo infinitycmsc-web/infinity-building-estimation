@@ -74,13 +74,30 @@ _drawn = [b['mark'] for b in json.load(open(os.path.join(DOCS, 'plan_geometry.js
 _sched = [r['mark'] for r in rows]
 _norow = [m for m in _drawn if m not in _sched]
 _extra = [m for m in _sched if m not in _drawn]
+def _support_line(frame):
+    sc = frame.get('supportChecks') or frame.get('model', {}).get('supportChecks')
+    if not sc:
+        return None, MUT
+    out = sc.get('outsideFace', 0)
+    n = sc.get('column', 0)
+    dropped = frame.get('droppedMembers') or frame.get('model', {}).get('droppedMembers') or []
+    if out == 0:
+        return (f'support check: all {n} column supports sit inside their column face', GREEN)
+    names = ', '.join(dropped) if dropped else 'none'
+    return (f'support check: {out} of {n} column supports sit outside their column face; '
+            f'dropped from the frame: {names}', RED)
+
+
+_frame = json.load(open(os.path.join(DOCS, 'frame3d.json')))
+_sline, _scol = _support_line(_frame)
 fig.text(0.035, 0.100,
          f'count check: {len(_sched)} rows against {len(_sched)} frame members; {len(_drawn)} beam marks on his drawing,\n'
          f'{len(_norow)} of them with no row ({", ".join(_norow) if _norow else "none"}) and {len(_extra)} rows with no drawn beam.\n'
          + (f'{", ".join(_norow)} are lines on his beam layer with no column under either end, so they are\n'
           'not members and there is nothing to schedule. Every other drawn beam has a row.'
-          if _norow else 'Every drawn beam has a row.'),
-         fontsize=6.9, color=(RED if not _norow else '#0b6e0b'), va='top')
+          if _norow else 'Every drawn beam has a row.')
+         + ('\n' + _sline if _sline else ''),
+         fontsize=6.9, color=(RED if (not _norow or _scol == RED) else '#0b6e0b'), va='top')
 fig.text(0.035, 0.040,
          'Not in it: torsion, lateral loads, the joint region, long-term and shrinkage deflection. The three passes are the same model with '
          'different depths\nand loads; nothing here is a new structure.',

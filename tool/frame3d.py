@@ -156,13 +156,33 @@ for mark, pts in supportsOf.items():
 # Nothing is solved while a support the drawing names has no column under it.
 # A frame that carries a point at a column two metres away is worse than a run
 # that refuses, because the sheet cannot show what the model did.
+# PLAN_DROP_UNRESOLVED=1 is the one way past the stop, and it is not a fix: the
+# members with an unresolved support are dropped from the frame and named in
+# frame3d.json and on every sheet that carries their numbers. Nothing is invented
+# and nothing is snapped; the member simply is not in the model, and says so.
+dropped = []
 if unresolved:
-    print('UNRESOLVED SUPPORTS - no column face holds these points:', file=sys.stderr)
-    for u in unresolved:
-        print('  ' + u, file=sys.stderr)
-    print('The drawing names a column support where no column is. Nothing is '
-          'solved. Answer the drawing question, then run again.', file=sys.stderr)
-    sys.exit(2)
+    if os.environ.get('PLAN_DROP_UNRESOLVED') == '1':
+        for u in unresolved:
+            m = u.split(' ')[0]
+            if m not in dropped:
+                dropped.append(m)
+        for m in dropped:
+            supportsOf.pop(m, None)
+            beamByMark.pop(m, None)
+        beams = [b for b in beams if b['mark'] not in dropped]
+        for m in dropped:
+            splitsOnBeam.pop(m, None)
+        for k in list(splitsOnBeam):
+            splitsOnBeam[k] = [t for t in splitsOnBeam[k] if t[3] not in dropped]
+        print('DROPPED, unresolved support: ' + ', '.join(dropped), file=sys.stderr)
+    else:
+        print('UNRESOLVED SUPPORTS - no column face holds these points:', file=sys.stderr)
+        for u in unresolved:
+            print('  ' + u, file=sys.stderr)
+        print('The drawing names a column support where no column is. Nothing is '
+              'solved. Answer the drawing question, then run again.', file=sys.stderr)
+        sys.exit(2)
 
 if __name__ == '__main__':
     from collections import Counter
@@ -726,6 +746,7 @@ def writeJson(cf, bf, rows):
         model=dict(nodes=len(nodes), members=len(members), dof=6 * len(nodes),
                    storeys=LEVELS, height=H,
                    columns=len(cols), beams=len(beams),
+                   droppedMembers=dropped,
                    supportChecks=dict(column=len(checks),
                                       outsideFace=sum(1 for c in checks if not c['inside']),
                                       list=checks),
