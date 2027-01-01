@@ -265,3 +265,26 @@ holds ~1185 lines in total, most of them in the detail bands. Quote 148 as "the 
   0.3x1.2), so the splits are span boundaries and the count stands.
 - The file also carries a second copy of the plan shifted 26.77 m to the right, on 0voids
   and 0wall only. The reader keeps 6 of the 11 void polylines and drops that copy.
+
+## The load total did not reconcile, and why
+- The footing table's column axials summed to 6,118 kN for ten floors against a plate total of
+  28.99 MN. Cause: the column tributary was half of the *nearest* grid gap in each direction, and
+  on his grid (x axes at 25.28, 28.28, 31.43, 32.58, 34.13, 35.18, 37.98 - gaps of 1.15 and
+  1.05 m) that collapses to a fraction of a bay. Fixed: `tribWidth` takes half the gap on each
+  side and adds them, with the missing side at the edge of the plan taken as the same half-gap.
+- Even fixed, the 31 column tributaries add to 138.8 m2 of the 280.3 m2 footprint - half the
+  floor. A tributary method gives the unoccupied bays to nobody. So the sum of column axials is
+  the weight of the half of the floor that frames directly into a column, NOT the building.
+- The building: 2,504 kN slab and live + 273 kN beams + 815 kN columns = 3,592 kN a floor,
+  35,916 kN for ten floors, 12.8 kN/m2 a floor. Plate-only is 2,899 kN a floor (28.99 MN at ten).
+- At 156.9 kPa (his 1.6 kg/cm2): 228.9 m2 needed against the 280.3 m2 footprint = 82 per cent
+  on the full total, 66 per cent on plate-only. Either way it is a raft.
+- The raft: 13.00 x 22.95 = 298.4 m2 at the column extents, average 120.4 kPa (77 per cent of
+  allowable). Load centre is 0.16 m and 0.67 m from the area centre, inside the kern (2.17 and
+  3.83 m), so the whole raft stays in compression; the worst edge is 150.1 kPa = 96 per cent,
+  and the edge governs, not the average.
+- Thickness: punching at C31 (1150x1100, 1,776 kN service scaled from its tributary by 2.15,
+  2,664 kN factored) gives d = 600 mm, h = 700 mm. The edge cantilever is 0.15 m, 1.4 kNm/m,
+  not governing.
+- Steel: strip method on a rigid raft, widest bay 5.28 m, M = 419.5 kNm/m, As = 2,232 mm2/m at
+  d = 600. A soil-spring analysis has not been done and the sheet says so.

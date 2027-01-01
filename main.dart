@@ -9224,6 +9224,24 @@ List<ColumnDesign> designColumns(DxfReport rep, PlanAnalysis plan,
     return best == double.infinity ? 0 : best;
   }
 
+  /// The tributary width a column takes in one direction: half the gap to the
+  /// grid line on each side of it, added. Half of the nearest gap alone is not
+  /// the tributary - it under-counts every column that is not mid-bay, and on a
+  /// grid with close lines it collapses to a fraction of the bay. At the edge of
+  /// the plan the missing side is taken as the same half-gap, so the columns
+  /// together carry the whole floor.
+  double tribWidth(List<double> v, double x) {
+    var lo = double.negativeInfinity, hi = double.infinity;
+    for (final y in v) {
+      if (y < x - 0.05 && y > lo) lo = y;
+      if (y > x + 0.05 && y < hi) hi = y;
+    }
+    final near = hi.isFinite ? hi - x : (lo.isFinite ? x - lo : 0.0);
+    final a = lo.isFinite ? (x - lo) / 2 : near / 2;
+    final b = hi.isFinite ? (hi - x) / 2 : near / 2;
+    return a + b;
+  }
+
   final out = <ColumnDesign>[];
   for (var i = 0; i < cols.length; i++) {
     final c = cols[i];
@@ -9237,7 +9255,7 @@ List<ColumnDesign> designColumns(DxfReport rep, PlanAnalysis plan,
       b = t;
       t = sw;
     }
-    final trib = (gapTo(xs, c.cx) / 2).clamp(0.0, 6.0) * (gapTo(ys, c.cy) / 2).clamp(0.0, 6.0);
+    final trib = tribWidth(xs, c.cx).clamp(0.0, 8.0) * tribWidth(ys, c.cy).clamp(0.0, 8.0);
     final area = trib <= 0 ? 1.0 : trib;
     final floors = plan.floors.toDouble();
     final selfW = (b / 1000) * (t / 1000) * plan.storeyHeight * 25.0 * floors;
