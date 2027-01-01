@@ -26,11 +26,29 @@ def curtailment(L, dia):
 
 def main():
     path = os.path.join(OUT, 'beam_rebar.dxf')
+    import hashlib
+    sha = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+    prov = []
+    printed = json.load(open(os.path.join(OUT, 'beam_rebar_printed.json')))
+    if printed.get('sha256') != sha:
+        prov.append(f'the build record is for a different file: it says {printed.get("sha256")[:12]}, '
+                    f'this file is {sha[:12]}')
+    rside = os.path.join(OUT, 'dxf_p2.png.json')
+    if os.path.exists(rside):
+        r = json.load(open(rside))
+        if r.get('sha256') != sha:
+            prov.append(f'the render is of a different file: it says {r.get("sha256","")[:12]}, '
+                        f'this file is {sha[:12]}')
+    else:
+        prov.append('no render record beside dxf_p2.png: the render has not been checked against this file')
     doc = ezdxf.readfile(path)
     msp = doc.modelspace()
     rows = D('beam_rebar.json')
     rows = rows if isinstance(rows, list) else rows['rows']
     sched = {r['mark']: r for r in rows}
+    # the schedule the design settled on, kept as its own file: the row this sheet
+    # prints has to agree with it on the width, or two files are carrying two widths
+    schedfile = {r['mark']: r for r in D('beam_schedule.json')['rows']}
     geo = {b['mark']: b for b in D('plan_geometry.json')['beams']}
 
     drawn = {}
@@ -85,22 +103,118 @@ def main():
         if abs(rec['links'] - want_links) > 1:
             problems.append(f'{m} links: drawn {rec["links"]}, expected about {want_links} at {r["links"]} mm over {L:.2f} m')
 
+    # the width, read back from the drawing three ways, and a fit test on every row.
+    # The table and the plan are two different drawings of the same number, and the
+    # build that produced the 6:40 file printed one member's width in every row: a
+    # check that never looks at the width cannot see that.
+    width = []
+    linkspan = {}
+    for e in msp:
+        if e.dxftype() != 'LINE' or not e.has_xdata('INFINITY'):
+            continue
+        vals = [v.value for v in e.get_xdata('INFINITY')]
+        if vals[1] != 'link':
+            continue
+        a, b = e.dxf.start, e.dxf.end
+        linkspan.setdefault(vals[0], []).append(math.hypot(b.x - a.x, b.y - a.y) + 2 * COVER)
+    for m, r in sorted(sched.items(), key=lambda kv: int(kv[0][1:])):
+        want = float(r['b']) / 1000.0
+        if abs(float(schedfile[m]['width']) - float(r['b'])) > 1:
+            width.append(f'{m}: the sheet row says b = {r["b"]} mm, beam_schedule.json says '
+                         f'{schedfile[m]["width"]:.0f} mm')
+        spans = linkspan.get(m, [])
+        if not spans:
+            width.append(f'{m}: no link drawn across the width, cannot measure it')
+            continue
+        for s in spans:
+            if abs(s - want) > 0.001:
+                width.append(f'{m}: drawn {s*1000:.0f} mm across, schedule says {want*1000:.0f} mm')
+                break
+
+    # the table's own b column, out of the DXF text, not out of the program that wrote it
+    tab = []
+    for e in msp:
+        if e.dxftype() == 'TEXT' and e.dxf.layer == 'INF-SCHEDULE':
+            p = e.dxf.insert
+            tab.append((round(p.y, 3), round(p.x, 3), e.dxf.text.strip()))
+    head = [t for t in tab if t[2] == 'b mm']
+    if not head:
+        width.append('the schedule table has no b mm column header')
+    else:
+        bx = head[0][1]
+        rowsy = sorted({y for y, x, t in tab if t.startswith('B') and t[1:].isdigit()}, reverse=True)
+        seen = 0
+        for y in rowsy:
+            mark = [t for yy, x, t in tab if yy == y and t.startswith('B') and t[1:].isdigit()][0]
+            cell = [t for yy, x, t in tab if yy == y and abs(x - bx) < 0.05]
+            if not cell:
+                width.append(f'{mark}: the table row has no value in the b mm column')
+                continue
+            seen += 1
+            want = int(round(float(sched[mark]['b'])))
+            if cell[0] != str(want):
+                width.append(f'{mark}: the table prints b = {cell[0]} mm, the schedule says {want} mm')
+        if seen != len(sched):
+            width.append(f'the table has {seen} rows, the schedule has {len(sched)}')
+
+    # the sections: their labels, and the width of the concrete actually drawn
+    seclab = []
+    for e in msp:
+        if e.dxftype() != 'TEXT' or e.dxf.layer != 'INF-BEAM-TEXT':
+            continue
+        t = e.dxf.text.strip()
+        if 'x' in t and t.split()[0].startswith('B'):
+            mk = t.split()[0]
+            try:
+                wlab = int(t.split()[1].split('x')[0])
+            except (IndexError, ValueError):
+                continue
+            if mk in sched:
+                seclab.append((mk, wlab))
+    for mk, wlab in seclab:
+        want = int(round(float(sched[mk]['b'])))
+        if wlab != want:
+            width.append(f'{mk}: the section label says {wlab} mm, the schedule says {want} mm')
+    seclines = []
+    for e in msp:
+        if e.dxftype() == 'LINE' and e.dxf.layer == 'INF-SECTION':
+            a, b = e.dxf.start, e.dxf.end
+            if abs(a.y - b.y) < 1e-9:
+                seclines.append(round(math.hypot(b.x - a.x, b.y - a.y) * 1000))
+    print('width problems:', len(width))
+    for x in width[:12]:
+        print('  ', x)
+
+    fit = []
+    for m, r in sorted(sched.items(), key=lambda kv: int(kv[0][1:])):
+        b = float(r['b'])
+        clear = b - 2 * (COVER + LINK) * 1000
+        for face in ('topI', 'topJ', 'bot'):
+            n, dia = parse(r[face])
+            need = n * dia + (n - 1) * max(25.0, float(dia))
+            if need > clear + 1e-6:
+                fit.append(f'{m} {face}: {r[face]} needs {need:.0f} mm of clear width, '
+                           f'b = {b:.0f} mm leaves {clear:.0f} mm')
+    print('fit problems:', len(fit))
+    for x in fit[:12]:
+        print('  ', x)
+
     # the schedule as a design, not just as a table the drawing agrees with: every
     # face carries steel, every face is at or above the minimum, and nothing is zero
     design = []
     for m, r in sorted(sched.items(), key=lambda kv: int(kv[0][1:])):
         g = geo[m]
-        b = float(r.get('width') or 0)
+        b = float(r.get('b') or 0)
         d = float(r['d'])
         mn = 0.0025 * b * d
-        for side, label, prov in (('top left', r['topI'], r['asTopI']),
+        for side, label, provided in (('top left', r['topI'], r['asTopI']),
                                   ('top right', r['topJ'], r['asTopJ']),
                                   ('bottom', r['bot'], r['asBot'])):
             n, dia = parse(label) if 'T' in label and not label.startswith('0T') else (0, 0)
             if n == 0:
                 design.append(f'{m} {side}: NO BARS ({label})')
-            elif prov < mn - 1:
-                design.append(f'{m} {side}: {label} = {prov:.0f} mm2 below the minimum {mn:.0f} mm2')
+            elif provided < mn - 1:
+                design.append(f'{m} {side}: {label} = {provided:.0f} mm2 below the minimum {mn:.0f} mm2')
         if r.get('overK'):
             design.append(f'{m}: over K on {", ".join(r["overK"])} - minimum steel placed, section needs more depth or compression steel')
     print('design problems:', len(design))
@@ -122,9 +236,14 @@ def main():
     print('problems:', len(problems))
     for p in problems[:20]:
         print('  ', p)
-    json.dump(dict(problems=problems, design=design, entities=types, members=len(drawn)),
+    print('provenance problems:', len(prov))
+    for x in prov:
+        print('  ', x)
+    problems = problems + width + fit + prov
+    json.dump(dict(problems=problems, width=width, fit=fit, design=design, entities=types,
+                   members=len(drawn), sectionWidths=seclines),
               open(os.path.join(OUT, 'dxf_check.json'), 'w'), indent=1)
-    return 1 if problems or bad or design else 0
+    return 1 if problems or bad or design or width or fit or prov else 0
 
 
 if __name__ == '__main__':

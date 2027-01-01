@@ -109,12 +109,18 @@ def main():
     fr = D('frame3d_pass2.json')
     geo = D('plan_geometry.json')
     beamByMark = {b['mark']: b for b in geo['beams']}
-    # the width each member is built at, from the depth/width loop; a member the
-    # loop has not reported keeps the width the drawing gives
+    # the width each member is built at: the schedule row's own width, which is the
+    # number the sheet prints. beam_widths.json is checked against it, not used in
+    # place of it - two files carrying a width is how a drawing ends up disagreeing
+    # with its own table.
+    widths = {m: float(r['width']) for m, r in rows.items()}
     wf = os.path.join(DOCS, 'beam_widths.json')
-    widths = {}
     if os.path.exists(wf):
-        widths = {r['mark']: r['designedWidth'] for r in json.load(open(wf))['rows']}
+        for r in json.load(open(wf))['rows']:
+            m, w = r['mark'], float(r['designedWidth'])
+            if m in widths and abs(widths[m] - w) > 1:
+                print(f'WARNING {m}: beam_widths says {w:.0f} mm, the schedule row says '
+                      f'{widths[m]:.0f} mm; the schedule row is used')
     cols = D('raft_columns.json')['columns']
     cont = D('continuity_list.json')
     state = {}
@@ -195,7 +201,7 @@ def main():
         ldBot = LD_FACTOR * bo['dia'] if bo['dia'] else 0
         hooks = [a for a in anchor if a['state'] == 'simple' and
                  min(ldTop, ldBot) > a['avail']]
-        out.append(dict(mark=m, L=round(Lmax, 2), h=h, d=round(d, 0),
+        out.append(dict(mark=m, b=int(bw), L=round(Lmax, 2), h=h, d=round(d, 0),
                         hi=round(hi, 1), hj=round(hj, 1), sag=round(sag, 1), V=round(V, 1),
                         topI=_label(ti), topJ=_label(tj),
                         dUsed=round(d, 0), layers=max(ti['layers'], tj['layers'], bo['layers']),

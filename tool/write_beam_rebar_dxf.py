@@ -80,7 +80,10 @@ def main():
         vx, vy = -uy, ux                            # across it
         # the width the design settled on, from the schedule row - never the
         # geometry file's designedWidth, which is a leftover from an earlier run
-        w = float(sched[m]['width']) / 1000.0
+        w = float(r['b']) / 1000.0
+        if int(round(w * 1000)) != int(round(float(sched[m]['width']))):
+            raise SystemExit(f'{m}: the row this sheet prints says {w*1000:.0f} mm, '
+                             f'the schedule says {sched[m]["width"]:.0f} mm')
         h = float(r['h']) / 1000.0
 
         def pt(s, t):
@@ -141,20 +144,31 @@ def main():
 
     # ---------------------------------------------------------------- sections
     # one section for each distinct beam type, drawn under the plan, so the bars
-    # are there in section as well as in plan
+    # are there in section as well as in plan. The width is part of the type: two
+    # members with the same bars and depth but different widths are two sections.
     types = {}
     for r in rows:
-        key = (r['topI'], r['topJ'], r['bot'], r['links'], r['h'])
+        key = (r['topI'], r['topJ'], r['bot'], r['links'], r['h'],
+               int(float(sched[r['mark']]['width'])))
         types.setdefault(key, []).append(r['mark'])
     plan_y = min(b['y1'] for b in geo['beams']) - 2.0
     plan_x = min(b['x1'] for b in geo['beams'])
+    printed = {}          # what each member's width was actually written as
+    for made in built:
+        printed[made['mark']] = dict(plan=round(made['w'] * 1000))
+    byMark = {r['mark']: r for r in rows}
     sx, sy = plan_x, plan_y
     for i, (key, marks) in enumerate(sorted(types.items(), key=lambda kv: -len(kv[1]))):
-        topI, topJ, bot, links, h = key
+        topI, topJ, bot, links, h, bw = key
         g = beams[marks[0]]
-        # the width the design settled on, from the schedule row - never the
-        # geometry file's designedWidth, which is a leftover from an earlier run
-        w = float(sched[m]['width']) / 1000.0
+        # the width the design settled on, from this type's own row - never the
+        # geometry file's designedWidth, which is a leftover from an earlier run,
+        # and never a variable left over from the loop above
+        w = float(byMark[marks[0]]['b']) / 1000.0
+        if int(w * 1000) != bw:
+            raise SystemExit(f'section {marks[0]}: type says {bw} mm, row says {w*1000:.0f} mm')
+        for mk in marks:
+            printed[mk]['section'] = int(w * 1000)
         cx = sx + (i % 5) * 2.2
         cy = sy - (i // 5) * 2.4
         hh = h / 1000.0
@@ -195,9 +209,11 @@ def main():
     y = ty - rh
     for r in sorted(rows, key=lambda r: int(r['mark'][1:])):
         g = beams[r['mark']]
-        # the width the design settled on, from the schedule row - never the
-        # geometry file's designedWidth, which is a leftover from an earlier run
-        w = float(sched[m]['width']) / 1000.0
+        # the width the design settled on, from THIS row - the bug this replaces
+        # read the width of whichever member the previous loop had left behind,
+        # so every row of the table printed that member's width
+        w = float(r['b']) / 1000.0
+        printed[r['mark']]['table'] = int(round(w * 1000))
         _, e = curtailment(r['L'], parse(r['bot'])[1])
         dcur, _ = curtailment(r['L'], parse(r['topI'])[1])
         vals = [r['mark'], f"{w*1000:.0f}", f"{r['h']}", r['topI'], r['topJ'], r['bot'],
@@ -236,8 +252,42 @@ def main():
         msp.add_text(line, height=0.17, dxfattribs={'layer': NOTE}).set_placement((tx, ny))
         ny -= 0.34
 
+    # ---------------------------------------------------------------- build checks
+    # A plan and a table in the same file can disagree - this build fails instead of
+    # drawing it: every member's width, in plan, in the table and in its section, has
+    # to be the width the schedule row gives, and the bars the row names have to fit
+    # the width the row names.
+    problems = []
+    for r in rows:
+        mk = r['mark']
+        want = int(round(float(sched[mk]['width'])))
+        got = printed.get(mk, {})
+        if int(round(float(r['b']))) != want:
+            problems.append(f'{mk}: the rebar row carries b = {r["b"]} mm, the schedule says {want} mm')
+        for where in ('plan', 'table', 'section'):
+            if got.get(where) != want:
+                problems.append(f'{mk}: {where} prints {got.get(where)} mm, the schedule row says {want} mm')
+        clear = want - 2 * (COVER + LINK) * 1000
+        for face in ('topI', 'topJ', 'bot'):
+            n, dia = parse(r[face])
+            need = n * dia + (n - 1) * max(25.0, float(dia))
+            if need > clear + 1e-6:
+                problems.append(f'{mk} {face}: {r[face]} needs {need:.0f} mm of clear width, '
+                                f'{want} mm leaves {clear:.0f} mm')
+    if problems:
+        print('BUILD REFUSED: the drawing and the schedule disagree, or a row does not fit its own width')
+        for p in problems:
+            print('  ' + p)
+        raise SystemExit(1)
+    print(f'build checks: {len(rows)} members, plan = table = section = schedule on width, '
+          f'and every row\'s bars fit its own b')
+
     out = os.path.join(OUT, 'beam_rebar.dxf')
     doc.saveas(out)
+    import hashlib
+    h = hashlib.sha256(open(out, 'rb').read()).hexdigest()
+    json.dump(dict(dxf=out, sha256=h, printed=printed),
+              open(os.path.join(OUT, 'beam_rebar_printed.json'), 'w'), indent=1)
     json.dump(built, open(os.path.join(OUT, 'beam_rebar_drawn.json'), 'w'), indent=1)
     print(f'saved {out}: {len(built)} members drawn, {len(types)} section types')
 

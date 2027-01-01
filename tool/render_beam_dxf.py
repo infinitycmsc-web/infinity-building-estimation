@@ -39,7 +39,10 @@ def render(path, out_png, figsize, dpi, zoom=None):
             p = e.dxf.insert
             # font size in points comes from the drawing's own text height once the
             # scale is known, so a 0.18 m note reads the way it does in CAD
-            txt = ax.text(p.x, p.y, e.dxf.text, fontsize=1.0,
+            # clipped to the axes: text is not clipped by default, so a zoomed crop
+            # was quietly saving every label on the sheet and bbox_inches='tight'
+            # grew the image to include them - the crop showed the whole drawing
+            txt = ax.text(p.x, p.y, e.dxf.text, fontsize=1.0, clip_on=True,
                           color=col, family='DejaVu Sans', ha='left', va='baseline')
             texts.append((txt, e.dxf.height))
     if zoom:
@@ -52,8 +55,34 @@ def render(path, out_png, figsize, dpi, zoom=None):
     px_per_unit = ax.transData.transform((1.0, 0.0))[0] - ax.transData.transform((0.0, 0.0))[0]
     for txt, h in texts:
         txt.set_fontsize(max(h * px_per_unit * 72.0 / dpi, 0.6))
-    fig.savefig(out_png, facecolor='white', bbox_inches='tight')
-    print('saved', out_png)
+    fig.savefig(out_png, facecolor='white', bbox_inches=None if zoom else 'tight')
+    # a render is only evidence about the file it came from: record which file, by
+    # hash, and the b column it drew, so the image cannot be of a different build
+    import hashlib, json as _json
+    sha = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+    bcol = {}
+    for e in msp:
+        if e.dxftype() == 'TEXT' and e.dxf.layer == 'INF-SCHEDULE' and e.dxf.text.strip().startswith('B'):
+            t = e.dxf.text.strip()
+            if t[1:].isdigit():
+                bcol[t] = None
+    ys = sorted({round(e.dxf.insert.y, 3) for e in msp
+                 if e.dxftype() == 'TEXT' and e.dxf.layer == 'INF-SCHEDULE'})
+    head = [e for e in msp if e.dxftype() == 'TEXT' and e.dxf.layer == 'INF-SCHEDULE'
+            and e.dxf.text.strip() == 'b mm']
+    if head:
+        bx = head[0].dxf.insert.x
+        for m in bcol:
+            for e in msp:
+                if (e.dxftype() == 'TEXT' and e.dxf.layer == 'INF-SCHEDULE'
+                        and e.dxf.text.strip() == m):
+                    y = round(e.dxf.insert.y, 3)
+                    cell = [c for c in msp if c.dxftype() == 'TEXT' and c.dxf.layer == 'INF-SCHEDULE'
+                            and round(c.dxf.insert.y, 3) == y and abs(c.dxf.insert.x - bx) < 0.05]
+                    bcol[m] = cell[0].dxf.text.strip() if cell else None
+    _json.dump(dict(png=out_png, dxf=path, sha256=sha, bColumn=bcol),
+               open(out_png + '.json', 'w'), indent=1)
+    print('saved', out_png, 'sha256', sha[:12], 'rows', len(bcol))
 
 
 if __name__ == '__main__':
