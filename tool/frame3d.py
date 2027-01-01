@@ -696,6 +696,7 @@ def writeJson(cf, bf, rows):
                    columns=len(cols), beams=len(beams), phantomRemoved=sorted(PHANTOM),
                    shaft=dict(x=SHAFT['x'], y=SHAFT['y'], bx=SHAFT['bx'], by=SHAFT['by'],
                               t=SHAFT['t'], area=SHAFT['area'], ix=SHAFT['ix'], iy=SHAFT['iy'])),
+        baseReactions={r['mark']: float(r['ni']) for r in cf if r['level'] == 0},
         equilibrium=dict(applied=appliedTotal, reactions=float(baseReaction[2] + wallReaction[2]),
                          outOfBalance=float(appliedTotal - (baseReaction[2] + wallReaction[2]))),
         floor=dict(area=SLAB['totalArea'], flatArea=SLAB['flatArea'],

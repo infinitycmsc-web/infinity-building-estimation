@@ -49,7 +49,11 @@ def draw(ax, g):
     if tied:
         ax.plot([b / 2, b / 2], [inset, tt - inset], color="#0b6e0b", lw=1.0, ls=(0, (1, 2)), zorder=5)
         ax.plot([inset, b - inset], [tt / 2, tt / 2], color="#0b6e0b", lw=1.0, ls=(0, (1, 2)), zorder=5)
-    c = by_mark[t["marks"].split(",")[0].strip()]
+    ms = [m.strip() for m in t["marks"].split(",")]
+    live = [m for m in ms if m in by_mark]
+    if not live:
+        return            # C30 and C31 are slab polylines on 0s12, not columns
+    c = by_mark[live[0]]
     A = ax.transAxes
     ax.text(0.5, 0.42, f"{t['marks']}    {b:.0f} x {tt:.0f}", fontsize=8.8, ha="center", va="top", fontweight="bold", transform=A)
     ax.text(0.5, 0.31, f"{n} T{dd}  +  T{int(c['tieDia'])} @ {int(c['tieSpacing'])} links"

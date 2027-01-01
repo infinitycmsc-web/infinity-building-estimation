@@ -35,8 +35,8 @@ def punch(h):
 fig = plt.figure(figsize=(7.76, 13.2), dpi=100, facecolor='white')
 fig.text(0.5, 0.982, 'Raft reinforcement - all four marks', ha='center', fontsize=14,
          fontweight='bold', color=INK)
-fig.text(0.5, 0.966, f'{R["h"]*1000:.0f} mm thick, service load {new["serviceTotal"]:,.0f} kN, '
-         f'pressure {new["pressure"]:.1f} kPa over {new["area"]:.1f} m2', ha='center',
+fig.text(0.5, 0.966, f'{R["h"]*1000:.0f} mm thick, service load {R["totalService"]:,.0f} kN, '
+         f'pressure {R["pressure"]:.1f} kPa over {R["raftArea"]:.1f} m2', ha='center',
          fontsize=7.8, color=MUT)
 
 ax = fig.add_axes([0.04, 0.34, 0.92, 0.60])
@@ -51,8 +51,10 @@ for c in cols:
     # column's own rectangle, centred on its centroid
     ax.add_patch(Rectangle((c['cx'] - w / 2 - 0.60, c['cy'] - h / 2 - 0.60), w + 1.20, h + 1.20,
                            facecolor='none', edgecolor=RED, lw=0.9, ls=(0, (4, 2)), zorder=4))
-    ax.text(c['cx'], c['cy'] + h / 2 + 0.10, c['mark'], fontsize=5.6, color=INK,
-            ha='center', va='bottom', zorder=6)
+    # the mark sits clear above the dashed band, never on the column bar
+    ax.text(c['cx'], c['cy'] + max(w, h) / 2 + 0.72, c['mark'], fontsize=5.6, color=INK,
+            ha='center', va='bottom', zorder=6,
+            bbox=dict(facecolor='white', edgecolor='none', pad=0.6))
 # the drawing checks itself before it leaves: every band centred on its column
 # and 0.60 m past the face on all four sides, within a millimetre
 bad = []
@@ -94,20 +96,23 @@ for i, r in enumerate(rows):
     for k, (x, v) in enumerate(zip(xs, r)):
         ax2.text(x, y, v, fontsize=7.0, color=INK, va='top',
                  ha='left' if k <= 1 else 'right', fontweight='bold' if k == 0 else 'normal')
+Mmax = max(dd['negX'], dd['posX'], dd['negY'], dd['posY'])
 ax2.text(0, 0.10, 'All four marks are governed by the minimum, 0.0015 x b x h = 1,050 mm2/m against 1,340 provided. '
-         'The largest panel moment, 215.6 kNm/m,\nis under the 252 the minimum mesh carries, so the minimum governs - '
+         f'The largest design moment, {Mmax:.1f} kNm/m,\nis under the 252 the minimum mesh carries, so the minimum governs - '
          'not "not required".', fontsize=6.8, color=MUT, va='top')
 
 # punching
 ax3 = fig.add_axes([0.04, 0.028, 0.92, 0.105]); ax3.axis('off')
 ax3.set_xlim(0, 1); ax3.set_ylim(0, 1)
 p700, p750 = punch(700), punch(750)
-ax3.text(0, 1.0, 'Punching at the worst column, C16, 2,532 kN factored', fontsize=8.4,
+ax3.text(0, 1.0, f'Punching at the worst column, {p700[0][1]}, {p700[0][2]:,.0f} kN factored', fontsize=8.4,
          fontweight='bold', color=INK, va='top')
-ax3.text(0, 0.70, f'at 700 mm, d = 634: v = {p700[0][0]:.3f} N/mm2 against {QCU:.3f} - over, and 750 is what it takes',
-         fontsize=7.2, color=RED, va='top')
-ax3.text(0, 0.42, f'at 750 mm, d = 684: v = {p750[0][0]:.3f} N/mm2 against {QCU:.3f} - it passes, at 95 per cent of the capacity',
-         fontsize=7.2, color=GREEN, va='top')
+ax3.text(0, 0.70, f'at 700 mm, d = 634: v = {p700[0][0]:.3f} N/mm2 against {QCU:.3f} - '
+         + ('over, and 750 is what it takes' if p700[0][0] > QCU else 'it passes'),
+         fontsize=7.2, color=(RED if p700[0][0] > QCU else GREEN), va='top')
+ax3.text(0, 0.42, f'at 750 mm, d = 684: v = {p750[0][0]:.3f} N/mm2 against {QCU:.3f} - '
+         + ('it passes, at ' + f'{100*p750[0][0]/QCU:.0f} per cent of the capacity' if p750[0][0] <= QCU else 'still over'),
+         fontsize=7.2, color=(GREEN if p750[0][0] <= QCU else RED), va='top')
 ax3.text(0, 0.14, 'The capacity is the repo\'s own: 0.16 sqrt(fcu/1.5) on the perimeter at d/2 from the face. '
          'The clause is not verified against his copy.', fontsize=6.8, color=MUT, va='top')
 out = '/downloads/raft_rebar.png'

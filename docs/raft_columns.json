@@ -12,7 +12,7 @@
    "section": "600x300",
    "asReq": 2880.0,
    "asProv": 3040.8,
-   "nService": 445.27432426910144,
+   "nService": 792.4,
    "util": 1.6032253099800446,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -29,7 +29,7 @@
    "section": "600x350",
    "asReq": 3360.0,
    "asProv": 3801.0,
-   "nService": 204.63586521781895,
+   "nService": 338.8,
    "util": 0.6306696402537398,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -46,7 +46,7 @@
    "section": "600x300",
    "asReq": 2880.0,
    "asProv": 3040.8,
-   "nService": 570.8436226478951,
+   "nService": 837.3,
    "util": 0.8752958593092017,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -63,7 +63,7 @@
    "section": "1000x300",
    "asReq": 2400.0,
    "asProv": 2413.2,
-   "nService": 598.787381138386,
+   "nService": 1355.7,
    "util": 0.27452723339047086,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -80,7 +80,7 @@
    "section": "1200x300",
    "asReq": 2880.0,
    "asProv": 3969.0,
-   "nService": 225.42332872940142,
+   "nService": 1039.7,
    "util": 0.08024672735788523,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -97,7 +97,7 @@
    "section": "1250x300",
    "asReq": 3000.0,
    "asProv": 3969.0,
-   "nService": 221.42535019351018,
+   "nService": 1506.9,
    "util": 0.07644245315363594,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -114,7 +114,7 @@
    "section": "1250x300",
    "asReq": 3000.0,
    "asProv": 3969.0,
-   "nService": 228.90740336944384,
+   "nService": 1394.0,
    "util": 0.07902547492099221,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -131,7 +131,7 @@
    "section": "800x300",
    "asReq": 3840.0,
    "asProv": 4909.0,
-   "nService": 437.6344970594128,
+   "nService": 865.3,
    "util": 0.6506216665523364,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -148,7 +148,7 @@
    "section": "1000x300",
    "asReq": 2400.0,
    "asProv": 2413.2,
-   "nService": 413.162635252759,
+   "nService": 1020.3,
    "util": 0.1894234894874022,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -165,7 +165,7 @@
    "section": "1000x300",
    "asReq": 2400.0,
    "asProv": 2413.2,
-   "nService": 431.9599663420217,
+   "nService": 1104.6,
    "util": 0.19804153900148733,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -182,7 +182,7 @@
    "section": "850x300",
    "asReq": 2040.0,
    "asProv": 2835.0,
-   "nService": 185.96767706582918,
+   "nService": 812.5,
    "util": 0.31531086318511214,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -199,7 +199,7 @@
    "section": "800x300",
    "asReq": 1920.0,
    "asProv": 2011.0,
-   "nService": 163.44173115920458,
+   "nService": 773.9,
    "util": 0.38171902395809376,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -216,7 +216,7 @@
    "section": "600x300",
    "asReq": 1440.0,
    "asProv": 1608.8,
-   "nService": 181.57262246613655,
+   "nService": 366.4,
    "util": 0.6198726882331316,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -233,7 +233,7 @@
    "section": "850x300",
    "asReq": 2040.0,
    "asProv": 2835.0,
-   "nService": 334.4050666668015,
+   "nService": 835.8,
    "util": 0.6993724045711578,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -250,7 +250,7 @@
    "section": "1200x300",
    "asReq": 2880.0,
    "asProv": 3969.0,
-   "nService": 416.59639331944135,
+   "nService": 1130.4,
    "util": 0.14830096503948603,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -267,7 +267,7 @@
    "section": "1350x300",
    "asReq": 3240.0,
    "asProv": 4536.0,
-   "nService": 616.292739622818,
+   "nService": 1743.9,
    "util": 0.19423446188661403,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -284,7 +284,7 @@
    "section": "1100x500",
    "asReq": 4400.0,
    "asProv": 5321.400000000001,
-   "nService": 291.8488567637326,
+   "nService": 1340.3,
    "util": 0.07017132291139558,
    "tieDia": 10,
    "tieSpacing": 250.0
@@ -301,7 +301,7 @@
    "section": "1100x500",
    "asReq": 4400.0,
    "asProv": 5321.400000000001,
-   "nService": 285.54309741193305,
+   "nService": 1206.4,
    "util": 0.06865518376806189,
    "tieDia": 10,
    "tieSpacing": 250.0
@@ -318,7 +318,7 @@
    "section": "1350x350",
    "asReq": 3780.0,
    "asProv": 5103.0,
-   "nService": 274.76209692594836,
+   "nService": 1463.7,
    "util": 0.07490816402405799,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -335,7 +335,7 @@
    "section": "1250x300",
    "asReq": 3000.0,
    "asProv": 3969.0,
-   "nService": 215.1094841581279,
+   "nService": 1158.1,
    "util": 0.074262033011532,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -352,7 +352,7 @@
    "section": "500x350",
    "asReq": 2800.0,
    "asProv": 3040.8,
-   "nService": 143.98000000000266,
+   "nService": 550.8,
    "util": 1.3804836516805108,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -369,7 +369,7 @@
    "section": "900x300",
    "asReq": 2160.0,
    "asProv": 2835.0,
-   "nService": 544.9137558831743,
+   "nService": 1115.2,
    "util": 0.26178646176023973,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -386,7 +386,7 @@
    "section": "900x350",
    "asReq": 2520.0,
    "asProv": 3402.0,
-   "nService": 256.9871166250434,
+   "nService": 1086.8,
    "util": 0.10509327869233011,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -403,7 +403,7 @@
    "section": "900x300",
    "asReq": 2160.0,
    "asProv": 2835.0,
-   "nService": 545.067319365708,
+   "nService": 955.6,
    "util": 0.26186023644534184,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -420,7 +420,7 @@
    "section": "500x350",
    "asReq": 2800.0,
    "asProv": 3040.8,
-   "nService": 140.22631667614093,
+   "nService": 524.7,
    "util": 1.5149641902541457,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -437,7 +437,7 @@
    "section": "900x350",
    "asReq": 2520.0,
    "asProv": 3402.0,
-   "nService": 199.85999701540925,
+   "nService": 924.8,
    "util": 0.08173149939043221,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -454,7 +454,7 @@
    "section": "1200x300",
    "asReq": 2880.0,
    "asProv": 3969.0,
-   "nService": 593.6377810315263,
+   "nService": 1653.5,
    "util": 0.21132457511068428,
    "tieDia": 10,
    "tieSpacing": 150.0
@@ -471,7 +471,7 @@
    "section": "1350x350",
    "asReq": 3780.0,
    "asProv": 5103.0,
-   "nService": 336.6409470501787,
+   "nService": 1649.4,
    "util": 0.09177814393244103,
    "tieDia": 10,
    "tieSpacing": 175.0
@@ -488,44 +488,10 @@
    "section": "500x350",
    "asReq": 1400.0,
    "asProv": 1608.8,
-   "nService": 137.32296879462973,
+   "nService": 684.0,
    "util": 0.19251151831605345,
    "tieDia": 10,
    "tieSpacing": 175.0
-  },
-  {
-   "mark": "C30",
-   "cx": 34.673745422396934,
-   "cy": 26.419297345134552,
-   "w": 1.0080285123761357,
-   "h": 1.2016112599154312,
-   "rot": 90,
-   "b": 1250.0,
-   "t": 1050.0,
-   "section": "1250x1050",
-   "asReq": 10500.0,
-   "asProv": 10799.8,
-   "nService": 672.9087724141449,
-   "util": 0.07019839459586562,
-   "tieDia": 10,
-   "tieSpacing": 250.0
-  },
-  {
-   "mark": "C31",
-   "cx": 31.432921068898636,
-   "cy": 13.86967606371946,
-   "w": 1.082500620911329,
-   "h": 1.1031664340388403,
-   "rot": 90,
-   "b": 1150.0,
-   "t": 1100.0,
-   "section": "1150x1100",
-   "asReq": 10120.0,
-   "asProv": 10799.8,
-   "nService": 826.1513862976511,
-   "util": 0.08875016285402688,
-   "tieDia": 10,
-   "tieSpacing": 250.0
   }
  ],
  "groups": [
@@ -727,47 +693,43 @@
   }
  ],
  "raft": {
-  "loadCx": 31.782612289735308,
-  "loadCy": 16.202516509654224,
+  "loadCx": 31.65183009308563,
+  "loadCy": 16.533114684325202,
   "areaCx": 31.626620248051864,
   "areaCy": 16.873316409503577,
-  "eccX": 0.15599204168344372,
-  "eccY": -0.670799899849353,
+  "eccX": 0.02520984503376411,
+  "eccY": -0.34020172517837466,
   "kernX": 2.1667697512694057,
   "kernY": 3.8257116400904274,
-  "pMax": 150.12191141568852,
-  "pMin": 90.5867608874863,
+  "pMax": 121.05,
+  "pMin": 98.93,
   "qAllow": 156.9,
   "floors": 10,
-  "slabLivePerFloor": 2503.606,
-  "beamSWPerFloor": 273.2847318499039,
-  "colSWPerFloor": 814.7198209574647,
-  "floorService": 3591.6105528073685,
-  "totalService": 34507.54,
+  "totalService": 32823.8,
   "raftW": 13.000618507616434,
   "raftL": 22.954269840542565,
   "raftArea": 298.4197053177794,
   "footprint": 280.3,
-  "pressure": 115.7,
-  "utilisation": 0.7670767122472111,
-  "tribSum": 138.82232946382265,
-  "scale": 2.149652051441394,
+  "pressure": 109.99,
+  "utilisation": 0.7715,
   "worstColumn": {
-   "mark": "C31",
-   "section": "1150x1100",
-   "serviceTrib": 826.1513862976511,
-   "serviceScaled": 1775.9380223558971,
-   "factored": 2663.9070335338456
+   "mark": "C16",
+   "section": "1350x300",
+   "serviceScaled": 1743.9,
+   "factored": 2503.7
   },
   "punchD": 0.6000000000000003,
-  "punchCap": 2704.236676032631,
+  "punchCap": 2376.9,
   "h": 0.7000000000000001,
   "edgeMin": 0.14999999999998082,
   "mEdge": 1.3539862817050121,
   "bigSpan": 5.280289988660133,
   "mStrip": 419.45686172451786,
   "asStrip": 2232.103351024466,
-  "bayArea": 255.47000000000003
+  "bayArea": 255.47000000000003,
+  "shaftService": 2592.6,
+  "punchRatio": 1.053,
+  "source": "frame service base reactions, frame3d_service.json"
  },
  "colMinX": 25.12631099424365,
  "colMaxX": 38.12692950186008,

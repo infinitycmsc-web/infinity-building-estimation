@@ -76,8 +76,7 @@ ax.text(8.85, 1.92, 'section', fontsize=6.6, ha='center', color=MUT)
 # ---------------------------------------------------------------- type table
 ax2 = fig.add_axes([0.05, 0.505, 0.90, 0.205]); ax2.axis('off')
 ax2.set_xlim(0, 1); ax2.set_ylim(0, 1)
-ax2.text(0, 1.0, 'Beam types - the twelve most common of 31; every member is in the schedule below',
-         fontsize=9, fontweight='bold', color=INK, va='top')
+
 hdr = ['type', 'h mm', 'top left', 'top right', 'bottom', 'links', 'd each side', 'members']
 xs = [0.00, 0.10, 0.22, 0.36, 0.50, 0.62, 0.76, 0.99]
 for x, h in zip(xs, hdr):
@@ -87,6 +86,8 @@ groups = defaultdict(list)
 for r in rb:
     groups[(r['h'], r['topI'], r['topJ'], r['bot'], r['links'])].append(r['mark'])
 types = sorted(groups.items(), key=lambda kv: (-kv[0][0], -len(kv[1])))
+ax2.text(0, 1.0, f'Beam types - the twelve most common of {len(types)}; every member is in the schedule below',
+         fontsize=9, fontweight='bold', color=INK, va='top')
 for i, ((h, ti, tj, bo, lk), marks) in enumerate(types[:12]):
     y = 0.72 - i * 0.062
     Lm = max(sch[m]['L'] for m in marks)

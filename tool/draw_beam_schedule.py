@@ -13,13 +13,13 @@ rows = d['rows']
 INK, MUT, RED = '#14213d', '#5b6472', '#b00020'
 
 fig = plt.figure(figsize=(7.76, 13.2), dpi=100, facecolor='white')
-fig.text(0.5, 0.982, 'Beam depths from the frame\'s moments', ha='center', fontsize=14.5,
+fig.text(0.5, 0.978, 'Beam depths from the frame\'s moments', ha='center', fontsize=13.5,
          fontweight='bold', color=INK)
-fig.text(0.5, 0.966, 'all at 250 mm wide, with the flat slab carrying to the columns. Two passes of '
-         'the frame: the depths came from the first, the moments here from the second.',
-         ha='center', fontsize=7.6, color=MUT)
+fig.text(0.5, 0.958, 'all at 250 mm wide, with the flat slab carrying to the columns.\n'
+         'Two passes of the frame: the depths came from the first, the moments here from the second.',
+         ha='center', fontsize=7.6, color=MUT, va='top')
 
-ax = fig.add_axes([0.035, 0.245, 0.93, 0.700]); ax.axis('off')
+ax = fig.add_axes([0.035, 0.245, 0.93, 0.672]); ax.axis('off')
 ax.set_xlim(0, 1); ax.set_ylim(0, 1)
 cols = ['beam', 'L m', 'M kNm', 'h req', 'h taken', 'K', 'defl', 'clear m', 'v', 'links']
 xs = [0.00, 0.10, 0.20, 0.33, 0.44, 0.55, 0.65, 0.77, 0.87, 0.97]
@@ -59,10 +59,12 @@ fig.text(0.035, 0.212,
          fontsize=6.9, color=MUT, va='top')
 
 fig.text(0.035, 0.135, 'B19, now that the south band is a flat slab', fontsize=8.4, fontweight='bold', color=INK)
+_b = {r['mark']: r for r in rows}
+_deep = max(rows, key=lambda r: r['h'])
 fig.text(0.035, 0.122,
-         'B19 carried 69 kN/m when the frame delivered the whole floor to the nearest beam. With the flat slab carrying to the columns it takes\n'
-         '6 kN/m - its own weight and the half metre of slab edge that frames into it - so its depth falls from 450 mm to 300 mm and its links\n'
-         'come back to 200. Every beam around the flat slab drops with it: the deepest member in the building is now 500 mm, not 550.',
+         f'B19 is {_b["B19"]["h"]} mm deep and its links are at {_b["B19"]["links"]} mm. Every beam around the flat slab drops with it: '
+         f'the deepest member in\nthe building is now {_deep["h"]} mm, on {_deep["mark"]}. The depth is the frame\'s own moment '
+         'divided by the concrete, rounded up to 50 mm.',
          fontsize=6.9, color=MUT, va='top')
 
 fig.text(0.035, 0.055,
