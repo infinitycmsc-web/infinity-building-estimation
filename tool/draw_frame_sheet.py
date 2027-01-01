@@ -24,7 +24,7 @@ LEVELS = frame['model']['storeys']
 INK = '#14213d'; MUT = '#5b6472'; RED = '#b00020'; BLUE = '#123a8c'; GREEN = '#0b6e0b'
 fig = plt.figure(figsize=(7.76, 15.2), dpi=100, facecolor='white')
 fig.text(0.5, 0.988, 'The frame, plan3', ha='center', fontsize=15, fontweight='bold', color=INK)
-fig.text(0.5, 0.974, '31 columns, 50 beams, 10 storeys at 2.80 m. Gravity only, 1.4G + 1.6Q.',
+fig.text(0.5, 0.974, f'{len(frame["columns"])} columns, {len(D("plan_geometry.json")["beams"])} beam members, 10 storeys at 2.80 m. Gravity only, 1.4G + 1.6Q.',
          ha='center', fontsize=8.2, color=MUT)
 
 # ---------------------------------------------------------------- plan

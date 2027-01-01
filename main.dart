@@ -70,6 +70,22 @@ const String gSteel = 'معاملات الحديد';
 const String gElements = 'افتراضات العناصر';
 const String gProd = 'الإنتاجية والربح';
 
+// ---------------------------------------------------------------- ECP 203 values
+// The code constants the app's own design uses, in one place. The Python tools
+// keep the same numbers in tool/ecp203.py; each names the other. The clause
+// numbers are NOT verified against a copy of ECP 203, so no sheet prints one -
+// the rule and its value are printed instead.
+//
+// punching:   q = kPunchCoeff sqrt(fcu / gamma_c)      0.653 N/mm2 at fcu 25
+// slab punch: q = kPunchSlabCoeff sqrt(fcu / gamma_c)  the app's own flat-slab form
+// beam shear: q_cu = kShearCoeff sqrt(fcu / gamma_c)   0.653 N/mm2 at fcu 25
+// upper limit q_max = kVMaxCoeff sqrt(fcu / gamma_c)
+const double kPunchCoeff = 0.16;       // mirror of PUNCH_COEFF in tool/ecp203.py
+const double kPunchSlabCoeff = 0.316;  // the app's flat-slab punching form, unverified
+const double kShearCoeff = 0.16;       // mirror of SHEAR_COEFF in tool/ecp203.py
+const double kVMaxCoeff = 0.70;        // mirror of PUNCH_VMAX_COEFF in tool/ecp203.py
+const double kGammaC = 1.5;
+
 const List<Spec> kSpecs = [
   Spec('p_concrete', 'خرسانة جاهزة (سعري)', 'ج.م/م³', 2600, gPrices,
       'سعرك أنت — 29 ديسمبر 2026'),
@@ -4582,6 +4598,12 @@ DxfReport analyseDxf(String raw) {
     }
     if (_isSlabLayer(p.layer) && p.type == 'LWPOLYLINE') {
       if (!inBlock(p)) continue;
+      // The column-shaped rectangles the gate above took out of the columns are
+      // not slab panels either: a 1.1 m square between two real columns is a
+      // column outline drawn on the wrong layer, and designing it as a panel put
+      // two phantom panels of about 1.2 m2 each into the slab sheet. Reported,
+      // never designed.
+      if (slabShapedAsColumn.any((e) => identical(e, p))) continue;
       final pts = <List<double>>[];
       for (var i = 0; i < p.xs.length; i++) pts.add([p.xs[i], p.ys[i]]);
       slabs.add(DxfSlabInfo(p.layer, p.area, p.closed, _slabThickness(p.layer), pts));
@@ -8997,7 +9019,7 @@ StirrupDesign designStirrups(double vKN, double b, double d,
     double sMax = 250,
     double gammaC = 1.5}) {
   final qU = vKN * 1000 / (b * d);
-  final qCu = 0.16 * math.sqrt(fcu / gammaC);
+  final qCu = kShearCoeff * math.sqrt(fcu / gammaC);
   final asv = 2 * (kBarArea[dia] ?? 78.5);
   double s;
   if (qU <= qCu / 2) {
@@ -9627,7 +9649,7 @@ List<FootingDesign> designFootings(List<ColumnDesign> columns,
     final pressure = service / (l * w);
     final factored = service * loadFactor;
     // punching: N_u <= q_cu * b0 * d, b0 = 2 (b + t + 2 d) at the column face + d
-    final qCu = 0.16 * math.sqrt(fcu / gammaC);
+    final qCu = kPunchCoeff * math.sqrt(fcu / gammaC);
     var d = 0.35;
     for (var i = 0; i < 40; i++) {
       final b0 = 2 * ((c.b + c.t) / 1000 + 2 * d);
@@ -11030,8 +11052,8 @@ List<FittedBeam> designBeamsInWidth(DxfReport rep, List<BeamCaseRow> rows,
       break;
     }
     final v = d <= 0 ? 0.0 : g.shear * 1000 / (width * 1000 * d);
-    final vc = 0.16 * math.sqrt(fcu / 1.5);
-    final vMax = 0.70 * math.sqrt(fcu / 1.5);
+    final vc = kShearCoeff * math.sqrt(fcu / kGammaC);
+    final vMax = kVMaxCoeff * math.sqrt(fcu / kGammaC);
     final asv = 2 * math.pi / 4 * linkDia * linkDia;
     var sp = maxLinkSpacing.toDouble();
     if (v > vc) sp = math.min(sp, asv * fy / (width * 1000 * (v - vc)));
@@ -12086,8 +12108,8 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
       h = math.min(maxH, h + 0.05);
     }
     final v = shear * 1000 / (width * 1000 * dEff);
-    final vc = 0.16 * math.sqrt(fcu / 1.5);
-    final vMax = 0.70 * math.sqrt(fcu / 1.5);
+    final vc = kShearCoeff * math.sqrt(fcu / kGammaC);
+    final vMax = kVMaxCoeff * math.sqrt(fcu / kGammaC);
     final asv = 2 * math.pi / 4 * linkDia * linkDia;
     var s = maxLinkSpacing;
     if (v > vc) s = math.min(s, asv * fy / (width * 1000 * (v - vc)));
@@ -12435,7 +12457,7 @@ List<PunchingCheck> punchingChecks(FlatSlabInput inp,
     double beta = 1.15,
     bool assignAreas = true}) {
   final d = inp.thickness * 1000 - cover - barDia / 2;
-  final qCap = 0.316 * math.sqrt(fcu / gammaC);
+  final qCap = kPunchSlabCoeff * math.sqrt(fcu / gammaC);
   final areas = assignAreas ? tributaryAreas(inp) : null;
   final out = <PunchingCheck>[];
   for (var i = 0; i < inp.columns.length; i++) {
@@ -15777,7 +15799,7 @@ BeamShearDesign designBeamShear({
   int legs = 2,
 }) {
   final v = vu * 1000 / (b * d);
-  final vc = 0.16 * math.sqrt(fcu);
+  final vc = kShearCoeff * math.sqrt(fcu);
   final ab = 3.141592653589793 / 4 * dia * dia * legs; // mm2 per stirrup
   final maxSpacing = math.min(0.75 * d, 300.0);
   if (v <= vc / 2) {

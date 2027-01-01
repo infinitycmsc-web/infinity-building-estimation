@@ -1,15 +1,15 @@
 {
- "work": "/tmp/w5",
- "seconds": 49.2,
+ "work": "/tmp/chain6",
+ "seconds": 50.5,
  "steps": [
   {
    "step": "frame3d",
    "ok": true,
-   "seconds": 6.3,
+   "seconds": 7.5,
    "output": [
     "",
-    "written /tmp/w5/frame3d.json",
-    "shaft base reaction 3685.0 kN axial"
+    "written /tmp/chain6/frame3d.json",
+    "shaft base reaction 3727.2 kN axial"
    ]
   },
   {
@@ -28,7 +28,7 @@
    "seconds": 6.3,
    "output": [
     "",
-    "written /tmp/w5/frame3d.json",
+    "written /tmp/chain6/frame3d.json",
     "shaft base reaction 3727.2 kN axial"
    ]
   },
@@ -65,10 +65,10 @@
   {
    "step": "frame3d_service",
    "ok": true,
-   "seconds": 6.4,
+   "seconds": 6.3,
    "output": [
     "",
-    "written /tmp/w5/frame3d_service.json",
+    "written /tmp/chain6/frame3d_service.json",
     "shaft base reaction 2619.1 kN axial"
    ]
   },
@@ -105,9 +105,9 @@
   {
    "step": "sheet_raft",
    "ok": true,
-   "seconds": 0.6,
+   "seconds": 0.7,
    "output": [
-    "saved /tmp/w5/raft_rebar.png p700 0.699 p750 0.626"
+    "saved /tmp/chain6/raft_rebar.png p700 0.699 p750 0.626"
    ]
   },
   {
@@ -123,15 +123,15 @@
    "ok": true,
    "seconds": 0.7,
    "output": [
-    "saved /tmp/w5/beam_schedule.png"
+    "saved /tmp/chain6/beam_schedule.png"
    ]
   },
   {
    "step": "sheet_beam_rebar",
    "ok": true,
-   "seconds": 0.8,
+   "seconds": 0.9,
    "output": [
-    "saved /tmp/w5/beam_rebar.png types 28"
+    "saved /tmp/chain6/beam_rebar.png types 28"
    ]
   },
   {
@@ -139,7 +139,7 @@
    "ok": true,
    "seconds": 0.6,
    "output": [
-    "saved /tmp/w5/flat_slab_plan.png"
+    "saved /tmp/chain6/flat_slab_plan.png"
    ]
   },
   {
@@ -147,7 +147,7 @@
    "ok": true,
    "seconds": 0.6,
    "output": [
-    "saved /tmp/w5/slab_rebar.png 24 panels"
+    "saved /tmp/chain6/slab_rebar.png 24 panels"
    ]
   }
  ],
@@ -174,6 +174,7 @@
   "frame3d_service2.json",
   "junctions.json",
   "loads_design.json",
+  "manifest.json",
   "model_dxf_check.json",
   "panel_edges.json",
   "panel_edges2.json",

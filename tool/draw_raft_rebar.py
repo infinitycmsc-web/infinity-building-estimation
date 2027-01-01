@@ -17,8 +17,9 @@ x0, x1 = d['colMinX'], d['colMaxX']; y0, y1 = d['colMinY'], d['colMaxY']
 W, L = x1 - x0, y1 - y0
 INK, MUT, RED, GREEN, BLUE = '#14213d', '#5b6472', '#b00020', '#0b6e0b', '#123a8c'
 
-# punching with the repo's own capacity
-QCU = 0.16 * math.sqrt(25 / 1.5)
+# punching with the repo's own capacity, from the one place it lives
+from ecp203 import punch_stress
+QCU = punch_stress()
 base = {}
 for r in fr['columnForces']:
     if r['level'] == 0:

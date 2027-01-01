@@ -44,8 +44,8 @@ pMin = press * (1 - abs(ex) / kernX - abs(ey) / kernY)
 
 worst = max(cols, key=lambda c: c['nService'])
 b, t = worst['w'] * 1000, worst['h'] * 1000
-FCU, GAMMA = 25.0, 1.5
-QCU = 0.16 * math.sqrt(FCU / GAMMA)
+from ecp203 import FCU, GAMMA_C as GAMMA, punch_stress
+QCU = punch_stress(FCU, GAMMA)
 dd = R['h'] * 1000 - 66            # cover 50 plus a T16 bar
 capW = QCU * 2 * ((b + dd) + (t + dd)) * dd / 1000.0
 fact = {r['mark']: max(r['ni'], r['nj']) for r in D('frame3d.json')['columnForces'] if r['level'] == 0}

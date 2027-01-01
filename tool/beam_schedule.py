@@ -24,7 +24,8 @@ GAMMA_G, GAMMA_Q = 1.4, 1.6
 E = 22000.0                          # N/mm2
 FLOOR2FLOOR = 2.80
 MIN_CLEAR = 2.20
-VC = 0.16 * math.sqrt(FCU)           # N/mm2, the value this repo already uses
+from ecp203 import shear_stress
+VC = shear_stress(FCU)                # N/mm2, from tool/ecp203.py
 
 
 def run(env_extra, out):

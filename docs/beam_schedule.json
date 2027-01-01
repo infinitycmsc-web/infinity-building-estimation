@@ -52,7 +52,7 @@
    "v": 0.34,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 36.3,
+   "Mpass1": 47.9,
    "hPass1": 500
   },
   {
@@ -73,7 +73,7 @@
    "v": 0.46,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 66.0,
+   "Mpass1": 70.2,
    "hPass1": 500
   },
   {
@@ -94,7 +94,7 @@
    "v": 0.27,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 27.0,
+   "Mpass1": 26.4,
    "hPass1": 450
   },
   {
@@ -115,7 +115,7 @@
    "v": 0.26,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 24.3,
+   "Mpass1": 24.7,
    "hPass1": 450
   },
   {
@@ -136,7 +136,7 @@
    "v": 0.78,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 78.8,
+   "Mpass1": 78.6,
    "hPass1": 450
   },
   {
@@ -157,7 +157,7 @@
    "v": 0.87,
    "links": 200,
    "shearNote": "links carry the rest",
-   "Mpass1": 79.9,
+   "Mpass1": 81.4,
    "hPass1": 450
   },
   {
@@ -178,7 +178,7 @@
    "v": 0.67,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 54.3,
+   "Mpass1": 54.2,
    "hPass1": 400
   },
   {
@@ -199,7 +199,7 @@
    "v": 0.4,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 47.0,
+   "Mpass1": 46.6,
    "hPass1": 400
   },
   {
@@ -220,7 +220,7 @@
    "v": 0.65,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 80.8,
+   "Mpass1": 83.6,
    "hPass1": 450
   },
   {
@@ -241,7 +241,7 @@
    "v": 0.49,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 49.2,
+   "Mpass1": 53.0,
    "hPass1": 400
   },
   {
@@ -262,7 +262,7 @@
    "v": 0.54,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 33.1,
+   "Mpass1": 33.0,
    "hPass1": 350
   },
   {
@@ -283,7 +283,7 @@
    "v": 0.38,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 19.7,
+   "Mpass1": 19.9,
    "hPass1": 350
   },
   {
@@ -304,7 +304,7 @@
    "v": 0.38,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 20.0,
+   "Mpass1": 20.1,
    "hPass1": 350
   },
   {
@@ -325,7 +325,7 @@
    "v": 0.85,
    "links": 200,
    "shearNote": "links carry the rest",
-   "Mpass1": 47.4,
+   "Mpass1": 48.5,
    "hPass1": 350
   },
   {
@@ -346,7 +346,7 @@
    "v": 0.86,
    "links": 200,
    "shearNote": "links carry the rest",
-   "Mpass1": 56.1,
+   "Mpass1": 56.2,
    "hPass1": 400
   },
   {
@@ -367,7 +367,7 @@
    "v": 0.83,
    "links": 200,
    "shearNote": "links carry the rest",
-   "Mpass1": 45.0,
+   "Mpass1": 44.8,
    "hPass1": 350
   },
   {
@@ -388,7 +388,7 @@
    "v": 0.41,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 18.2,
+   "Mpass1": 19.9,
    "hPass1": 300
   },
   {
@@ -409,7 +409,7 @@
    "v": 0.7,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 39.0,
+   "Mpass1": 43.9,
    "hPass1": 350
   },
   {
@@ -430,7 +430,7 @@
    "v": 0.46,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 20.3,
+   "Mpass1": 20.6,
    "hPass1": 300
   },
   {
@@ -472,7 +472,7 @@
    "v": 0.94,
    "links": 200,
    "shearNote": "links carry the rest",
-   "Mpass1": 44.6,
+   "Mpass1": 44.5,
    "hPass1": 350
   },
   {
@@ -493,7 +493,7 @@
    "v": 0.22,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 10.5,
+   "Mpass1": 10.9,
    "hPass1": 300
   },
   {
@@ -514,7 +514,7 @@
    "v": 0.55,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 24.2,
+   "Mpass1": 24.1,
    "hPass1": 300
   },
   {
@@ -535,7 +535,7 @@
    "v": 0.74,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 36.6,
+   "Mpass1": 34.2,
    "hPass1": 300
   },
   {
@@ -577,7 +577,7 @@
    "v": 0.43,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 8.9,
+   "Mpass1": 9.0,
    "hPass1": 300
   },
   {
@@ -598,7 +598,7 @@
    "v": 0.38,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 5.2,
+   "Mpass1": 5.0,
    "hPass1": 300
   },
   {
@@ -619,7 +619,7 @@
    "v": 0.56,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 21.4,
+   "Mpass1": 21.3,
    "hPass1": 300
   },
   {
@@ -640,7 +640,7 @@
    "v": 0.6,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 24.2,
+   "Mpass1": 24.3,
    "hPass1": 300
   },
   {
@@ -682,7 +682,7 @@
    "v": 0.51,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 23.2,
+   "Mpass1": 24.3,
    "hPass1": 300
   },
   {
@@ -703,7 +703,7 @@
    "v": 0.3,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 16.5,
+   "Mpass1": 16.9,
    "hPass1": 300
   },
   {
@@ -724,7 +724,7 @@
    "v": 0.52,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 23.5,
+   "Mpass1": 23.4,
    "hPass1": 300
   },
   {
@@ -766,7 +766,7 @@
    "v": 0.23,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 9.8,
+   "Mpass1": 10.2,
    "hPass1": 300
   },
   {
@@ -787,7 +787,7 @@
    "v": 0.32,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 12.0,
+   "Mpass1": 13.6,
    "hPass1": 300
   },
   {
@@ -808,7 +808,7 @@
    "v": 0.88,
    "links": 200,
    "shearNote": "links carry the rest",
-   "Mpass1": 29.9,
+   "Mpass1": 31.6,
    "hPass1": 300
   },
   {
@@ -829,7 +829,7 @@
    "v": 0.37,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 64.1,
+   "Mpass1": 31.5,
    "hPass1": 300
   },
   {
@@ -850,7 +850,7 @@
    "v": 0.53,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 16.2,
+   "Mpass1": 16.5,
    "hPass1": 300
   },
   {
@@ -871,7 +871,7 @@
    "v": 0.62,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 25.4,
+   "Mpass1": 25.8,
    "hPass1": 300
   },
   {
@@ -892,7 +892,7 @@
    "v": 0.64,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 82.8,
+   "Mpass1": 68.9,
    "hPass1": 400
   },
   {
@@ -913,7 +913,7 @@
    "v": 0.45,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 13.0,
+   "Mpass1": 12.7,
    "hPass1": 300
   },
   {
@@ -934,7 +934,7 @@
    "v": 0.42,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 17.8,
+   "Mpass1": 17.9,
    "hPass1": 300
   },
   {
@@ -955,7 +955,7 @@
    "v": 0.62,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 37.6,
+   "Mpass1": 31.4,
    "hPass1": 300
   },
   {
@@ -976,7 +976,7 @@
    "v": 0.44,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 22.8,
+   "Mpass1": 22.9,
    "hPass1": 300
   },
   {
@@ -997,7 +997,7 @@
    "v": 0.35,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 11.5,
+   "Mpass1": 12.1,
    "hPass1": 300
   },
   {
@@ -1018,7 +1018,7 @@
    "v": 0.52,
    "links": 200,
    "shearNote": "concrete alone",
-   "Mpass1": 41.3,
+   "Mpass1": 32.6,
    "hPass1": 300
   }
  ],

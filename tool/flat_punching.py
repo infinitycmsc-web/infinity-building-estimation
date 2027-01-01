@@ -11,8 +11,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
-FCU, GAMMA = 25.0, 1.5
-QCU = 0.16 * math.sqrt(FCU / GAMMA)          # 0.653 N/mm2
+from ecp203 import FCU, GAMMA_C as GAMMA, punch_stress
+QCU = punch_stress(FCU, GAMMA)               # 0.653 N/mm2, from tool/ecp203.py
 FLOORS_ABOVE = 9
 F2F = 2.80
 COVER, BAR = 20.0, 8.0
