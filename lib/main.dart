@@ -9635,8 +9635,10 @@ class FootingDesign {
 /// factor, so the pressure is compared with the allowable bearing like for like.
 double serviceAxial(ColumnDesign c, double factor) => c.axialKN / (factor <= 0 ? 1.5 : factor);
 
+/// The allowable bearing is Ahmed's number: 1.6 kg/cm2 = 156.9 kPa (his note,
+/// 7:24 PM). It was 150 here, which is a round number nobody gave us.
 List<FootingDesign> designFootings(List<ColumnDesign> columns,
-    {double qAllow = 150,
+    {double qAllow = 156.9,
     double coverFoot = 50,
     double fcu = 25,
     double fy = 400,
