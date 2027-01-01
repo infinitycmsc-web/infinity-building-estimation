@@ -40,7 +40,7 @@ void main() {
         // continuous run sit a column width apart: 1.5 m is the tolerance
         final d1 = math.sqrt(math.pow(o.x1 - x, 2) + math.pow(o.y1 - y, 2));
         final d2 = math.sqrt(math.pow(o.x2 - x, 2) + math.pow(o.y2 - y, 2));
-        if (math.min(d1, d2) < 1.5) return 'B${k + 1}';
+        if (math.min(d1, d2) < 1.5) return 'B${k + 2}'; // members[k] is the sheet's B${k+2}
       }
       return '';
     }
@@ -84,24 +84,24 @@ void main() {
           state = 'simple';
         }
         if (state == 'continuous') { cont++; } else if (state == 'simple') { simple++; } else { unres++; }
-        out.add({'member': 'B${r.index}', 'station': double.parse(t.toStringAsFixed(3)),
+        out.add({'member': 'B${r.index + 1}', 'station': double.parse(t.toStringAsFixed(3)),
           'atEnd': atEnd, 'support': kind, 'continuesWith': cont2, 'state': state,
           });
-        print('B${r.index} at ${t.toStringAsFixed(2)} m${atEnd ? " (end)" : " (inside)"}  support: $kind  '
+        print('B${r.index + 1} at ${t.toStringAsFixed(2)} m${atEnd ? " (end)" : " (inside)"}  support: $kind  '
             'continues: ${cont2.isEmpty ? "no" : cont2}  -> $state');
       }
     }
     print('SUPPORT POINTS: continuous $cont, simple $simple, free $unres');
     File('/workspace/repo/docs/continuity_list.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(out));
     // B30 and B35
-    for (final i in [30, 35]) {
+    for (final i in [29, 34]) {
       final r = rows.firstWhere((q) => q.index == i);
       final m = r.member;
-      print('B$i: ${m.x1.toStringAsFixed(3)},${m.y1.toStringAsFixed(3)} -> ${m.x2.toStringAsFixed(3)},${m.y2.toStringAsFixed(3)} '
+      print('B${i + 1}: ${m.x1.toStringAsFixed(3)},${m.y1.toStringAsFixed(3)} -> ${m.x2.toStringAsFixed(3)},${m.y2.toStringAsFixed(3)} '
           'length ${m.length.toStringAsFixed(3)}, lines ${m.lines}, width ${m.width.toStringAsFixed(3)}, case ${r.caseName}');
     }
-    final b30 = rows.firstWhere((q) => q.index == 30).member;
-    final b35 = rows.firstWhere((q) => q.index == 35).member;
+    final b30 = rows.firstWhere((q) => q.index == 29).member;
+    final b35 = rows.firstWhere((q) => q.index == 34).member;
     final d = segDist((b30.x1 + b30.x2) / 2, (b30.y1 + b30.y2) / 2, b35.x1, b35.y1, b35.x2, b35.y2);
     print('distance from B30 centre to the B35 line: ${d.toStringAsFixed(3)} m');
   }, timeout: const Timeout(Duration(minutes: 6)));
