@@ -29,7 +29,9 @@ jobs:
       - name: Scaffold Android project
         run: |
           mkdir -p lib assets/fonts
-          cp main.dart lib/main.dart
+          # lib/main.dart is the only main.dart on this branch; the copy is kept for
+          # an older tree that still carries the root file
+          [ -f lib/main.dart ] || cp main.dart lib/main.dart
           flutter create --org com.infinitycmsc --project-name infinity_estimation --platforms android,web /tmp/tpl
           cp -r /tmp/tpl/android .
           cp -r /tmp/tpl/web .
@@ -120,7 +122,7 @@ jobs:
       - name: Reader and seven-sheet tests
         run: |
           mkdir -p lib
-          cp main.dart lib/main.dart
+          [ -f lib/main.dart ] || cp main.dart lib/main.dart
           flutter test sheets_test.dart --reporter expanded
 
       - uses: actions/upload-artifact@v4
@@ -139,15 +141,23 @@ jobs:
         run: |
           curl -sSL -o assets/fonts/Amiri-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
           flutter build web --release --base-href /infinity-building-estimation/app/
-          rm -rf app && mkdir -p app && cp -r build/web/. app/
 
-      - name: Publish the web preview to Pages
+      - name: Publish the web preview to the gh-pages branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -e
+          rm -rf "$RUNNER_TEMP/site"
+          mkdir -p "$RUNNER_TEMP/site/app"
+          cp -r build/web/. "$RUNNER_TEMP/site/app/"
+          touch "$RUNNER_TEMP/site/.nojekyll"
+          cd "$RUNNER_TEMP/site"
+          git init -q
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f app
-          git commit -m "web preview build" || echo "nothing to commit"
-          git push
+          git add -A
+          git commit -q -m "web preview build ${GITHUB_RUN_NUMBER}"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages
 
       - name: Record the build error where the agent can read it
         if: failure()
@@ -156,8 +166,8 @@ jobs:
           {
             echo "=== tail of build.log"
             tail -80 build.log 2>/dev/null
-            echo "=== key.properties (passwords masked)"
-            sed -E 's/(Password=).*/\1***/' android/key.properties 2>/dev/null
+            echo "=== key.properties (names only)"
+            cut -d= -f1 android/key.properties 2>/dev/null
             echo "=== gradle file"
             sed -n '1,90p' android/app/build.gradle.kts 2>/dev/null
           } > ci-error.txt
