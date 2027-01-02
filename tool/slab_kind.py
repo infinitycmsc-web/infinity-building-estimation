@@ -57,15 +57,27 @@ def classify(pts, beams, columns):
     """('flat'|'solid', the reason, the numbers the decision used)."""
     xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
     w, h = max(xs) - min(xs), max(ys) - min(ys)
+    # A beam is judged along its whole length, not by its midpoint: a beam that
+    # runs along a panel's edge has its midpoint on the edge and would otherwise
+    # count as neither bounding nor crossing, which is how panels sitting on beams
+    # came out "unsupported".
     crossing, edge = [], 0
     for b in beams:
-        mx, my = (b['x1'] + b['x2']) / 2, (b['y1'] + b['y2']) / 2
-        if not in_poly(mx, my, pts):
-            continue
-        d = edge_distance(mx, my, pts)
-        if d > TOL_IN:
+        L = math.hypot(b['x2'] - b['x1'], b['y2'] - b['y1'])
+        n = max(2, int(L / 0.10))
+        through, on = False, False
+        for k in range(n + 1):
+            t = k / n
+            x = b['x1'] + t * (b['x2'] - b['x1'])
+            y = b['y1'] + t * (b['y2'] - b['y1'])
+            if in_poly(x, y, pts):
+                if edge_distance(x, y, pts) > TOL_IN:
+                    through = True
+                    break
+                on = True
+        if through:
             crossing.append(b['mark'])
-        else:
+        elif on:
             edge += 1
     # A column standing on the region's edge is part of the edge, not a support
     # under the middle of it. Only columns more than 0.6 m inside count: without
@@ -82,7 +94,10 @@ def classify(pts, beams, columns):
         return 'solid', (f'{len(crossing)} beam(s) cross its interior '
                          f'({", ".join(crossing[:4])}{"..." if len(crossing) > 4 else ""}), so it spans onto them; '
                          f'aspect {aspect:.2f} -> {"one-way" if aspect >= ASPECT_ONE_WAY else "two-way spans"}'), facts
-    if inside_cols:
+    # A plate needs a column grid under it: one column under a panel is a panel
+    # with a column at it, not a two-way element. Four is the fewest that can work
+    # in two directions, and his left region has exactly four.
+    if len(inside_cols) >= 4:
         return 'flat', (f'no beam crosses it, {len(inside_cols)} column(s) stand under it '
                         f'({", ".join(inside_cols[:4])}{"..." if len(inside_cols) > 4 else ""}): a plate on columns'), facts
     if edge:
