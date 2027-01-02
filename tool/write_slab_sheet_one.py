@@ -26,8 +26,9 @@ def bbox(pts):
 
 def main():
     idx = int(os.environ.get('PLAN_PANEL', '0'))
-    no = os.environ.get('PLAN_SHEET_NO', '1')
+    no = os.environ.get('PLAN_SHEET_LABEL') or os.environ.get('PLAN_SHEET_NO', '1')
     of = os.environ.get('PLAN_SHEET_OF', '26')
+    setname = os.environ.get('PLAN_SET', 'A')
     geo = D('plan_geometry.json')
     des = D('slab_design.json')
     if os.environ.get('PLAN_PLATE'):
@@ -55,10 +56,11 @@ def main():
     for a, b in (((0, 0), (PW, 0)), ((PW, 0), (PW, PH)), ((PW, PH), (0, PH)), ((0, PH), (0, 0))):
         msp.add_line(a, b, dxfattribs={'layer': BORDER})
 
-    _t = ('0s20  FLAT PLATE' if os.environ.get('PLAN_PLATE') else f'SLAB {s["layer"]}  -  PANEL {idx + 1}')
+    _t = ('SET B - 0s20 FLAT PLATE, right block' if os.environ.get('PLAN_PLATE')
+          else f'SET A - LEFT BLOCK - {s["layer"]} panel {no}')
     msp.add_text(_t, height=0.85,
                  dxfattribs={'layer': TITLE}).set_placement((M + 0.6, PH - 2.2))
-    msp.add_text(f'sheet {no} of {of}', height=0.5, dxfattribs={'layer': TITLE}).set_placement(
+    msp.add_text(f'SET {setname}   sheet {no} of {of}', height=0.5, dxfattribs={'layer': TITLE}).set_placement(
         (PW - 7.5, PH - 2.0))
 
     # the panel fills the drawing area
