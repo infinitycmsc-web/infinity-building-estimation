@@ -70,7 +70,7 @@ jobs:
           set -o pipefail
           flutter --version
           flutter pub get
-          flutter build apk --release 2>&1 | tee build.log
+          flutter build apk --release --build-name 1.0.${{ github.run_number }} --build-number ${{ github.run_number }} 2>&1 | tee build.log
 
       - name: Sign the release APK with the upload key and verify it
         env:

@@ -5,3 +5,5 @@ build/
 app/
 __pycache__/
 *.pyc
+android/
+web/

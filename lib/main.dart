@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
+
+import 'sheets_gallery.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
@@ -794,7 +796,9 @@ class _RootPageState extends State<RootPage> {
       child: Scaffold(
         body: IndexedStack(
             index: _i,
-            children: const [CalcPage(), DesignPage(), StructuralPage(), DxfPage()]),
+            children: const [
+              CalcPage(), DesignPage(), StructuralPage(), DxfPage(), SheetsGalleryPage()
+            ]),
         bottomNavigationBar: Container(
           decoration: const BoxDecoration(
             color: kNavy,
@@ -808,6 +812,7 @@ class _RootPageState extends State<RootPage> {
                 _navItem(1, Icons.architecture, 'المعماري'),
                 _navItem(2, Icons.grid_on, 'الإنشائي'),
                 _navItem(3, Icons.architecture_outlined, 'DXF'),
+                _navItem(4, Icons.photo_library_outlined, 'اللوحات'),
               ],
             ),
           ),
@@ -5539,7 +5544,7 @@ class CodeParams {
       this.cFoot, this.lap, this.dev, this.colDia, this.tieMax, this.colMinPct, this.factors);
 }
 
-const CodeParams kEcp = CodeParams('ECP', 'ECP 203 — الكود المصري', 'C25/30', 'B400D (400/600)',
+const CodeParams kEcp = CodeParams('ECP', 'ECP 203 — الكود المصري', 'C25/30', 'B500 (fy design 435)',
     0.025, 0.050, 0.050, 45, 40, 16, 250, 0.8, '1.4D + 1.6L');
 const CodeParams kAci = CodeParams('ACI', 'ACI 318 — الكود الأمريكي', "f'c = 25 MPa",
     'Grade 60 (420 MPa)', 0.020, 0.040, 0.075, 40, 30, 18, 300, 1.0, '1.2D + 1.6L');
@@ -6643,7 +6648,15 @@ String buildStructuralDxf(AppModel m, Estimate r) {
 // ======================= structural analysis (port of analysis.py) =======================
 const Map<String, double> kUseLive = {'residential': 2.00, 'administrative': 2.50, 'commercial': 3.00};
 const Map<String, double> kGrades = {'C20': 20.0, 'C25': 25.0, 'C30': 30.0, 'C35': 35.0};
-const Map<String, double> kSteelGrades = {'B400': 400.0, 'B500': 500.0};
+const Map<String, double> kSteelGrades = {'B350': 350.0, 'B400': 400.0, 'B500': 500.0};
+
+/// The design strength of the reinforcement is the grade divided by 1.15 - the
+/// partial factor the delivered sheets carry (B500 -> 435). No path in the app
+/// types a design strength of its own: every default below reads one of these
+/// constants, and the plan path reads [designFyOf].
+double designFyOf(String grade) => (kSteelGrades[grade] ?? 500.0) / 1.15;
+const double kFyB400Design = 400.0 / 1.15;   // 348 N/mm2
+const double kFyB500Design = 500.0 / 1.15;   // 435 N/mm2
 
 class SlabDesign {
   final bool inadequate;
@@ -6662,7 +6675,7 @@ class SlabDesign {
 /// ECP 203 singly reinforced section. Above K_lim the section is inadequate and no
 /// steel is returned: the caller must raise the depth or add compression steel.
 SlabDesign designSteel(double mKNm, double b, double d,
-    {double fcu = 25.0, double fy = 400.0, double minPct = 0.0013, double kLim = 0.156}) {
+    {double fcu = 25.0, double fy = kFyB400Design, double minPct = 0.0013, double kLim = 0.156}) {
   final m = mKNm.abs() * 1e6;
   final k = m / (fcu * b * d * d);
   if (k > kLim) {
@@ -6895,14 +6908,14 @@ PlanAnalysis analysePlan(DxfReport rep,
     double? live,
     double wind = 0.0,
     String concrete = 'C25',
-    String steel = 'B400',
+    String steel = 'B500',
     List<List<double>>? perimeter,
     double coverSlab = 25,
     double coverBeam = 40,
     int floors = 4,
     double storeyHeight = 3.0}) {
   final fcu = kGrades[concrete] ?? 25.0;
-  final fy = kSteelGrades[steel] ?? 400.0;
+  final fy = designFyOf(steel);
   List<List<double>>? perim = perimeter;
   String source;
   if (perim == null) {
@@ -7492,7 +7505,7 @@ class _LateralPageState extends State<LateralPage> {
 /// his axes, his columns, his beams, his slab panels, his stairs. Nothing here comes
 /// from a template grid. Sizes that the file does not carry are labelled on the sheet.
 DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
-    {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B400',
+    {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B500',
     SheetLayout layout = SheetLayout.a3}) {
   final w = DxfOut(layout: layout);
   const total = 7;
@@ -7822,9 +7835,9 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
   final srows = <List<String>>[];
   for (var i = 0; i < plan.bays.length && i < 24; i++) {
     final b = plan.bays[i];
-    srows.add(['B${i + 1}', dec(b.lx), dec(b.ly), dec(b.area)]);
+    srows.add(['A${i + 1}', dec(b.lx), dec(b.ly), dec(b.area)]);
   }
-  table(21.6, 17.4, ['BAY', 'Lx', 'Ly', 'm2'], srows, [1.6, 1.6, 1.6, 1.8], rowH: 0.42);
+  table(21.6, 17.4, ['PANEL', 'Lx', 'Ly', 'm2'], srows, [1.6, 1.6, 1.6, 1.8], rowH: 0.42);
   w.text('TEXT', 1.0, 3.4, 0.22, 'BAYS: ${plan.bays.length}   AREA: ${dec(plan.bayArea)} m2   THICKNESS FROM THE LAYER NAME WHERE THE FILE CARRIES IT');
   w.text('TEXT', 0.8, 0.95, 0.18, prelim);
 
@@ -7882,7 +7895,7 @@ DxfOut buildSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
 }
 
 String buildDxfSheetsFromPlan(DxfReport rep, PlanAnalysis plan,
-        {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B400'}) =>
+        {int floors = 10, double storey = 3.0, String concrete = 'C25', String steel = 'B500'}) =>
     buildSheetsFromPlan(rep, plan,
             floors: floors, storey: storey, concrete: concrete, steel: steel)
         .finish();
@@ -9336,7 +9349,7 @@ List<ColumnDesign> designColumns(DxfReport rep, PlanAnalysis plan,
     double tieMax = 250,
     double colMinPct = 0.8,
     double fcu = 25,
-    double fy = 400,
+    double fy = kFyB400Design,
     double fys = 240,
     List<int>? dias,
     double clear = 25}) {
@@ -9675,7 +9688,7 @@ List<FootingDesign> designFootings(List<ColumnDesign> columns,
     {double qAllow = 156.9,
     double coverFoot = 50,
     double fcu = 25,
-    double fy = 400,
+    double fy = kFyB400Design,
     double gammaC = 1.5,
     double loadFactor = 1.5,
     List<int>? dias,
@@ -10807,7 +10820,7 @@ List<ColumnResult> designColumnsFromFrames(DxfReport rep, List<BeamCaseRow> rows
     {List<BeamChain> chains = const [],
     double wuSlab = 10.90,
     double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     double cover = 40,
     double storeyHeight = 3.0,
     double endMomentFactor = 0.10, // continuous member support moment: w L^2 / 10
@@ -11097,7 +11110,7 @@ class FittedBeam {
 /// constraint instead of a fixed bar count.
 List<FittedBeam> designBeamsInWidth(DxfReport rep, List<BeamCaseRow> rows,
     List<FrameBeam> frame,
-    {double cover = 40, int linkDia = 8, double fcu = 25, double fy = 350,
+    {double cover = 40, int linkDia = 8, double fcu = 25, double fy = kFyB400Design,
     double minH = 0.40, double maxH = 1.20, double maxLinkSpacing = 200}) {
   final out = <FittedBeam>[];
   final designed = <int, FrameBeam>{for (final g in frame) g.index: g};
@@ -11631,7 +11644,7 @@ class LoadDesign {
 /// steel. Two passes: the first takes each landing member's reaction as half its
 /// load, the second uses the reaction the solve actually produced.
 List<LoadDesign> designFromLoads(DxfReport rep, List<BeamCaseRow> rows, List<BeamChain> chains,
-    {double slabKPa = 10.90, double cover = 40, int linkDia = 8, double fcu = 25, double fy = 350,
+    {double slabKPa = 10.90, double cover = 40, int linkDia = 8, double fcu = 25, double fy = kFyB400Design,
     double minH = 0.30, double maxH = 1.40}) {
   final members = buildBeamMembers(rep).members;
   double barKg(String bars, int layers, double lengthM) {
@@ -11898,7 +11911,7 @@ class RunMember {
 /// Members that belong to no run keep the design they had.
 List<RunMember> designRuns(DxfReport rep, List<BeamCaseRow> rows, List<FrameBeam> frame,
     List<BeamChain> chains,
-    {double cover = 40, int linkDia = 8, double fcu = 25, double fy = 350}) {
+    {double cover = 40, int linkDia = 8, double fcu = 25, double fy = kFyB400Design}) {
   final byIndex = <int, FrameBeam>{for (final g in frame) g.index: g};
   final out = <RunMember>[];
   double barKg(String bars, double lengthM) {
@@ -12148,7 +12161,7 @@ List<FrameBeam> designBeamsFromCases(DxfReport rep, List<BeamCaseRow> rows,
     {List<BeamChain> chains = const [],
     double wuSlab = 10.90,
     double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     double cover = 40,
     double endMomentFactor = 0.10, // w L^2 / 10, the column sheet's support moment
     double width = 0.25,
@@ -12687,7 +12700,7 @@ class FlatColumnResult {
 
 List<FlatColumnResult> designFlatColumns(FlatSlabInput inp, List<PunchingCheck> punch,
     {double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     double steelRatio = 0.01,
     double minSide = 0.25,
     double rounding = 0.05,
@@ -12846,7 +12859,7 @@ class FrameColumnMoment {
 List<FrameColumnMoment> flatSlabColumnMoments(FlatSlabInput inp, List<PunchingCheck> punch,
     List<FrameLine> frames,
     {double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     double cover = 40,
     double storeyHeight = 3.0,
     double steelRatio = 0.01}) {
@@ -13285,7 +13298,7 @@ class ColumnGroupRow {
 List<ColumnGroupRow> columnGroupTable(FlatSlabInput inp, List<PunchingCheck> punch,
     {required int topFloor,
     double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     double steelRatio = 0.01,
     double step = 0.10,
     double minSide = 0.25}) {
@@ -13329,7 +13342,7 @@ class GroupColumnRow {
 List<List<GroupColumnRow>> columnGroupTables(FlatSlabInput inp, List<PunchingCheck> punch,
     {required int topFloor,
     double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     double steelRatio = 0.01,
     double step = 0.10,
     double minSide = 0.25}) {
@@ -14088,7 +14101,7 @@ double steelForMoment(double mKNm, double dMm, double fcu, double fy, {double b 
 SlabDemand demandMap(PlateField f,
     {double cover = 25,
     double fcu = 25,
-    double fy = 350,
+    double fy = kFyB400Design,
     int baseDia = 12,
     double baseSpacing = 200}) {
   final asBase = math.pi / 4 * baseDia * baseDia * 1000 / baseSpacing;
@@ -15222,7 +15235,7 @@ Future<Uint8List> buildBeamElevationsPdf(List<BeamDesign> beams,
                 final topY = yTopBeam - coverBeam / 1000 * scale - 0.8;
                 final mPos = b.momentPos.abs();
                 final wLine = total > 0 ? 8 * mPos / (total * total) : 0.0;
-                final asUnit = (kBarArea[bot?.dia ?? 16] ?? 201.0) * 0.87 * 400 *
+                final asUnit = (kBarArea[bot?.dia ?? 16] ?? 201.0) * 0.87 * kFyB400Design *
                     (b.h * 1000 - coverBeam - tieDia - 8) / 1e6;
                 final dev = devDb * (bot?.dia ?? 16) / 1000;
                 var markNo = 0;
@@ -15507,7 +15520,7 @@ const SlabCoeffs simpleCoeffs = SlabCoeffs(1 / 8, 1 / 24,
 
 SlabPanelDesign designSlabPanelLayer(SlabPanelLayer p,
     {double finishes = 1.50, double partitions = 1.00, double live = 2.00,
-    double gammaConc = 25.0, double fcu = 25.0, double fy = 350.0,
+    double gammaConc = 25.0, double fcu = 25.0, double fy = kFyB400Design,
     double cover = 20.0, int barDia = 12,
     SlabCoeffs coeffs = interiorCoeffs,
     SlabEdge edge = SlabEdge.interior,
@@ -15819,7 +15832,7 @@ ColumnCheck checkColumnSection({
   required double as,
   required double l0,
   double fcu = 25,
-  double fy = 350,
+  double fy = kFyB400Design,
   double ec = 22000,
 }) {
   final ac = b * h; // mm2
@@ -15912,7 +15925,7 @@ BeamShearDesign designBeamShear({
   required double b,
   required double d,
   double fcu = 25,
-  double fy = 350,
+  double fy = kFyB400Design,
   int dia = 10,
   int legs = 2,
 }) {

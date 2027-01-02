@@ -1,7 +1,7 @@
 name: infinity_estimation
 description: "INFINITY — حصر وتقدير تكلفة المباني (مصر)"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.107+107
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -30,6 +30,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/Amiri-Regular.ttf
+    - assets/sheets/
   fonts:
     - family: Cairo
       fonts:

@@ -8,6 +8,14 @@ import sched as S
 
 def p(c, v): return f"{c}\n{v}\n"
 
+# The reinforcement basis, in one place. The design strength is the grade
+# divided by 1.15 - the same rule the app and the delivered sheets use
+# (B500 -> 435). Nothing below types a grade or a strength of its own.
+STEEL_GRADE = 500.0
+STEEL_DESIGN = STEEL_GRADE / 1.15
+STEEL_LABEL = f'B{STEEL_GRADE:.0f} (fy design {STEEL_DESIGN:.0f} MPa)'
+STEEL_SHORT = f'B{STEEL_GRADE:.0f}' 
+
 # ---------- layers ----------
 LAYERS = [
     ('0cols', 7), ('0foot', 8), ('0b25', 5), ('0b12', 4), ('0s20', 3), ('0s12', 6),
@@ -160,7 +168,7 @@ def en(s):
 
 # ---------- sheet builders ----------
 def sheet_footing_plan(w, n, total, xs, ys, feet, foot_types, col_b, col_d, code):
-    w.sheet(n, total, 'FOOTING + COLUMN PLAN', f'{code} 203  -  C25/30  -  B400D')
+    w.sheet(n, total, 'FOOTING + COLUMN PLAN', f'{code} 203  -  C25/30  -  {STEEL_SHORT}')
     ox, oy = 4.0, 6.5
     for x in xs: w.line('AXIS', ox+x, oy+ys[0]-1.2, ox+x, oy+ys[-1]+1.2)
     for y in ys: w.line('AXIS', ox+xs[0]-1.2, oy+y, ox+xs[-1]+1.2, oy+y)
@@ -230,7 +238,7 @@ def sheet_footing_detail(w, n, total, foot_h, col_b, col_d, code, C, foot_types,
            'L-bar = horizontal run + two vertical legs, cut length per bar as scheduled; laps staggered 50%.')
 
 def sheet_column(w, n, total, xs, ys, col_b, col_d, code, C, story, floors):
-    w.sheet(n, total, 'COLUMN PLAN + SCHEDULE', f'{code} 203  -  C25/30  -  B400D')
+    w.sheet(n, total, 'COLUMN PLAN + SCHEDULE', f'{code} 203  -  C25/30  -  {STEEL_SHORT}')
     ox, oy = 4.0, 5.0
     for x in xs: w.line('AXIS', ox+x, oy+ys[0]-0.8, ox+x, oy+ys[-1]+0.8)
     for y in ys: w.line('AXIS', ox+xs[0]-0.8, oy+y, ox+xs[-1]+0.8, oy+y)
@@ -346,10 +354,10 @@ def sheet_bbs(w, n, total, res, code, slab):
     w.text('TEXT', 1.0, y-1.8, 0.17, 'bar lengths include hooks and laps shown in the shape column; cut lengths are per bar.')
 
 def sheet_notes(w, n, total, code, C, slab, slab_t, foot, foot_h, col_b, col_d, foot_types):
-    w.sheet(n, total, 'GENERAL NOTES', f'{code} 203  -  C25/30  -  B400D')
+    w.sheet(n, total, 'GENERAL NOTES', f'{code} 203  -  C25/30  -  {STEEL_SHORT}')
     lines = [
         '1.  All dimensions in metres unless noted; levels in metres.',
-        f'2.  Design code: {code} 203.  Concrete C25/30.  Reinforcement B400D (fy = 400 MPa).',
+        f'2.  Design code: {code} 203.  Concrete C25/30.  Reinforcement {STEEL_LABEL}.',
         f'3.  Slab type: {"flat slab" if slab=="flat" else "solid slab with beams"}, thickness {slab_t*100:.0f} cm.',
         f'4.  Footings: ' + ';  '.join(f"{t['mark']} {t['size']:.2f} x {t['size']:.2f} x {foot_h*100:.0f} cm ({t['count']} off)" for t in foot_types) + '.  Bottom 16 mm @200 both ways, L-bars bent up at ends.',
         f'5.  Column C1 {col_b*100:.0f} x {col_d*100:.0f} cm, 8 T{C["col_dia"]}, ties 10 mm @150 with 135 deg hooks.',
