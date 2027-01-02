@@ -95,9 +95,18 @@ String continuityListJson(DxfReport rep) {
     t = t.clamp(0.0, 1.0);
     return math.sqrt(math.pow(px - (ax + t * dx), 2) + math.pow(py - (ay + t * dy), 2));
   }
+  // A point is on a column only if it is on the column's own face or inside it.
+  // This used to be a 0.9 m radius from the centre, which called B30's end a
+  // column support for C14 - 0.66 m away, with its face 0.23 m short of the point.
+  // The frame then refused to solve, correctly, because there is no column there.
+  // B30 frames onto B23, and with the face test the beam test below sees it.
   bool columnAt(double x, double y) {
+    const tol = 0.05;
     for (final c in rep.columns) {
-      if (math.sqrt(math.pow(c.cx - x, 2) + math.pow(c.cy - y, 2)) < 0.9) return true;
+      final dx = (x - c.cx).abs() - (c.maxX - c.minX) / 2;
+      final dy = (y - c.cy).abs() - (c.maxY - c.minY) / 2;
+      final ox = dx > 0 ? dx : 0.0, oy = dy > 0 ? dy : 0.0;
+      if (math.sqrt(ox * ox + oy * oy) <= tol) return true;
     }
     return false;
   }
