@@ -794,11 +794,25 @@ class _RootPageState extends State<RootPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        body: IndexedStack(
-            index: _i,
-            children: const [
-              CalcPage(), DesignPage(), StructuralPage(), DxfPage(), SheetsGalleryPage()
-            ]),
+        body: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              color: const Color(0xFF10233F),
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+              child: Text(steelBasisLine('B500'),
+                  textAlign: TextAlign.center,
+                  style: _cairo(fontSize: 11, fontWeight: FontWeight.w600, color: kGold)),
+            ),
+            Expanded(
+              child: IndexedStack(
+                  index: _i,
+                  children: const [
+                    CalcPage(), DesignPage(), StructuralPage(), DxfPage(), SheetsGalleryPage()
+                  ]),
+            ),
+          ],
+        ),
         bottomNavigationBar: Container(
           decoration: const BoxDecoration(
             color: kNavy,
@@ -6658,6 +6672,15 @@ double designFyOf(String grade) => (kSteelGrades[grade] ?? 500.0) / 1.15;
 const double kFyB400Design = 400.0 / 1.15;   // 348 N/mm2
 const double kFyB500Design = 500.0 / 1.15;   // 435 N/mm2
 
+/// The grade and the strength the design actually used, in one line, for every
+/// screen and every export. A man who designs at B500 and buys B400 has to have
+/// been told, plainly, which of the two the numbers came from.
+String steelBasisLine(String grade) {
+  final g = kSteelGrades[grade] ?? 500.0;
+  return 'الحديد $grade — إجهاد التصميم ${(g / 1.15).toStringAsFixed(0)} ن/مم² '
+      '(${g.toStringAsFixed(0)} ÷ 1.15)';
+}
+
 class SlabDesign {
   final bool inadequate;
   final double? as;      // mm2/m, null when the section is inadequate
@@ -9285,7 +9308,7 @@ Future<Uint8List> buildBeamSectionsPdf(List<BeamDesign> beams,
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Text('ASSUMPTIONS', style: pw.TextStyle(font: serif, fontSize: 7.0, color: ink, letterSpacing: 0.8)),
               pw.SizedBox(height: mm(1.2)),
-              pw.Text('Code basis: $codeBasis. Cover to the stirrup ${coverBeam.round()} mm, tie T$tieDia, maximum tie spacing ${tieMax.round()} mm, minimum clear spacing ${clear.round()} mm.',
+              pw.Text('Code basis: $codeBasis. ${steelBasisLine('B400')}. Cover to the stirrup ${coverBeam.round()} mm, tie T$tieDia, maximum tie spacing ${tieMax.round()} mm, minimum clear spacing ${clear.round()} mm.',
                   style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
               pw.Text('Beam moments use the end-span coefficients (wL2/14 at midspan, wL2/10 at the support); continuity is not read from the drawing, so support steel is a coefficient, not a continuous-beam moment.',
                   style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
@@ -9633,7 +9656,7 @@ Future<Uint8List> buildColumnSectionsPdf(List<ColumnDesign> columns,
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Text('ASSUMPTIONS', style: pw.TextStyle(font: serif, fontSize: 7.0, color: ink, letterSpacing: 0.8)),
               pw.SizedBox(height: mm(1.2)),
-              pw.Text('Code basis: $codeBasis. Axial capacity Nu = 0.35 fcu Ac + 0.67 fy As; the interaction with the moment is the linear N/Nu + M/Mu <= 1 check, not the full interaction diagram.',
+              pw.Text('Code basis: $codeBasis. ${steelBasisLine('B400')}. Axial capacity Nu = 0.35 fcu Ac + 0.67 fy As; the interaction with the moment is the linear N/Nu + M/Mu <= 1 check, not the full interaction diagram.',
                   style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
               pw.Text('N from the tributary area of the column on the grid, times the factored load, times the number of floors, plus the column self weight. M is the unbalanced beam moment at the joint (the difference between the beam end moments either side), split equally between the column above and the column below.',
                   style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
