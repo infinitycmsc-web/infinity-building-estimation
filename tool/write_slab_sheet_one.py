@@ -129,12 +129,12 @@ def main():
     else:
         lines = ['no schedule row matched this panel']
     for j, ln in enumerate(lines):
-        msp.add_text(ln, height=0.55, dxfattribs={'layer': BODY}).set_placement((M + 0.6, 4.6 - j * 0.85))
+        msp.add_text(ln, height=0.55, dxfattribs={'layer': BODY}).set_placement((M + 0.6, 4.7 - j * 0.72))
     for j, ln in enumerate([] if os.environ.get('PLAN_PLATE') else
                            ['span direction is the short way; the other way carries minimum steel',
                             'unless the panel is two-way - not yet decided']):
         msp.add_text(ln, height=0.38, dxfattribs={'layer': BODY}).set_placement(
-            (M + 0.6, 1.15 - j * 0.55))
+            (M + 0.6, 1.00 - j * 0.52))
 
     out = os.path.join(OUT, 'slab_plate.dxf' if os.environ.get('PLAN_PLATE')
                        else f'slab_panel_{idx+1:02d}.dxf')
