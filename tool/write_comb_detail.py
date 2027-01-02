@@ -2,25 +2,30 @@
 """A25a: the comb steel at the free edge of the south cantilever, drawn.
 
 He asked for it by name at 2:34: "تسليح مش عمود تسليح هنسلح حديد شوكة" - reinforcement,
-not a column; the free edge is reinforced with comb steel. So this sheet draws what
-the A25 sentence only described: the section at the free edge, the section at the
-first column line where the hogging moment is, and the plan of the edge showing the
-bars as the comb along its length.
+not a column; the free edge is reinforced with comb steel. At 2:38 he sent four
+seconds of his own hand over Section B: "رسمه الشوك دي رسمه الشوك" - this drawing is
+the comb drawing. What he drew is one continuous bar, from over the column, along the
+cantilever, down at the free edge and hooked back. So the sheet is ONE section now,
+cut through the whole cantilever from the hogging band behind the column line to the
+free edge, and the bar is one line on it. Nothing from the old Section B is dropped:
+the 2.0 m hogging band over the column is drawn in the same section, because that is
+where the bar earns its keep.
 
 Numbers, all from the plate on A25:
   slab 200 mm, d 172, factored load 13.7 kN/m2
-  cantilever 1.65 m -> M = w L^2 / 2 = 13.7 x 1.65^2 / 2 = 18.7 kNm/m
-  As required at fy 400, z = 0.95 d = 163 mm: 18.7e6 / (0.87 x 400 x 163) = 330 mm2/m
-  provided: his 3T16/m = 603 mm2/m, so the band steel carries the cantilever.
-  straight anchorage by bond, fbd = 0.30 sqrt(25) = 1.5 N/mm2: 16/4 x (400/1.15)/1.5 = 928 mm
-  the edge beam is 250 wide, so 928 mm cannot be had straight in it: the slab bars
-  must lap the edge beam's top bars, and that lap is NOT detailed here.
+  cantilever 1.65 m -> M = w L^2 / 2 = 13.7 x 1.65^2 / 2 = 18.6 kNm/m
+  fy design 348 N/mm2 (400/1.15), z = 0.826 d = 142 mm
+  As = M / (z fy) = 18.6e6 / (142 x 348) = 377 mm2/m
+  provided: his 3T16/m = 603 mm2/m at 333 mm centres, so the band steel carries it
+  straight anchorage by bond, fbd = 0.30 sqrt(25) = 1.5 N/mm2: 16/4 x 348 / 1.5 = 928 mm
+  the edge is free, so 928 mm has nowhere to go: the bars turn down the full depth
+  and hook back. The hook's capacity is NOT verified here.
 """
 import json, math, os
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from matplotlib.patches import Rectangle, FancyArrowPatch
+from matplotlib.patches import Rectangle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
@@ -33,47 +38,94 @@ AS_REQ = M * 1e6 / (Z * FY)        # As = M / (z fy), the form the header prints
 AS_PROV = 603.0
 FBD = 0.30 * math.sqrt(25)
 LB = 16.0 / 4 * FY / FBD
+BAND, BAND_HALF = 2000.0, 1000.0   # Ahmed's band: 2.0 m total, 1.0 m each side
+EDGE_LEN = 13000.0                 # the south edge on A25
+SP = 333.0
+NBARS = int(EDGE_LEN / SP)         # 39 bars at 333 c/c
+COLV, COLB = 300.0, 900.0          # C23, 300 x 900: 300 across this section
+RED, TEAL, PURP, BLUE, GREY = '#c62828', '#00695c', '#6a1b9a', '#1565c0', '#eceff1'
 
-fig = plt.figure(figsize=(15, 10.2), dpi=185)
-fig.text(0.03, 0.955, 'SET A  -  SHEET A25a  -  COMB STEEL AT THE FREE EDGE OF THE SOUTH CANTILEVER',
+fig = plt.figure(figsize=(15, 10.6), dpi=185)
+fig.text(0.03, 0.960, 'SET A  -  SHEET A25a  -  COMB STEEL AT THE FREE EDGE OF THE SOUTH CANTILEVER',
          fontsize=12.5, fontweight='bold')
-fig.text(0.03, 0.925, 'Cantilever 1.65 m, slab 200 mm, d 172. M = 13.7 x 1.65^2/2 = %.1f kNm/m. '
+fig.text(0.03, 0.932, 'Cantilever 1.65 m, slab 200 mm, d 172. M = 13.7 x 1.65^2/2 = %.1f kNm/m. '
          'fy design %.0f N/mm2 (400/1.15), z = 0.826d = %.0f mm, As = M/(z fy) = %.0f mm2/m; '
          'provided 3T16/m = %.0f mm2/m.' % (M, FY, Z, AS_REQ, AS_PROV), fontsize=8.4)
 
-# ---------------- section at the free edge
-ax1 = fig.add_axes([0.03, 0.58, 0.46, 0.30])
-ax1.set_title('SECTION A - free edge, scale 1:20', fontsize=9, loc='left')
-ax1.add_patch(Rectangle((0, 0), 1650, T, facecolor='#eceff1', edgecolor='black', lw=1.4))
-for k in range(3):
-    ax1.plot([-260, 1500], [D - 8 * k, D - 8 * k], color='#c62828', lw=2.2)
-# the turn-down and the hook at the free face; there is no beam behind it
-ax1.plot([0, -60, -60, -200], [D, D - 60, -140, -140], color='#c62828', lw=2.4)
-ax1.annotate('', xy=(-10, -140), xytext=(-10, D), arrowprops=dict(arrowstyle='<->', color='#00695c', lw=1.6))
-ax1.text(30, -170, 'turn-down 200 mm (full slab depth), hook 200 mm back', fontsize=7.4, color='#00695c')
-ax1.text(-1450, 230, 'FREE EDGE - no beam behind it', fontsize=8.6, color='#b71c1c', fontweight='bold', ha='left')
-ax1.text(-1450, -430, 'The 928 mm straight anchorage has nowhere to go at a free edge,\n'
-                      'so the bars turn down and hook. A hook anchorage is not\n'
-                      'verified here against any code clause.', fontsize=7.2, color='#6a1b9a', ha='left', va='top')
-ax1.text(700, D + 40, 'T16 @ 333 (3T16/m)', fontsize=8, color='#c62828', fontweight='bold')
-ax1.set_xlim(-1500, 1800); ax1.set_ylim(-560, 340); ax1.set_aspect('equal'); ax1.axis('off')
+# ================= the one section: band -> column -> cantilever -> free edge
+AXB = [0.02, 0.435, 0.96, 0.455]
+ax = fig.add_axes(AXB)
+# the scale the section really is, computed from the axes it is drawn in, at A3
+_sp_x, _sp_y = 4400.0, 1400.0
+_in_per_mm = min(AXB[2] * 15.0 / _sp_x, AXB[3] * 10.6 / _sp_y)
+SEC_SCALE = 1.0 / (_in_per_mm * 25.4 * (420.0 / (15.0 * 25.4)))
+ax.set_title('SECTION - the whole cantilever, from the hogging band behind the column line '
+             'to the free edge. One bar. Scale 1:%.0f at A3' % SEC_SCALE, fontsize=9, loc='left')
+XL, XC = 0.0, L                 # free edge, column centre
+X0 = XC - BAND_HALF             # back of the hogging band: where the bar starts
+XB = XC + BAND_HALF + 300.0     # how far the slab is drawn back past the column
+CB = -420.0                     # the column is drawn 420 below the soffit, then broken
 
-# ---------------- section at the first column line
-ax2 = fig.add_axes([0.51, 0.58, 0.46, 0.30])
-ax2.set_title('SECTION B - at the first column line, hogging zone, scale 1:20', fontsize=9, loc='left')
-ax2.add_patch(Rectangle((0, 0), 2400, T, facecolor='#eceff1', edgecolor='black', lw=1.4))
-ax2.add_patch(Rectangle((900, -600), 300, 800, facecolor='#90a4ae', edgecolor='black', lw=1.2))
-ax2.plot([0, 2000], [D, D], color='#c62828', lw=2.6)
-ax2.plot([0, 2000], [20, 20], color='#1565c0', lw=2.0)
-ax2.text(1050, D + 45, 'top: 3T16/m over the column, 2.0 m band', fontsize=7.8, color='#c62828', fontweight='bold')
-ax2.text(120, 60, 'bottom mesh T10@200', fontsize=7.4, color='#1565c0')
-ax2.text(950, -700, 'C column', fontsize=7.6, ha='center')
-ax2.annotate('', xy=(0, D + 40), xytext=(900, D + 40), arrowprops=dict(arrowstyle='<->', color='#00695c', lw=1.4))
-ax2.text(0, D + 110, 'the same bars run back over the support: this is the hogging zone', fontsize=7.4, color='#00695c')
-ax2.set_xlim(-200, 2500); ax2.set_ylim(-900, 560); ax2.set_aspect('equal'); ax2.axis('off')
+ax.add_patch(Rectangle((XL, 0), XB, T, facecolor=GREY, edgecolor='black', lw=1.5))
+ax.add_patch(Rectangle((X0, 0), BAND, T, facecolor='#e3f2fd', edgecolor='none'))
+ax.plot([X0, X0], [0, 470], color=BLUE, lw=0.9, ls=(0, (6, 4)))
+ax.plot([X0 + BAND, X0 + BAND], [0, 470], color=BLUE, lw=0.9, ls=(0, (6, 4)))
+ax.annotate('', xy=(X0, 430), xytext=(X0 + BAND, 430),
+            arrowprops=dict(arrowstyle='<->', color=BLUE, lw=1.3))
+ax.text(X0 + BAND / 2, 470, 'hogging band 2.0 m\n(1.0 m each side of the column centre)',
+        fontsize=7.6, color=BLUE, ha='center', va='bottom')
+ax.add_patch(Rectangle((XC - COLV / 2, CB), COLV, -CB, facecolor='#90a4ae',
+                       edgecolor='black', lw=1.2))
+ax.plot([XC - COLV / 2 - 90, XC + COLV / 2 + 90], [CB + 40, CB - 40], color='black', lw=0.9)
+ax.plot([XC - COLV / 2 - 90, XC + COLV / 2 + 90], [CB - 40, CB + 40], color='black', lw=0.9)
+ax.text(XC + COLV / 2 + 120, -240, 'C23 300 x 900\n(300 across this section)', fontsize=7.4,
+        ha='left', va='center')
 
-# ---------------- plan of the edge: the comb
-ax3 = fig.add_axes([0.04, 0.07, 0.92, 0.42])
+# the bottom mesh, under everything
+ax.plot([XL, XB], [30, 30], color=BLUE, lw=1.6)
+ax.annotate('bottom mesh T10 @ 200', xy=(2450, 30), xytext=(2450, -170), fontsize=7.6,
+            color=BLUE, ha='center', va='top',
+            arrowprops=dict(arrowstyle='->', color=BLUE, lw=1.0))
+
+# the bar: ONE line. over the column, along the cantilever, down the face, hooked back
+bx, ty, by = 30.0, D, 30.0
+path_x = [X0, bx + 20, bx, bx, bx + 20, bx + 200]
+path_y = [ty, ty, ty - 20, by + 20, by, by]
+ax.plot(path_x, path_y, color=RED, lw=2.6, solid_capstyle='butt', solid_joinstyle='round')
+ax.annotate('T16 @ 333 c/c  -  3T16/m = %.0f mm2/m, ONE continuous bar' % AS_PROV,
+            xy=(1000, ty), xytext=(760, 330), fontsize=8.4, color=RED, fontweight='bold',
+            arrowprops=dict(arrowstyle='->', color=RED, lw=1.1))
+ax.text(760, 265, 'starts over the column, at the back of the band; %d bars along the 13.00 m edge' % NBARS,
+        fontsize=7.6, color=RED)
+
+# dimensions: the two lengths that matter, plus the turn-down and the hook
+ax.annotate('', xy=(XL, -640), xytext=(XC, -640),
+            arrowprops=dict(arrowstyle='<->', color=TEAL, lw=1.5))
+ax.plot([XL, XL], [-260, -660], color=TEAL, lw=0.7)
+ax.plot([XC, XC], [CB, -660], color=TEAL, lw=0.7)
+ax.text((XL + XC) / 2, -690, 'cantilever 1.65 m', fontsize=9, color=TEAL, ha='center', va='top')
+ax.annotate('', xy=(-150, 0), xytext=(-150, T),
+            arrowprops=dict(arrowstyle='<->', color=TEAL, lw=1.3))
+ax.plot([0, -165], [0, 0], color=TEAL, lw=0.7)
+ax.plot([0, -165], [T, T], color=TEAL, lw=0.7)
+ax.text(-200, T / 2, 'turn-down 200 mm (full slab depth)', fontsize=7.8, color=TEAL,
+        rotation=90, ha='center', va='center')
+ax.annotate('', xy=(bx, -110), xytext=(bx + 200, -110),
+            arrowprops=dict(arrowstyle='<->', color=TEAL, lw=1.3))
+ax.plot([bx, bx], [by, -125], color=TEAL, lw=0.7)
+ax.plot([bx + 200, bx + 200], [by, -125], color=TEAL, lw=0.7)
+ax.text(bx + 100, -145, 'hook 200 mm back', fontsize=7.8, color=TEAL, ha='center', va='top')
+ax.text(90, 345, 'FREE EDGE', fontsize=9.4, color='#b71c1c', fontweight='bold', ha='left', va='bottom')
+ax.text(90, 305, 'no beam behind it', fontsize=8.0, color='#b71c1c', ha='left', va='top')
+ax.annotate('', xy=(10, 215), xytext=(80, 295),
+            arrowprops=dict(arrowstyle='->', color='#b71c1c', lw=1.1))
+# the slab does not stop here
+ax.plot([XB, XB - 60, XB - 60, XB], [T, T, 0, 0], color='black', lw=0.9)
+ax.text(XB + 60, T / 2, 'slab\ncontinues', fontsize=7.2, va='center')
+ax.set_xlim(-900, 3500); ax.set_ylim(-780, 620); ax.set_aspect('equal'); ax.axis('off')
+
+# ================= plan of the edge: the comb (unchanged)
+ax3 = fig.add_axes([0.04, 0.075, 0.92, 0.335])
 ax3.set_title('PLAN OF THE SOUTH EDGE - the comb: T16 at 333 mm along the full 13.0 m', fontsize=9, loc='left')
 ax3.add_patch(Rectangle((0, 0), 13000, 1650, facecolor='#fff3e0', edgecolor='#e65100', lw=2.6))
 n = int(13000 / 333) + 1
@@ -81,21 +133,27 @@ for k in range(n):
     x = 160 + k * 333
     if x > 12850:
         break
-    ax3.plot([x, x], [80, 1500], color='#c62828', lw=1.5)
+    ax3.plot([x, x], [80, 1500], color=RED, lw=1.5)
 ax3.plot([0, 13000], [1650, 1650], color='#e65100', lw=2.0, ls='--')
-ax3.text(6500, 1700, 'column line at the back of the cantilever (hogging)', fontsize=8, color='#e65100', ha='center')
+ax3.text(6500, 1700, 'column line at the back of the cantilever (hogging)', fontsize=8, color='#e65100', ha='center',
+         bbox=dict(facecolor='white', edgecolor='none', pad=1.2))
 ax3.text(6500, 700, 'T16 @ 333 mm, %d bars along the edge, turning down at the free face' % (n - 1),
-         fontsize=9, color='#c62828', ha='center', fontweight='bold')
+         fontsize=9, color=RED, ha='center', fontweight='bold',
+         bbox=dict(facecolor='#fff3e0', edgecolor='none', pad=2.0))
 ax3.annotate('', xy=(0, -180), xytext=(13000, -180), arrowprops=dict(arrowstyle='<->', color='black', lw=1.2))
 ax3.text(6500, -330, '13.00 m', fontsize=8.4, ha='center')
 ax3.annotate('', xy=(13600, 0), xytext=(13600, 1650), arrowprops=dict(arrowstyle='<->', color='black', lw=1.2))
 ax3.text(13750, 800, '1.65 m', fontsize=8.4, rotation=90, va='center')
 ax3.set_xlim(-600, 14500); ax3.set_ylim(-600, 2100); ax3.set_aspect('equal'); ax3.axis('off')
 
-fig.text(0.03, 0.028, 'There is no beam on the south edge: his drawing carries none and the plan on A25 says so. The anchorage is therefore the',
-         fontsize=7.8, color='#6a1b9a')
-fig.text(0.03, 0.012, 'turn-down and the hook, not a lap into a beam. Straight anchorage by bond would be %.0f mm at fbd = 0.30 sqrt(25); a free edge has not got it.' % LB,
-         fontsize=7.8, color='#6a1b9a')
+fig.text(0.03, 0.030, 'There is no beam on the south edge: his drawing carries none and the plan on A25 says so. The anchorage is therefore the',
+         fontsize=7.8, color=PURP)
+fig.text(0.03, 0.014, 'turn-down and the hook, not a lap into a beam. Straight anchorage by bond would be %.0f mm at fbd = 0.30 sqrt(25); a free edge has not got it.' % LB,
+         fontsize=7.8, color=PURP)
+fig.text(0.62, 0.030, 'Bar cut length, bend radii and the hook anchorage are not detailed on this sheet.\n'
+         'The top steel carries no schedule mark: the bar schedule holds the mesh only.',
+         fontsize=7.4, color=PURP, va='top')
 out = os.path.join(OUT, 'comb_detail.png')
 fig.savefig(out)
-print('saved', out, 'M %.1f kNm/m, As req %.0f, bars %d' % (M, AS_REQ, n - 1))
+print('saved', out, 'M %.1f kNm/m, As req %.0f, bars %d, section 1:%.0f at A3'
+      % (M, AS_REQ, NBARS, SEC_SCALE))
