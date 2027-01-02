@@ -21,9 +21,9 @@ DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 sys.path.insert(0, os.path.join(ROOT, 'tool'))
 from frame3d_solver import Member, solve
+from basis import FCU, FY, FY_PRINT       # one basis for the whole group: B500, 500/1.15
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
-FCU, FY = 25.0, 350.0
 T = 200.0
 COVER = 20.0
 BAR = 8.0
@@ -158,11 +158,19 @@ def main():
     # additional over the column: the column strip moment less what the mesh
     # already carries there, and its extent along the span is where the strip
     # moment falls to the mesh's own capacity
-    extra = max(Mcol - res['meshTopCap'], 0.0)
+    # The top over the column strip is the area for the column-strip moment
+    # ITSELF, and the additional steel is that area less the mesh that is already
+    # there. The first version sized the additional steel for (Mcol - mesh
+    # capacity) and then reported mesh + extra as the total; areas are not linear
+    # in moment, so that total came out 3.5 per cent light (922 against 955 at
+    # fy 435). Sizing the total first is the only order that is safe.
+    asCol = asFor(Mcol, D_TOP) or 0.0
+    extra = max(Mcol - res['meshTopCap'], 0.0)      # moment above the mesh, for the extent
     res['Mcol'] = round(Mcol, 1)
     res['Mmid'] = round(Mmid, 1)
+    res['AsCol'] = round(asCol, 0)
     res['extraM'] = round(extra, 1)
-    res['extraAs'] = round(asFor(extra, D_TOP) or 0, 0)
+    res['extraAs'] = round(max(asCol - meshTop, 0.0), 0)
     res['extraGoverning'] = 'minimum' if res['extraAs'] < 0.25 * meshTop else 'moment'
     # extent: distance from the support where |M| drops to the mesh capacity
     ext = None
@@ -186,8 +194,9 @@ def main():
     print('mesh top As %.0f mm2/m (capacity %.1f), mesh bottom As %.0f (capacity %.1f)'
           % (meshTop, res['meshTopCap'], meshBot, res['meshBotCap']))
     print('column strip %.1f kNm/m, middle strip %.1f kNm/m' % (res['Mcol'], res['Mmid']))
-    print('additional top: %.1f kNm/m above the mesh, As %.0f mm2/m, governed by %s, extent %.2f m'
-          % (extra, res['extraAs'], res['extraGoverning'], res['extentAlong'] or 0))
+    print('top over the column strip: %.0f mm2/m total (mesh %.0f + additional %.0f); '
+          'the moment above the mesh is %.1f kNm/m, extent %.2f m'
+          % (asCol, meshTop, res['extraAs'], extra, res['extentAlong'] or 0))
     print('minimum steel %.0f mm2/m' % minAs)
 
 
