@@ -2,14 +2,15 @@
 """One cell per slab panel, each panel drawn alone.
 
 Ahmed's instruction, 2:21 AM: "افصل كل بلاطة لوحدها" - separate every slab on its
-own. This is the detail sheet, not the plan: the combined plan in his coordinates
-is gone. Every panel gets a cell with its own outline, its two dimensions, its
-thickness, its span direction, its bars and spacing, and its schedule row under
-it. Where a panel has no design row the cell says so instead of going blank.
+own. Every panel gets a cell: its outline alone, its two dimensions on the outline
+with extension lines, its thickness, bars, spacing and span, and its schedule row
+under it. The 0s20 plate gets a full row across the sheet.
 
-Nothing here decides anything: every number is read from slab_design.json and the
-outline from plan_geometry.json, the same two files the plan and the schedule came
-from, so a cell cannot disagree with the table unless this file is wrong.
+Every number on a cell is checked against the outline it sits on before it is
+printed: the area printed is the outline's own width x height, and a schedule row
+is only attached to a panel when its Lx and Ly match the outline's dimensions. A
+panel with no matched row says exactly that, and a zero-size polyline says it is a
+line rather than a panel.
 """
 import json, math, os
 import ezdxf
@@ -19,14 +20,12 @@ DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 
-GRID_L, CELL_TXT, CELL_DIM, CELL_BAR, CELL_ARROW = 'INF-DET-GRID', 'INF-DET-TEXT', 'INF-DET-DIM', 'INF-DET-BAR', 'INF-DET-ARROW'
-NOTE = 'INF-DET-NOTES'
+GRID_L, CELL_TXT, CELL_DIM, CELL_BAR, CELL_ARROW, NOTE = (
+    'INF-DET-GRID', 'INF-DET-TEXT', 'INF-DET-DIM', 'INF-DET-BAR', 'INF-DET-ARROW', 'INF-DET-NOTES')
 LAYERS = [(GRID_L, 8), (CELL_TXT, 7), (CELL_DIM, 3), (CELL_BAR, 5), (CELL_ARROW, 1), (NOTE, 7)]
 
-CW, CH = 8.4, 7.6           # cell size on the sheet, m
-COLS = 5
-MARGIN = 1.2
-BOX_W, BOX_H = 5.2, 3.4     # the drawing box inside a cell
+CW, CH, COLS, MARGIN = 8.4, 7.6, 5, 1.2
+LABEL_H, TEXT_H = 0.75, 2.55          # bands inside a cell, from its top and its bottom
 
 
 def bbox(pts):
@@ -42,128 +41,145 @@ def area(pts):
     return abs(a) / 2
 
 
+def match_rows(panels, rows):
+    """Attach a schedule row to a panel only when the row's own dimensions are the
+    panel's dimensions. Nearest corner breaks ties. Returns panel index -> row."""
+    used, out = set(), {}
+    for i, s in enumerate(panels):
+        bx0, by0, bx1, by1 = bbox(s['pts'])
+        w, h = bx1 - bx0, by1 - by0
+        best, bd = None, 1e9
+        for j, r in enumerate(rows):
+            if j in used:
+                continue
+            dims_ok = (abs(r['Lx'] - w) < 0.03 and abs(r['Ly'] - h) < 0.03) or \
+                      (abs(r['Lx'] - h) < 0.03 and abs(r['Ly'] - w) < 0.03)
+            if not dims_ok:
+                continue
+            d = (r['x'] - bx0) ** 2 + (r['y'] - by0) ** 2
+            if d < bd:
+                best, bd = j, d
+        if best is not None:
+            used.add(best)
+            out[i] = rows[best]
+    return out
+
+
+def cell(msp, x0, y0, w_cell, h_cell, label, pts, row, notes, box_w, box_h):
+    # the cell's own rule
+    for a, b in (((x0, y0), (x0 + w_cell, y0)), ((x0 + w_cell, y0), (x0 + w_cell, y0 + h_cell)),
+                 ((x0 + w_cell, y0 + h_cell), (x0, y0 + h_cell)), ((x0, y0 + h_cell), (x0, y0))):
+        msp.add_line(a, b, dxfattribs={'layer': GRID_L})
+    # label band, with its own rule under it
+    msp.add_text(label, height=0.28, dxfattribs={'layer': CELL_TXT}).set_placement(
+        (x0 + 0.35, y0 + h_cell - 0.48))
+    msp.add_line((x0, y0 + h_cell - LABEL_H), (x0 + w_cell, y0 + h_cell - LABEL_H),
+                 dxfattribs={'layer': GRID_L})
+
+    bx0, by0, bx1, by1 = bbox(pts)
+    w, h = bx1 - bx0, by1 - by0
+    # drawing band: between the label rule and the text band, with room for the
+    # dimensions on the left and underneath
+    dy0, dy1 = y0 + TEXT_H + 0.55, y0 + h_cell - LABEL_H - 0.25
+    dh = dy1 - dy0
+    avail_w = w_cell - 1.9
+    k = min(avail_w / max(w, 1e-6), dh / max(h, 1e-6)) if w > 1e-6 and h > 1e-6 else 1.0
+    ox = x0 + 1.35 + (avail_w - w * k) / 2 - bx0 * k
+    oy = dy0 + (dh - h * k) / 2 - by0 * k
+    drawn = [(ox + p[0] * k, oy + p[1] * k) for p in pts]
+    for j in range(len(drawn)):
+        msp.add_line(drawn[j], drawn[(j + 1) % len(drawn)], dxfattribs={'layer': CELL_BAR})
+
+    if w > 1e-6 and h > 1e-6:
+        xs = [q[0] for q in drawn]; ys = [q[1] for q in drawn]
+        xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+        # the long dimension under the shape, the short one on its left, each with
+        # extension lines back to the corners so neither can be read as the neighbour's
+        msp.add_line((xmin, ymin - 0.12), (xmin, ymin - 0.45), dxfattribs={'layer': CELL_DIM})
+        msp.add_line((xmax, ymin - 0.12), (xmax, ymin - 0.45), dxfattribs={'layer': CELL_DIM})
+        msp.add_line((xmin, ymin - 0.30), (xmax, ymin - 0.30), dxfattribs={'layer': CELL_DIM})
+        msp.add_text(f'{w:.2f}', height=0.22, dxfattribs={'layer': CELL_DIM}).set_placement(
+            ((xmin + xmax) / 2 - 0.28, ymin - 0.24))
+        msp.add_line((xmin - 0.12, ymin), (xmin - 0.45, ymin), dxfattribs={'layer': CELL_DIM})
+        msp.add_line((xmin - 0.12, ymax), (xmin - 0.45, ymax), dxfattribs={'layer': CELL_DIM})
+        msp.add_line((xmin - 0.30, ymin), (xmin - 0.30, ymax), dxfattribs={'layer': CELL_DIM})
+        msp.add_text(f'{h:.2f}', height=0.22, dxfattribs={'layer': CELL_DIM}).set_placement(
+            (xmin - 0.95, (ymin + ymax) / 2 - 0.08))
+
+    for j, ln in enumerate(notes):
+        msp.add_text(ln, height=0.19, dxfattribs={'layer': CELL_TXT}).set_placement(
+            (x0 + 0.35, y0 + TEXT_H - 0.35 - j * 0.34))
+
+
 def main():
     geo = D('plan_geometry.json')
     des = D('slab_design.json')
-    panels = [s for s in geo['slabs'] if s['layer'] in ('0s12', '0s14', '0s20')]
-    by = {}
-    for r in des['panels']:
-        by[(round(r['x'], 2), round(r['y'], 2))] = r
-
-    def row_for(pts):
-        """The design row for this outline: the one whose corner sits on the
-        panel's own corner, or else the nearest row centre. Matching on the corner
-        alone left six panels looking undesigned that do have a row."""
-        bx0, by0, bx1, by1 = bbox(pts)
-        hit = by.get((round(bx0, 2), round(by0, 2)))
-        if hit:
-            return hit
-        cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
-        best, bd = None, 1e9
-        for r in des['panels']:
-            d = (r['x'] + r['Lx'] / 2 - cx) ** 2 + (r['y'] + r['Ly'] / 2 - cy) ** 2
-            if d < bd and abs(r['area'] - area(pts)) < 0.05:
-                best, bd = r, d
-        return best
+    panels = [s for s in geo['slabs'] if s['layer'] in ('0s12', '0s14')]
+    plate = [s for s in geo['slabs'] if s['layer'] == '0s20' and max(p[0] for p in s['pts']) > 45]
+    panels.sort(key=lambda s: (-round(max(p[1] for p in s['pts']), 1), min(p[0] for p in s['pts'])))
+    rows = match_rows(panels, des['panels'])
 
     doc = ezdxf.new()
     for name, col in LAYERS:
         doc.layers.add(name, color=col)
     msp = doc.modelspace()
 
-    # the plate goes last, on its own row
-    one_way = [s for s in panels if s['layer'] != '0s20']
-    plate = [s for s in panels if s['layer'] == '0s20' and max(p[0] for p in s['pts']) > 45]
-    one_way.sort(key=lambda s: (-round(max(p[1] for p in s['pts']), 1), min(p[0] for p in s['pts'])))
-
-    cells = []
-    for s in one_way:
-        cells.append(('panel', s))
-    for s in plate:
-        cells.append(('plate', s))
-
-    rows = (len(cells) + COLS - 1) // COLS
+    nrows = (len(panels) + COLS - 1) // COLS
     sheet_w = COLS * CW + 2 * MARGIN
-    sheet_h = rows * CH + 2 * MARGIN + 3.0
-
-    # title
+    sheet_h = nrows * CH + 2 * CH + 2 * MARGIN + 2.0
     msp.add_text('SLAB DETAILS - EVERY PANEL ON ITS OWN', height=0.55,
-                 dxfattribs={'layer': NOTE}).set_placement((MARGIN, sheet_h - 1.2))
-    msp.add_text(f'{len(one_way)} one-way panels from his 0s12 / 0s14 layers, then the 0s20 plate. '
-                 f'Each cell: outline alone, dimensions, thickness, span, bars. Numbers under each cell are its schedule row.',
-                 height=0.24, dxfattribs={'layer': NOTE}).set_placement((MARGIN, sheet_h - 2.0))
+                 dxfattribs={'layer': NOTE}).set_placement((MARGIN, sheet_h - 1.3))
+    msp.add_text(f'{len(panels)} one-way panels from his 0s12 / 0s14 layers, then the 0s20 plate on its own row. '
+                 f'Dimensions are on the outline; the area in each cell is the outline\'s own width x height.',
+                 height=0.24, dxfattribs={'layer': NOTE}).set_placement((MARGIN, sheet_h - 2.1))
 
-    for i, (kind, s) in enumerate(cells):
+    unmatched = []
+    for i, s in enumerate(panels):
         r, c = divmod(i, COLS)
         x0 = MARGIN + c * CW
         y0 = sheet_h - 3.2 - (r + 1) * CH
-        for a, b in (((x0, y0), (x0 + CW, y0)), ((x0 + CW, y0), (x0 + CW, y0 + CH)),
-                     ((x0 + CW, y0 + CH), (x0, y0 + CH)), ((x0, y0 + CH), (x0, y0))):
-            msp.add_line(a, b, dxfattribs={'layer': GRID_L})
-        pts = s['pts']
-        bx0, by0, bx1, by1 = bbox(pts)
+        bx0, by0, bx1, by1 = bbox(s['pts'])
         w, h = bx1 - bx0, by1 - by0
-        k = min(BOX_W / max(w, 1e-6), BOX_H / max(h, 1e-6))
-        ox = x0 + 0.9 + (BOX_W - w * k) / 2 - bx0 * k
-        oy = y0 + 2.5 + (BOX_H - h * k) / 2 - by0 * k
-        drawn = [(ox + p[0] * k, oy + p[1] * k) for p in pts]
-        for j in range(len(drawn)):
-            msp.add_line(drawn[j], drawn[(j + 1) % len(drawn)], dxfattribs={'layer': CELL_BAR})
-
-        # dimensions, outside the outline
-        msp.add_text(f'{w:.2f}', height=0.20, dxfattribs={'layer': CELL_DIM}).set_placement(
-            (x0 + 0.9 + BOX_W / 2 - 0.25, y0 + 2.5 - 0.42))
-        msp.add_text(f'{h:.2f}', height=0.20, dxfattribs={'layer': CELL_DIM}).set_placement(
-            (x0 + CW - 0.75, y0 + 2.5 + BOX_H / 2))
-
-        # label
-        if kind == 'plate':
-            msp.add_text(f'0s20  PLATE  {w:.2f} x {h:.2f} m', height=0.26,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + CH - 0.55))
+        row = rows.get(i)
+        label = f'{s["layer"]}  #{i + 1}'
+        if row:
+            notes = [f'{row["t"]*1000:.0f} mm   T10@{row["s"]:.0f} both ways',
+                     f'{row["mark"]}  governs {row["governs"]}',
+                     f'span {row["L"]:.2f} m   M {row["M"]:.1f} kNm/m   As {row["Asr"]:.0f} / {row["Asp"]:.0f}',
+                     f'area {w*h:.2f} m2  (outline {w:.2f} x {h:.2f})']
+        elif w < 0.05 or h < 0.05:
+            notes = ['his polyline has zero width: a line, not a panel',
+                     f'outline {w:.2f} x {h:.2f} m - no design possible']
         else:
-            msp.add_text(f'{s["layer"]}  #{i + 1}', height=0.26,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + CH - 0.55))
+            notes = ['NO MATCHED SCHEDULE ROW YET',
+                     f'outline {w:.2f} x {h:.2f} m, area {w*h:.2f} m2',
+                     'not designed by this run; named, not guessed']
+            unmatched.append((label, round(w, 2), round(h, 2)))
+        cell(msp, x0, y0, CW, CH, label, s['pts'], row, notes, 5.2, 3.4)
 
-        row = row_for(pts)
-        if kind == 'plate':
-            fs = D('flat_slab.json') if os.path.exists(os.path.join(DOCS, 'flat_slab.json')) else None
-            lines = ['200 mm  d 172  one-way both ways',
-                     'bottom 667 mm2/m, top 529 mm2/m',
-                     'top: 3T16/m over columns, 2.0 m band',
-                     'column strips NOT drawn yet - outline only']
-            if fs:
-                lines[0] = f'{fs["T"]:.0f} mm  d {fs["dTop"]:.0f}  both ways'
-            for j, ln in enumerate(lines):
-                msp.add_text(ln, height=0.19, dxfattribs={'layer': CELL_TXT}).set_placement(
-                    (x0 + 0.35, y0 + 1.95 - j * 0.32))
-            msp.add_text('punching C58: 176 kN vs 257 kN, 0.68', height=0.19,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + 0.45))
-        elif row:
-            t = row['t'] * 1000
-            msp.add_text(f'{t:.0f} mm   T10@{row["s"]:.0f} both ways', height=0.19,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + 1.95))
-            msp.add_text(f'span {row["L"]:.2f} m  M {row["M"]:.1f} kNm/m  As {row["Asr"]:.0f} / {row["Asp"]:.0f}',
-                         height=0.17, dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + 1.60))
-            msp.add_text(f'{row["mark"]}  governs {row["governs"]}   area {row["area"]:.2f} m2',
-                         height=0.17, dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + 1.27))
-            # span arrow: along the short way, which is the span the design used
-            ax = x0 + 1.2; ay = y0 + 0.75
-            msp.add_line((ax, ay), (ax + 1.6, ay), dxfattribs={'layer': CELL_ARROW})
-            msp.add_line((ax + 1.6, ay), (ax + 1.35, ay + 0.12), dxfattribs={'layer': CELL_ARROW})
-            msp.add_line((ax + 1.6, ay), (ax + 1.35, ay - 0.12), dxfattribs={'layer': CELL_ARROW})
-            msp.add_text(f'span {row["L"]:.2f} m', height=0.17,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((ax + 1.75, ay - 0.08))
-        else:
-            msp.add_text('NO DESIGN ROW for this panel', height=0.20,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + 1.60))
-            msp.add_text('his 0s14 polyline has zero width or depth', height=0.17,
-                         dxfattribs={'layer': CELL_TXT}).set_placement((x0 + 0.35, y0 + 1.25))
+    # the plate: a full row across the sheet
+    if plate:
+        p = plate[0]
+        y0 = sheet_h - 3.2 - (nrows + 1) * CH
+        fs = D('flat_slab.json') if os.path.exists(os.path.join(DOCS, 'flat_slab.json')) else None
+        bx0, by0, bx1, by1 = bbox(p['pts'])
+        w, h = bx1 - bx0, by1 - by0
+        notes = [f'{fs["T"]:.0f} mm  d {fs["dTop"]:.0f} both ways' if fs else '200 mm, both ways',
+                 f'bottom {fs["meshBotAs"]:.0f} mm2/m, top {fs["meshTopAs"]:.0f} mm2/m' if fs else '',
+                 'top 3T16/m over columns, 2.0 m band, both ways',
+                 'column strips NOT drawn yet - this is the outline only',
+                 'punching C58: 176 kN against 257 kN, ratio 0.68',
+                 f'outline {w:.2f} x {h:.2f} m, area {w*h:.2f} m2 (bounding box; {area(p["pts"]):.0f} m2 actual)']
+        cell(msp, MARGIN, y0, COLS * CW, CH, f'0s20  PLATE  {w:.2f} x {h:.2f} m  (slanted north edge, stepped south edge)',
+             p['pts'], None, [n for n in notes if n], 14.0, 4.2)
 
     out = os.path.join(OUT, 'slab_details.dxf')
     doc.saveas(out)
-    print(f'saved {out}: {len(cells)} cells on {rows} rows of {COLS}, sheet {sheet_w:.1f} x {sheet_h:.1f} m')
-    json.dump(dict(dxf=out, cells=len(cells), rows=rows, sheet=[sheet_w, sheet_h]),
-              open(os.path.join(OUT, 'slab_details.json'), 'w'), indent=1)
+    print(f'saved {out}: {len(panels)} panel cells + plate, {nrows} rows')
+    print('matched rows', len(rows), 'of', len(panels))
+    print('unmatched:', unmatched)
+    json.dump(dict(dxf=out, cells=len(panels) + (1 if plate else 0), matched=len(rows),
+                   unmatched=unmatched), open(os.path.join(OUT, 'slab_details.json'), 'w'), indent=1)
 
 
 if __name__ == '__main__':
