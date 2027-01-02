@@ -154,7 +154,11 @@ def main():
         fp = json.load(open(fp_path))
     if os.path.exists(fs_path):
         fs = json.load(open(fs_path))
-    flat_panels = [s for s in drawn if s['layer'] == '0s20']
+    # the plate is the 0s20 panel on the right block; the left block's floor is
+    # drawn on the same layer, and taking both put a 39.77 m bounding box round a
+    # 13.00 m plate and counted the 14 m gap between the blocks as floor.
+    flat_panels = [s for s in drawn if s['layer'] == '0s20'
+                   and max(q[0] for q in s['pts']) > 45.0]
     flat_note = []
     if flat_panels and fs:
         fx = [q[0] for sl in flat_panels for q in sl['pts']]
@@ -226,9 +230,35 @@ def main():
                                    close=True, dxfattribs={'layer': SLAB_TOP})
         cont_x = len(xr) < len(cx)
         cont_y = len(yr) < len(cy)
-        band_area = len(xr) * BAND * (fy1 - fy0) + len(yr) * BAND * (fx1 - fx0) \
-            - len(xr) * len(yr) * BAND * BAND
-        band_area = min(band_area, (fx1 - fx0) * (fy1 - fy0))
+        plate_pts = flat_panels[0]['pts']
+
+        def in_poly(x, y, poly):
+            ins, n = False, len(poly)
+            for i in range(n):
+                x1, y1 = poly[i]; x2, y2 = poly[(i + 1) % n]
+                if (y1 > y) != (y2 > y):
+                    if x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                        ins = not ins
+            return ins
+
+        a_plate = 0.0
+        for i in range(len(plate_pts)):
+            x1, y1 = plate_pts[i]; x2, y2 = plate_pts[(i + 1) % len(plate_pts)]
+            a_plate += x1 * y2 - x2 * y1
+        a_plate = abs(a_plate) / 2
+        # the union of the strips, not the sum: a point of the plate is covered if
+        # it is within half a band of a column line, in either direction
+        hstep, band_area = 0.10, 0.0
+        yy = fy0 + hstep / 2
+        while yy < fy1:
+            xx = fx0 + hstep / 2
+            while xx < fx1:
+                if in_poly(xx, yy, plate_pts) and (
+                        any(abs(xx - v) <= BAND_HALF for v in cx) or
+                        any(abs(yy - v) <= BAND_HALF for v in cy)):
+                    band_area += hstep * hstep
+                xx += hstep
+            yy += hstep
         msp.add_text(f"FLAT SLAB {fs['T']:.0f} mm", height=0.18,
                      dxfattribs={'layer': FLAT_TXT}).set_placement(
             ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 + 0.2))
@@ -247,8 +277,9 @@ def main():
             f"{STRIP_AS + fs['meshTopAs']:.0f} mm2/m against the {fs['extraAs']:.0f} mm2/m required. The",
             f"bars alone are short of it by {fs['extraAs'] - STRIP_AS:.0f}, so the mesh is part of the design.",
             f"The band is his: {BAND:.1f} m wide, {BAND_HALF:.1f} m each side of the column centre, both ways.",
-            f"Bands cover {band_area:.0f} of the {((fx1-fx0)*(fy1-fy0)):.0f} m2 panel - they stay separate but they",
-            f"nearly tile it, because the column lines are 2.8 to 5.3 m apart.",
+            f"The strips cover {band_area:.0f} of the plate's {a_plate:.0f} m2 ({100*band_area/a_plate:.0f} percent),",
+            f"leaving {a_plate-band_area:.0f} m2 with no top strip. The plate is not a rectangle: 13.00 x 24.15 m",
+            f"bounding box, {a_plate:.0f} m2 actual, column lines 2.6 to 6.2 m apart.",
             f"These numbers moved from the earlier sheet (770 required, 393 mesh) because the plate's",
             f"edge beams B54-B56 entered the frame and the plate's moments changed with them.",
         ]
@@ -261,9 +292,17 @@ def main():
         if fp:
             worst = max(fp['rows'], key=lambda r: r['ratio225'])
             drop = worst['drop275']
+            def cap_at(b, t, d):
+                return 0.653 * 2 * ((b + d) + (t + d)) * d / 1000.0
+            bcol = cols[worst['mark']]['w'] * 1000
+            tcol = cols[worst['mark']]['h'] * 1000
+            dp = fs['T'] - 20.0 - 8.0
+            capP = cap_at(bcol, tcol, dp)
+            ratioP = worst['N'] / capP
             flat_note += [
-                f"Punching at {fs['T']:.0f} mm: the worst column {worst['mark']} carries {worst['N']:.0f} kN",
-                f"against a capacity of {worst['cap225']:.0f} kN - ratio {worst['ratio225']:.2f}, a pass. No",
+                f"Punching at {fs['T']:.0f} mm, d {dp:.0f} (0.653 x perimeter x d, perimeter at d/2):",
+                f"the worst column {worst['mark']} carries {worst['N']:.0f} kN against a capacity of",
+                f"{capP:.0f} kN - ratio {ratioP:.2f}, a pass. No",
                 f"column of the {len(fp['rows'])} needs a drop or a capital for punching on this method.",
                 f"The {fs['T']:.0f} mm is still the layer's label and his answer, not a design we ran.",
             ]
