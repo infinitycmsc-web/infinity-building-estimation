@@ -800,7 +800,7 @@ class _RootPageState extends State<RootPage> {
               width: double.infinity,
               color: const Color(0xFF10233F),
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-              child: Text(steelBasisLine('B500'),
+              child: Text('أساس التصميم — ${steelBasisLine('B500')} — وكل لوحة تطبع أساسها هي',
                   textAlign: TextAlign.center,
                   style: _cairo(fontSize: 11, fontWeight: FontWeight.w600, color: kGold)),
             ),
