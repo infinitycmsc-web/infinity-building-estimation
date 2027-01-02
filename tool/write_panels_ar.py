@@ -39,6 +39,52 @@ def tx(fig, x, y, t, size, ha='right', color='#212121', weight='normal'):
              family=(_FP.get_name() if _FP else 'sans-serif'))
 
 
+BEAMS = geo['beams']
+
+
+def _dir(a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy)
+    return dx / L, dy / L, L
+
+
+def edgeHeld(a, b):
+    """The beam that holds this side, if one does: parallel within 5 degrees,
+    centreline within 0.40 m, covering at least 75 per cent of the side."""
+    ux, uy, L = _dir(a, b)
+    if L < 1e-6:
+        return None
+    best = None
+    for bm in BEAMS:
+        vx, vy, _ = _dir((bm['x1'], bm['y1']), (bm['x2'], bm['y2']))
+        if abs(ux * vy - uy * vx) > 0.09:
+            continue
+        px, py = bm['x1'] - a[0], bm['y1'] - a[1]
+        off = abs(px * (-uy) + py * ux)
+        if off > 0.40:
+            continue
+        t1 = (bm['x1'] - a[0]) * ux + (bm['y1'] - a[1]) * uy
+        t2 = (bm['x2'] - a[0]) * ux + (bm['y2'] - a[1]) * uy
+        lo, hi = min(t1, t2), max(t1, t2)
+        cov = max(0.0, min(hi, L) - max(lo, 0.0)) / L
+        if cov < 0.75:
+            continue
+        if best is None or off < best[2]:
+            best = (bm['mark'], cov, off)
+    return best
+
+
+def asAt(M, d):
+    """Steel for M kNm/m at this panel's own effective depth."""
+    if M <= 0:
+        return 0.0
+    kk = M * 1e6 / (K['fcu'] * 1000 * d * d)
+    if kk >= 0.156:
+        return None
+    z = d * (0.5 + math.sqrt(0.25 - kk / 0.9))
+    return M * 1e6 / (z * K['fy'])
+
+
 def bbox(pts):
     xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
     return min(xs), min(ys), max(xs), max(ys)
@@ -128,16 +174,42 @@ for i, (s, row, w, h) in enumerate(rows):
                 'الحد الأدنى %.0f مم²/م (0.15%% من المقطع، والبند غير متحقق).' % row['Asmin'],
                 'الإجهاد %.2f ن/مم²، وهو أقل من 0.8 للخرسانة 25.' % row['v'],
             ]
+            bx0, by0, bx1, by1 = bbox(s['pts'])
+            sides = [('شمال', (bx0, by1), (bx1, by1)), ('جنوب', (bx0, by0), (bx1, by0)),
+                     ('غرب', (bx0, by0), (bx0, by1)), ('شرق', (bx1, by0), (bx1, by1))]
+            held = [(nm, edgeHeld(a, c)) for nm, a, c in sides]
+            nheld = sum(1 for nm, h in held if h)
+            items.append('الارتكاز: ' + '، '.join(
+                ('%s على %s' % (nm, h[0])) if h else ('%s حر' % nm) for nm, h in held) + '.')
             y = 0.836
             for a in items:
-                tx(fig, 0.975, y, a, 9.4, color='#212121'); y -= 0.024
+                tx(fig, 0.975, y, a, 9.0, color='#212121'); y -= 0.0225
+            y -= 0.004
+            if nheld == 4:
+                sh_, lo_ = min(row['Lx'], row['Ly']), max(row['Lx'], row['Ly'])
+                f = sh_ ** 4 / (sh_ ** 4 + lo_ ** 4)
+                Mx = row['wu'] * sh_ ** 2 / 8.0 * f
+                My = row['wu'] * lo_ ** 2 / 8.0 * (1 - f)
+                d_ = row['t'] * 1000 - 25.0
+                mn_ = 0.0015 * 1000 * row['t'] * 1000
+                ax_ = max(asAt(Mx, d_) or 0.0, mn_)
+                ay_ = max(asAt(My, d_) or 0.0, mn_)
+                for a in ['محمولة على أربع جهات، فالعزم يتوزّع: في القصير %.1f وفي الطويل %.1f ك.ن.م/م.'
+                          % (Mx, My),
+                          'والمطلوب %.0f و%.0f مم²/م على d = %.0f مم، والموجود %.0f مم²/م في الاتجاهين.'
+                          % (ax_, ay_, d_, row['Asp']),
+                          '(توزيع الحمل بين الاتجاهين بقاعدة المشاركة، وليست بنداً في كود تحققت منه.)']:
+                    tx(fig, 0.975, y, a, 8.8, color='#00695c'); y -= 0.0215
+            else:
+                tx(fig, 0.975, y, 'وليست محمولة على أربع جهات، فالاتجاه الطويل لا يحمل عزماً، والحافة الحرة لا تسند.',
+                   8.8, color='#00695c'); y -= 0.0215
         else:
             tx(fig, 0.975, 0.836, 'لا صف تصميم يطابق هذه اللوحة.', 10.4, color='#c62828')
 
-        y = 0.680
+        y -= 0.012
         tx(fig, 0.975, y, 'ما لا تحمله هذه الورقة', 11.4, weight='bold', color='#6a1b9a'); y -= 0.024
         for a in ['الحديد العلوي فوق الأعمدة غير مصمّم هنا ولا مرسوم: هذه الورقة للشبكة السفلية وحدها.',
-                  'والبحر في الاتجاه القصير؛ والاتجاه الآخر يأخذ الحد الأدنى. وكون اللوحة تعمل في الاتجاهين لم يُحسم بعد.',
+                  'والبحر في الاتجاه القصير؛ والاتجاه الآخر يأخذ الحد الأدنى. والارتكاز أعلاه من رسمك، لا من قراءة.',
                   'ولا يُرسم الحديد على هذه الورقة: مسقط وأرقام فقط.',
                   'fy 435 ن/مم² (B500 = 500/1.15)، وfcu 25، والغطاء 20 مم  -  أساس واحد للمجموعة كلها.']:
             tx(fig, 0.975, y, a, 9.0, color='#4a148c'); y -= 0.0235
