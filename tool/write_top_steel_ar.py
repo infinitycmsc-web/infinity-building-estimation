@@ -21,6 +21,7 @@ import a25_design as A25
 import b1_design as B1
 from flat_slab import D_TOP
 from basis import FCU, FY_PRINT
+K_COVER = D('slab_design.json')['constants']['cover']
 
 geo = D('plan_geometry.json')
 cols_all = D('raft_columns.json')['columns']
@@ -79,8 +80,8 @@ tx(fig, 0.975, 0.938, 'هذه الورقة ترسم ما كان جدولاً ف�
    color='#37474f')
 
 TOPA = A25.pick(ra['as_nc'])
-panels = [('A25', left, lcols, TOPA, 'البلاطة اليسرى 0s20', [0.03, 0.10, 0.44, 0.76]),
-          ('B1', rplate, rcols, B1.design()['top'], 'البلاطة اليمنى 0s20', [0.52, 0.10, 0.44, 0.76])]
+panels = [('A25', left, lcols, TOPA, 'البلاطة اليسرى 0s20', [0.03, 0.40, 0.44, 0.45]),
+          ('B1', rplate, rcols, B1.design()['top'], 'البلاطة اليمنى 0s20', [0.52, 0.40, 0.44, 0.45])]
 for tag, plate, cols, top, name, box in panels:
     ax = fig.add_axes(box)
     ax.add_patch(MPoly(plate, closed=True, facecolor='#f7f9fb', edgecolor='#b71c1c', lw=2.4, zorder=1))
@@ -104,26 +105,34 @@ for tag, plate, cols, top, name, box in panels:
     ax.set_xlabel('x (m)', fontsize=7.5); ax.set_ylabel('y (m)', fontsize=7.5)
     ax.grid(color='#eceff1', lw=0.5, zorder=0)
     ax.set_title(sh('%s  -  %d عموداً، ولكل عمود شريط 2.00 × 2.00 م' % (name, len(cols))), fontsize=9.0, pad=6)
-    tx(fig, box[0] + box[2] - 0.005, 0.885,
+    tx(fig, box[0] + box[2] - 0.005, 0.880,
        '%s: الحديد العلوي T%d@%d = %.0f مم²/م، شريط %.2f م في الاتجاهين فوق كل عمود.'
        % (tag, top[0], top[1], top[2], BAND), 9.2, color='#c62828')
 
-# ---- the section through a band
-ax2 = fig.add_axes([0.06, 0.665, 0.40, 0.10])
+# ---- the section through a band, exaggerated vertically so it can be read
 T = A25.T
-ax2.add_patch(Rectangle((0, 0), BAND, T, facecolor='#eceff1', edgecolor='#263238', lw=1.4))
-ax2.plot([0, BAND], [T - 0.020, T - 0.020], color='#c62828', lw=1.6)
-for x in [0.10 + i * 0.15 for i in range(13)]:
-    if x < BAND - 0.05:
-        ax2.plot([x], [T - 0.020], marker='o', ms=3.4, color='#c62828')
-ax2.set_xlim(-0.35, BAND + 0.35); ax2.set_ylim(-0.12, T + 0.10)
-ax2.set_aspect('equal'); ax2.axis('off')
-ax2.set_title(sh('قطاع في الشريط: سماكة %.0f مم، والغطاء 20، والحديد العلوي على %.0f مم من الوجه العلوي.'
-                 % (T * 1000, 20)), fontsize=8.4, pad=4)
-ax2.annotate('', xy=(0, -0.06), xytext=(BAND, -0.06), arrowprops=dict(arrowstyle='<->', color='#1565c0', lw=1.0))
-tx(fig, 0.06 + 0.40 * 0.5, 0.648, '2.00 م عرض الشريط', 8.6, ha='center', color='#1565c0')
+ax2 = fig.add_axes([0.06, 0.105, 0.40, 0.185])
+ax2.add_patch(Rectangle((0, 0), BAND, 0.30, facecolor='#eceff1', edgecolor='#263238', lw=1.4))
+for i in range(13):
+    x = 0.10 + i * 0.15
+    if x < BAND - 0.04:
+        ax2.plot([x], [0.255], marker='o', ms=4.0, color='#c62828')
+ax2.plot([0.02, BAND - 0.02], [0.255, 0.255], color='#c62828', lw=1.4)
+ax2.annotate('', xy=(0, -0.07), xytext=(BAND, -0.07),
+             arrowprops=dict(arrowstyle='<->', color='#1565c0', lw=1.0))
+ax2.text(BAND / 2, -0.125, '2.00 م', fontsize=8.4, ha='center', color='#1565c0',
+         family=(_FP.get_name() if _FP else 'sans-serif'))
+ax2.annotate('', xy=(BAND + 0.10, 0.0), xytext=(BAND + 0.10, 0.30),
+             arrowprops=dict(arrowstyle='<->', color='#263238', lw=1.0))
+ax2.text(BAND + 0.16, 0.15, '%.0f' % T, fontsize=8.0, va='center', color='#263238',
+         family=(_FP.get_name() if _FP else 'sans-serif'))
+ax2.set_xlim(-0.15, BAND + 0.45); ax2.set_ylim(-0.18, 0.36)
+ax2.axis('off')
+tx(fig, 0.06, 0.075, 'قطاع في شريط A25 (السماكة مرسومة مكبَّرة): السماكة %.0f مم، والتباعد المرسوم 150 مم، والغطاء %.0f مم إلى وجه السيخ،'
+   ' فالسيخ العلوي على %.0f مم من الوجه العلوي. وشريط B1 التفصيل نفسه بتباعد 125 مم.' % (T, K_COVER, K_COVER + 12 / 2.0),
+   8.6, ha='left', color='#37474f')
 
-y = 0.600
+y = 0.330
 tx(fig, 0.975, y, 'ما تقوله هذه الورقة وما لا تقوله', 10.6, weight='bold', color='#6a1b9a'); y -= 0.023
 for a in ['الشريط 2.00 × 2.00 م فوق كل عمود، والحديد العلوي فيه في الاتجاهين، وهو الحديد الذي يحمل العزم السالب فوق العمود.',
           'A25: T%d@%d = %.0f مم²/م. B1: T%d@%d = %.0f مم²/م. وكلاهما من تصميم الورقة نفسها، لا رقم مكتوب هنا.'
