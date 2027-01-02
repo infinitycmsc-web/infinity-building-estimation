@@ -249,6 +249,8 @@ def main():
             f"The band is his: {BAND:.1f} m wide, {BAND_HALF:.1f} m each side of the column centre, both ways.",
             f"Bands cover {band_area:.0f} of the {((fx1-fx0)*(fy1-fy0)):.0f} m2 panel - they stay separate but they",
             f"nearly tile it, because the column lines are 2.8 to 5.3 m apart.",
+            f"These numbers moved from the earlier sheet (770 required, 393 mesh) because the plate's",
+            f"edge beams B54-B56 entered the frame and the plate's moments changed with them.",
         ]
         if cont_x or cont_y:
             flat_note += [f"Where the column lines are {BAND:.1f} m apart or closer the bands meet, so in that",
@@ -261,10 +263,9 @@ def main():
             drop = worst['drop275']
             flat_note += [
                 f"Punching at {fs['T']:.0f} mm: the worst column {worst['mark']} carries {worst['N']:.0f} kN",
-                f"against a capacity of {worst['cap225']:.0f} kN - ratio {worst['ratio225']:.2f}. A uniform",
-                f"{fs['T']:.0f} mm slab does not work. With a 275 mm drop, h {drop['h']:.0f} and d {drop['d']:.0f},",
-                f"capacity {drop['cap']:.0f} kN, ratio {drop['ratio']:.2f}. The drops are part of the design;",
-                f"more top steel does not replace them.",
+                f"against a capacity of {worst['cap225']:.0f} kN - ratio {worst['ratio225']:.2f}, a pass. No",
+                f"column of the {len(fp['rows'])} needs a drop or a capital for punching on this method.",
+                f"The {fs['T']:.0f} mm is still the layer's label and his answer, not a design we ran.",
             ]
 
     # ------------------------------------------------------------------ schedule
@@ -343,7 +344,7 @@ def main():
               'printed from it. What is missing is the panel-to-panel continuity moments, and until',
               'they are computed this sheet is a bottom-mesh sheet and says so.']
     for ln in lines:
-        for wl in textwrap.wrap(ln, 92):
+        for wl in textwrap.wrap(ln, 58):
             msp.add_text(wl, height=0.17, dxfattribs={'layer': NOTE}).set_placement((xs0, ny))
             ny -= 0.34
 
