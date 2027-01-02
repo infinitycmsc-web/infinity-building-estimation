@@ -34,8 +34,9 @@ SH_POS_COL, SH_POS_MID = 0.60, 0.40
 MIN_RATIO = 0.0015               # 0.15% of the gross section, as the Set A table uses
 MIN_AS = MIN_RATIO * B * T       # 300 mm2/m at 200 mm
 
-BARS = [(10, 200), (10, 150), (12, 200), (12, 175), (12, 150),
-        (16, 300), (16, 250), (16, 200), (16, 175), (16, 150)]
+BARS = sorted([(10, 200), (10, 150), (10, 125), (12, 200), (12, 175), (12, 150),
+               (12, 125), (12, 100), (16, 300), (16, 250), (16, 200), (16, 175),
+               (16, 150)], key=lambda b: math.pi * b[0] * b[0] / 4.0 * 1000.0 / b[1])
 AREA = lambda dia: math.pi * dia * dia / 4.0
 As_bar = lambda dia, s: AREA(dia) * 1000.0 / s
 

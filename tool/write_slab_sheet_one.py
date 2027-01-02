@@ -120,8 +120,8 @@ def main():
         lines = [
             f'{fs["T"]:.0f} mm, d {fs["dTop"]:.0f}, both ways' if fs else '200 mm both ways',
             f'bottom {fs["meshBotAs"]:.0f} mm2/m, top {fs["meshTopAs"]:.0f} mm2/m' if fs else '',
-            'top over columns: 3T16/m, 2.0 m band, both ways - NOT DRAWN YET on this sheet',
-            'punching C58: 176 kN against 257 kN, ratio 0.68',
+            'top over columns: designed on sheet A25, 2.0 m band - NOT DRAWN YET on this sheet',
+            'punching: no column marks, loads or framing in the right block; from tributary area only',
             f'outline {w:.2f} x {h:.2f} m bounding box; {w*h:.0f} m2 box, actual area in the notes',
             'fy 435 N/mm2 (B500 = 500/1.15), fcu 25 - one basis for the whole group',
         ]

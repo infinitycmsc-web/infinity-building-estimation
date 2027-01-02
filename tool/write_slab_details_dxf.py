@@ -166,9 +166,10 @@ def main():
         w, h = bx1 - bx0, by1 - by0
         notes = [f'{fs["T"]:.0f} mm  d {fs["dTop"]:.0f} both ways' if fs else '200 mm, both ways',
                  f'bottom {fs["meshBotAs"]:.0f} mm2/m, top {fs["meshTopAs"]:.0f} mm2/m' if fs else '',
-                 'top 3T16/m over columns, 2.0 m band, both ways',
+                 'top over columns: designed on sheet A25, not drawn here',
                  'column strips NOT drawn yet - this is the outline only',
-                 'punching C58: 176 kN against 257 kN, ratio 0.68',
+                 'punching: no column marks, loads or framing in the right block -',
+                 'tributary area only, on sheet B1; not a frame result',
                  f'outline {w:.2f} x {h:.2f} m, area {w*h:.2f} m2 (bounding box; {area(p["pts"]):.0f} m2 actual)']
         cell(msp, MARGIN, y0, COLS * CW, CH, f'0s20  PLATE  {w:.2f} x {h:.2f} m  (slanted north edge, stepped south edge)',
              p['pts'], None, [n for n in notes if n], 14.0, 4.2)

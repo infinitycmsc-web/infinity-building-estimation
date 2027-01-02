@@ -20,9 +20,9 @@ def main():
         n = 1
         notes = ['One sheet: the 0s20 flat plate, 13.00 x 24.15 m bounding box, 297 m2 actual.',
                  'Bottom mesh and top over the column strips are designed at fy 435; neither is drawn yet.',
-                 'The plate sheet is HELD: its printed top steel (3T16/m = 603 mm2/m) is below the design',
-                 'requirement of 955 mm2/m and is being corrected. Do not issue this set until it is replaced.',
-                 'Punching: worst column C58, 176 kN against 257 kN, ratio 0.68 at 200 mm.',
+                 'The right block carries no column marks, no column loads and no beam framing in his drawing:'
+                 'its punching is computed from the tributary area around each column, not from a frame.'
+                 'Sheet B1 prints its own numbers; every one comes from that run.'
                  'fy 435 N/mm2 (B500 = 500/1.15), fcu 25 - one basis for the whole group.']
     else:
         title = 'SET A  -  LEFT BLOCK  -  SOLID SLABS ON BEAMS'

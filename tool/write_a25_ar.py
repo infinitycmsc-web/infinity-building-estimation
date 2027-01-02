@@ -109,19 +109,39 @@ def main():
     ax.add_patch(MPoly(pts, closed=True, facecolor='#f3f7fb', edgecolor='none', zorder=1))
     ax.add_patch(Rectangle((x0, y0), x1 - x0, 1.65, facecolor='#ffcc80', alpha=0.85, edgecolor='none', zorder=1.6))
     ax.add_patch(MPoly(pts, closed=True, facecolor='none', edgecolor='#b71c1c', lw=3.4, zorder=3))
+    outside_beams = []
     for b in beams:
         if not (x0 - 1 <= min(b['x1'], b['x2']) and max(b['x1'], b['x2']) <= x1 + 1
                 and y0 - 1 <= min(b['y1'], b['y2']) and max(b['y1'], b['y2']) <= y1 + 1):
             continue
-        ax.plot([b['x1'], b['x2']], [b['y1'], b['y2']], color='#b0bec5', lw=2.2, zorder=2.2)
-        ax.text((b['x1'] + b['x2']) / 2, (b['y1'] + b['y2']) / 2, b['mark'], fontsize=5.2,
-                color='#607d8b', ha='center', va='center', zorder=4,
-                bbox=dict(boxstyle='square,pad=0.03', fc='white', ec='none', alpha=0.6))
+        # a beam is drawn as this plate's edge only if the plate is on it; a beam
+        # inside the bounding box but outside the outline belongs to the notch
+        on = any(in_poly(b['x1'] + (b['x2'] - b['x1']) * k / 100.0,
+                         b['y1'] + (b['y2'] - b['y1']) * k / 100.0, pts) for k in range(1, 100))
+        if on:
+            ax.plot([b['x1'], b['x2']], [b['y1'], b['y2']], color='#b0bec5', lw=2.2, zorder=2.2)
+            ax.text((b['x1'] + b['x2']) / 2, (b['y1'] + b['y2']) / 2, b['mark'], fontsize=5.2,
+                    color='#607d8b', ha='center', va='center', zorder=4,
+                    bbox=dict(boxstyle='square,pad=0.03', fc='white', ec='none', alpha=0.6))
+        else:
+            outside_beams.append(b['mark'])
+            ax.plot([b['x1'], b['x2']], [b['y1'], b['y2']], color='#cfd8dc', lw=1.5, ls=(0, (4, 3)),
+                    zorder=2.1)
+            ax.text((b['x1'] + b['x2']) / 2, (b['y1'] + b['y2']) / 2, b['mark'], fontsize=4.6,
+                    color='#90a4ae', ha='center', va='center', zorder=4)
     for c in inside:
         ax.add_patch(Rectangle((c['cx'] - 1.0, c['cy'] - 1.0), 2.0, 2.0, facecolor='none',
                                edgecolor='#1565c0', lw=1.1, ls='--', zorder=5))
+    outside_cols = []
     for c in cols:
         if not (x0 - 1 <= c['cx'] <= x1 + 1 and y0 - 1 <= c['cy'] <= y1 + 1):
+            continue
+        if not in_poly(c['cx'], c['cy'], pts):
+            outside_cols.append(c['mark'])
+            ax.add_patch(Rectangle((c['cx'] - c['w'] / 2, c['cy'] - c['h'] / 2), c['w'], c['h'],
+                                   facecolor='none', edgecolor='#b0bec5', lw=1.4, zorder=5.5))
+            ax.text(c['cx'], c['cy'] - 0.30, c['mark'], fontsize=5.6, color='#90a4ae', ha='center',
+                    va='top', zorder=7)
             continue
         ax.add_patch(Rectangle((c['cx'] - c['w'] / 2, c['cy'] - c['h'] / 2), c['w'], c['h'],
                                facecolor='#263238', zorder=6))
@@ -136,6 +156,9 @@ def main():
     ax.set_aspect('equal'); ax.set_xlim(x0 - 1.4, x1 + 1.4); ax.set_ylim(y0 - 1.4, y1 + 1.2)
     ax.set_xlabel('x (m)', fontsize=8); ax.set_ylabel('y (m)', fontsize=8); ax.tick_params(labelsize=7)
     ax.grid(color='#eceff1', lw=0.5, zorder=0)
+    ax.text(31.6, 13.7, sh('فتحة: كمرات المنطقة المجاورة\nوأعمدة لا تحمل هذه البلاطة'), fontsize=7.4,
+            color='#78909c', ha='center', va='center', zorder=9,
+            bbox=dict(boxstyle='square,pad=0.25', fc='white', ec='#cfd8dc', lw=0.8))
     ax.set_title(sh('المخطط: 12 عموداً تحت البلاطة، والشريط المتقطع 2.00 م حول كل عمود'),
                  fontsize=8.6, pad=6)
 
@@ -203,7 +226,7 @@ def main():
     ans = [
         'السالب الحاكم عند الخط %.2f، Ln %.2f م: M0 = %.2f، و0.65 M0 = %.2f، و×1.5 = %.2f ك.ن.م/م، '
         'و As = %.0f مم²/م.' % (gn['y'], gn['L'], gn['M0'], gn['Mn'], gn['Mnc'], gn['as_nc']),
-        'الحديد العلوي فوق كل عمود، شريط %.2f م: T%d@%d = %.0f مم²/م. %d سيخاً في الشريط تغطي %.2f م.'
+        'الحديد العلوي فوق كل عمود، شريط %.2f م: T%d@%d = %.0f مم²/م، %d سيخاً تغطي %.2f م، وهو المستخدم فوق كل عمود.'
         % (band, top[0], top[1], top[2], ntop, top_cov),
         'الحديد السفلي: الموجب الحاكم %.0f مم²/م عند الخط %.2f، و T%d@%d في الاتجاهين = %.1f مم²/م.'
         % (gp['as_pc'], gp['y'], bot[0], bot[1], bot[2]),
@@ -254,7 +277,8 @@ def main():
     nx = 0.415
     tx(fig, nx, 0.258, 'ملاحظات على هذه الورقة', 9.6, weight='bold', color='#6a1b9a')
     notes = [
-        'البروز الجنوبي 1.65 م: حديد علوي على كامل طوله، ولا عمود تحته لأنه يجعل الحافة مشطاً - قرارك.',
+        'البروز الجنوبي 1.65 م: حديد علوي على كامل طوله، ولا عمود تحته. رفضت إضافة عمود على هذه الحافة '
+        'لأنها تُسلَّح بحديد شوكة، والحافة تبقى حافة.',
         'الحديد العلوي في الشريط الأوسط غير موجود في تفصيلك، والمطلوب بالحد الأدنى %.0f مم²/م: T10@250 = 314.' % DS.MIN_AS,
         'الثقب محسوب على u = 2((b+d)+(t+d)) وعلى معامل 0.653، والمقاطع مقربة إلى 50 مم.',
         'العمود C19 (1300x300 عند 32.58، 14.32) في فتحة السلم وليس تحت هذه البلاطة، فلا صف له في جدول الثقب.',

@@ -113,7 +113,7 @@ def main():
     lines = ['DESIGN',
              '200 mm plate, d 172 mm, both ways',
              'bottom mesh T10@200 both ways = 392 mm2/m',
-             'top over every column: 3T16/m, 2.0 m band (dashed blue)',
+             'top over every column: designed on the code route, 2.0 m band (dashed blue)',
              'top over the south cantilever, full 1.65 m, full length',
              'edge beams B5 B33 B15 B12 B24 / B4 B38 B16 B23 B44 = boundary',
              'C19 (1300x300 at 32.58, 14.32) stands in the stair notch,',
