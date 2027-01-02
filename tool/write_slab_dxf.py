@@ -23,8 +23,9 @@ COL, BEAM = 'INF-COLUMN', 'INF-BEAM-OUTLINE'
 LAYERS = [(SLAB_EDGE, 8), (SLAB_BAR, 5), (SLAB_TOP, 1), (SLAB_TXT, 7), (FLAT_TXT, 6),
           (COL, 9), (BEAM, 9), (SEC, 4), (SCHED, 7), (NOTE, 7), (PUNCH, 7)]
 
-BAND = 4.0        # m: Ahmed's top steel band, 4 m long centred on the column (his voice note)
+BAND = 2.0        # m: Ahmed's corrected band, 2.0 m total, 1.0 m each side of the centre
 BAND_HALF = BAND / 2.0
+STRIP_AS = 3 * 3.141592653589793 * 8 ** 2   # 3T16 per metre = 603 mm2/m, his detail
 
 COVER = 0.020
 
@@ -171,32 +172,76 @@ def main():
                     out.append([v, v])
             return out
 
+        # a 2.0 m band on 2.8 to 5.3 m spacings does not reach its neighbour, so every
+        # column line gets its own band; runs() stays for the case where it would
+        # the flat panel is not a rectangle (21 points), so a band is clipped to the
+        # polygon rather than to its bounding box: otherwise the bands run up into the
+        # one-way panels beside it and the drawing says steel where there is no slab.
+        poly = max(flat_panels, key=lambda sl: len(sl['pts']))['pts']
+
+        def inside(px, py):
+            c = False
+            n = len(poly)
+            for i in range(n):
+                x1, y1 = poly[i]
+                x2, y2 = poly[(i + 1) % n]
+                if (y1 > py) != (y2 > py):
+                    xint = x1 + (py - y1) * (x2 - x1) / (y2 - y1)
+                    if px < xint:
+                        c = not c
+            return c
+
+        def spans(lo, hi, fixed, vertical):
+            """the runs of [lo,hi] whose centre line lies inside the panel"""
+            out = []
+            step = 0.05
+            v = lo
+            cur = None
+            while v < hi:
+                ok = inside(fixed, v) if vertical else inside(v, fixed)
+                if ok and cur is None:
+                    cur = v
+                elif not ok and cur is not None:
+                    out.append((cur, v))
+                    cur = None
+                v += step
+            if cur is not None:
+                out.append((cur, hi))
+            return out
+
         xr, yr = runs(cx), runs(cy)
         for a, b in xr:
             lo, hi = max(a - BAND_HALF, fx0), min(b + BAND_HALF, fx1)
-            msp.add_lwpolyline([(lo, fy0), (hi, fy0), (hi, fy1), (lo, fy1)],
-                               close=True, dxfattribs={'layer': SLAB_TOP})
+            for y0s, y1s in spans(fy0, fy1, (lo + hi) / 2, True):
+                msp.add_lwpolyline([(lo, y0s), (hi, y0s), (hi, y1s), (lo, y1s)],
+                                   close=True, dxfattribs={'layer': SLAB_TOP})
         for a, b in yr:
             lo, hi = max(a - BAND_HALF, fy0), min(b + BAND_HALF, fy1)
-            msp.add_lwpolyline([(fx0, lo), (fx1, lo), (fx1, hi), (fx0, hi)],
-                               close=True, dxfattribs={'layer': SLAB_TOP})
+            for x0s, x1s in spans(fx0, fx1, (lo + hi) / 2, False):
+                msp.add_lwpolyline([(x0s, lo), (x1s, lo), (x1s, hi), (x0s, hi)],
+                                   close=True, dxfattribs={'layer': SLAB_TOP})
         cont_x = len(xr) < len(cx)
         cont_y = len(yr) < len(cy)
+        band_area = len(xr) * BAND * (fy1 - fy0) + len(yr) * BAND * (fx1 - fx0) \
+            - len(xr) * len(yr) * BAND * BAND
+        band_area = min(band_area, (fx1 - fx0) * (fy1 - fy0))
         msp.add_text(f"FLAT SLAB {fs['T']:.0f} mm", height=0.18,
                      dxfattribs={'layer': FLAT_TXT}).set_placement(
             ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 + 0.2))
-        msp.add_text(f"top {fs['extraAs']:.0f} mm2/m over columns", height=0.13,
+        msp.add_text(f"top 3T16/m over columns ({STRIP_AS:.0f} mm2/m)", height=0.13,
                      dxfattribs={'layer': FLAT_TXT}).set_placement(
             ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 - 0.1))
         flat_note = [
             f"The 0s20 panel is a flat slab on its own design, not a panel of the schedule above:",
             f"{fs['T']:.0f} mm thick, d {fs['dTop']:.0f} both ways, load {fs['W']:.1f} kN/m2 factored,",
             f"bottom mesh {fs['meshBotAs']:.0f} mm2/m, top mesh {fs['meshTopAs']:.0f} mm2/m.",
-            f"The column strip is 2T16@250 both ways = 804 mm2/m against the {fs['extraAs']:.0f} mm2/m",
-            f"the design needs above the top mesh. The mesh is NOT counted toward that figure: the",
-            f"column-strip steel is additional to it, which is the conservative reading and the one",
-            f"the design used. A detailer who adds the two together will find more steel than required.",
-            f"The band is his: 4.0 m long, 2.0 m each side of the column centre, both directions.",
+            f"Column strip 3T16 per metre both ways = {STRIP_AS:.0f} mm2/m. The top mesh COUNTS toward",
+            f"the requirement: {STRIP_AS:.0f} from the bars plus {fs['meshTopAs']:.0f} from the mesh is",
+            f"{STRIP_AS + fs['meshTopAs']:.0f} mm2/m against the {fs['extraAs']:.0f} mm2/m required. The",
+            f"bars alone are short of it by {fs['extraAs'] - STRIP_AS:.0f}, so the mesh is part of the design.",
+            f"The band is his: {BAND:.1f} m wide, {BAND_HALF:.1f} m each side of the column centre, both ways.",
+            f"Bands cover {band_area:.0f} of the {((fx1-fx0)*(fy1-fy0)):.0f} m2 panel - they stay separate but they",
+            f"nearly tile it, because the column lines are 2.8 to 5.3 m apart.",
         ]
         if cont_x or cont_y:
             flat_note += [f"Where the column lines are {BAND:.1f} m apart or closer the bands meet, so in that",
