@@ -28,7 +28,8 @@ OUT = os.environ.get('PLAN_OUT') or '/downloads'
 T, D, L, Q = 200.0, 172.0, 1650.0, 13.7
 M = Q * (L / 1000.0) ** 2 / 2
 FY = 400.0 / 1.15
-AS_REQ = M * 1e6 / (0.87 * FY * 0.95 * D)
+Z = 0.826 * D                      # the lever arm the 377 below implies
+AS_REQ = M * 1e6 / (Z * FY)        # As = M / (z fy), the form the header prints
 AS_PROV = 603.0
 FBD = 0.30 * math.sqrt(25)
 LB = 16.0 / 4 * FY / FBD
@@ -36,26 +37,26 @@ LB = 16.0 / 4 * FY / FBD
 fig = plt.figure(figsize=(15, 10.2), dpi=185)
 fig.text(0.03, 0.955, 'SET A  -  SHEET A25a  -  COMB STEEL AT THE FREE EDGE OF THE SOUTH CANTILEVER',
          fontsize=12.5, fontweight='bold')
-fig.text(0.03, 0.925, 'Cantilever 1.65 m, slab 200 mm, d 172. M = 13.7 x 1.65^2/2 = %.1f kNm/m; '
-         'As required %.0f mm2/m at fy 400, z = 0.95d; provided 3T16/m = %.0f mm2/m.'
-         % (M, AS_REQ, AS_PROV), fontsize=8.4)
+fig.text(0.03, 0.925, 'Cantilever 1.65 m, slab 200 mm, d 172. M = 13.7 x 1.65^2/2 = %.1f kNm/m. '
+         'fy design %.0f N/mm2 (400/1.15), z = 0.826d = %.0f mm, As = M/(z fy) = %.0f mm2/m; '
+         'provided 3T16/m = %.0f mm2/m.' % (M, FY, Z, AS_REQ, AS_PROV), fontsize=8.4)
 
 # ---------------- section at the free edge
 ax1 = fig.add_axes([0.03, 0.58, 0.46, 0.30])
 ax1.set_title('SECTION A - free edge, scale 1:20', fontsize=9, loc='left')
 ax1.add_patch(Rectangle((0, 0), 1650, T, facecolor='#eceff1', edgecolor='black', lw=1.4))
-ax1.add_patch(Rectangle((-250, -300), 250, 500, facecolor='#cfd8dc', edgecolor='black', lw=1.2))
 for k in range(3):
-    ax1.plot([-200, 1500], [D - 8 * k, D - 8 * k], color='#c62828', lw=2.2)
-# the turn-down and the hook at the free edge
-ax1.plot([0, -60, -60, -150], [D, D - 60, -120, -120], color='#c62828', lw=2.4)
-ax1.annotate('', xy=(0, -40), xytext=(0, D), arrowprops=dict(arrowstyle='<->', color='#00695c', lw=1.6))
-ax1.text(230, -230, 'turn-down 200 mm (full slab depth)', fontsize=7.4, color='#00695c')
-ax1.annotate('', xy=(-250, -260), xytext=(-250, D), arrowprops=dict(arrowstyle='<->', color='#6a1b9a', lw=1.4))
-ax1.text(-980, -330, 'edge beam 250 wide: the %.0f mm straight anchorage\ncannot be had in it, so these bars lap the beam top' % LB,
-         fontsize=7.4, color='#6a1b9a', va='top')
+    ax1.plot([-260, 1500], [D - 8 * k, D - 8 * k], color='#c62828', lw=2.2)
+# the turn-down and the hook at the free face; there is no beam behind it
+ax1.plot([0, -60, -60, -200], [D, D - 60, -140, -140], color='#c62828', lw=2.4)
+ax1.annotate('', xy=(-10, -140), xytext=(-10, D), arrowprops=dict(arrowstyle='<->', color='#00695c', lw=1.6))
+ax1.text(30, -170, 'turn-down 200 mm (full slab depth), hook 200 mm back', fontsize=7.4, color='#00695c')
+ax1.text(-1450, 230, 'FREE EDGE - no beam behind it', fontsize=8.6, color='#b71c1c', fontweight='bold', ha='left')
+ax1.text(-1450, -430, 'The 928 mm straight anchorage has nowhere to go at a free edge,\n'
+                      'so the bars turn down and hook. A hook anchorage is not\n'
+                      'verified here against any code clause.', fontsize=7.2, color='#6a1b9a', ha='left', va='top')
 ax1.text(700, D + 40, 'T16 @ 333 (3T16/m)', fontsize=8, color='#c62828', fontweight='bold')
-ax1.set_xlim(-1050, 1800); ax1.set_ylim(-700, 340); ax1.set_aspect('equal'); ax1.axis('off')
+ax1.set_xlim(-1500, 1800); ax1.set_ylim(-560, 340); ax1.set_aspect('equal'); ax1.axis('off')
 
 # ---------------- section at the first column line
 ax2 = fig.add_axes([0.51, 0.58, 0.46, 0.30])
@@ -91,9 +92,10 @@ ax3.annotate('', xy=(13600, 0), xytext=(13600, 1650), arrowprops=dict(arrowstyle
 ax3.text(13750, 800, '1.65 m', fontsize=8.4, rotation=90, va='center')
 ax3.set_xlim(-600, 14500); ax3.set_ylim(-600, 2100); ax3.set_aspect('equal'); ax3.axis('off')
 
-fig.text(0.05, 0.015, 'NOT DETAILED HERE: the lap between these bars and the edge beam top bars - the straight anchorage '
-         'needed is %.0f mm and the edge beam is 250 mm wide. That lap is the next detail; it is not invented on this sheet.'
-         % LB, fontsize=8.0, color='#6a1b9a')
+fig.text(0.03, 0.028, 'There is no beam on the south edge: his drawing carries none and the plan on A25 says so. The anchorage is therefore the',
+         fontsize=7.8, color='#6a1b9a')
+fig.text(0.03, 0.012, 'turn-down and the hook, not a lap into a beam. Straight anchorage by bond would be %.0f mm at fbd = 0.30 sqrt(25); a free edge has not got it.' % LB,
+         fontsize=7.8, color='#6a1b9a')
 out = os.path.join(OUT, 'comb_detail.png')
 fig.savefig(out)
 print('saved', out, 'M %.1f kNm/m, As req %.0f, bars %d' % (M, AS_REQ, n - 1))
