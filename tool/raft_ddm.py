@@ -23,7 +23,9 @@ y0, y1 = D["colMinY"], D["colMaxY"]
 w = R["pressure"]          # kN/m2
 h = R["h"]                 # m
 d = R["punchD"]            # m
-fcu, fy = 25.0, 400.0
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from basis import FCU as fcu, FY as fy   # one basis for the whole group: B500, 500/1.15
 cover = 0.05
 
 def runs(coords, tol=0.9):
@@ -64,7 +66,7 @@ for i in range(len(xl)-1):
 AS_MIN = 0.0015 * 1000 * h * 1000  # 0.15% of the gross section, per metre
 
 def steel(M, d_m):
-    """As per metre for a moment in kNm/m, z = 0.9 d, fy 400, and never less
+    """As per metre for a moment in kNm/m, z = 0.9 d, fy 435 (B500), and never less
     than the 0.15 per cent minimum - the rule, the clause is not verified."""
     z = 0.9 * d_m
     a = M * 1e6 / (0.87 * fy * z * 1000) if M > 0 else 0.0

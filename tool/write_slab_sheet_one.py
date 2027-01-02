@@ -56,6 +56,26 @@ def main():
     for a, b in (((0, 0), (PW, 0)), ((PW, 0), (PW, PH)), ((PW, PH), (0, PH)), ((0, PH), (0, 0))):
         msp.add_line(a, b, dxfattribs={'layer': BORDER})
 
+    if min(w, h) < 0.6:
+        # his file carries one 0s14 outline with zero height: a line, not a panel.
+        # It is not a slab and it must not be drawn as one, so this sheet says so
+        # and carries no design - the numbering still runs through it so no sheet
+        # number is silently missing.
+        msp.add_text(f'SET A - LEFT BLOCK - {s["layer"]} outline {no}: a line, not a panel',
+                     height=0.85, dxfattribs={'layer': TITLE}).set_placement((M + 0.6, PH - 2.2))
+        msp.add_text(f'SET {setname}   sheet {no} of {of}', height=0.5,
+                     dxfattribs={'layer': TITLE}).set_placement((PW - 7.5, PH - 2.0))
+        for j, ln in enumerate([
+                f'this {s["layer"]} outline is {w:.2f} x {h:.2f} m: a line, not a panel.',
+                'it carries no slab, no thickness and no steel, so it has no design row.',
+                'it is kept in the numbering so that no sheet number is missing from the set.',
+                f'fy 435 N/mm2 (B500 = 500/1.15), fcu 25 - one basis for the whole group']):
+            msp.add_text(ln, height=0.6, dxfattribs={'layer': BODY}).set_placement((M + 0.6, 8.0 - j * 1.0))
+        out = os.path.join(OUT, f'slab_panel_{idx+1:02d}.dxf')
+        doc.saveas(out)
+        print('saved', out, 'note sheet: zero-height outline, no panel')
+        return
+
     _t = ('SET B - 0s20 FLAT PLATE, right block' if os.environ.get('PLAN_PLATE')
           else f'SET A - LEFT BLOCK - {s["layer"]} panel {no}')
     msp.add_text(_t, height=0.85,
@@ -92,6 +112,8 @@ def main():
             f'{row["mark"]}   governs {row["governs"]}   span {row["L"]:.2f} m   M {row["M"]:.1f} kNm/m',
             f'As required {row["Asr"]:.0f} mm2/m, provided {row["Asp"]:.0f} mm2/m',
             f'outline {w:.2f} x {h:.2f} m, area {w*h:.2f} m2',
+            f'fy {des["constants"]["fy"]:.0f} N/mm2 (B500 = 500/1.15), fcu {des["constants"]["fcu"]:.0f}'
+            ' - one basis for the whole group',
         ]
     elif os.environ.get('PLAN_PLATE'):
         fs = D('flat_slab.json') if os.path.exists(os.path.join(DOCS, 'flat_slab.json')) else None
@@ -101,6 +123,7 @@ def main():
             'top over columns: 3T16/m, 2.0 m band, both ways - NOT DRAWN YET on this sheet',
             'punching C58: 176 kN against 257 kN, ratio 0.68',
             f'outline {w:.2f} x {h:.2f} m bounding box; {w*h:.0f} m2 box, actual area in the notes',
+            'fy 435 N/mm2 (B500 = 500/1.15), fcu 25 - one basis for the whole group',
         ]
         lines = [l for l in lines if l]
     else:

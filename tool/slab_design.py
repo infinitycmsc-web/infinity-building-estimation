@@ -8,14 +8,15 @@ taken centre to centre of the bounding beams, so it is on the long side of the
 truth by half a beam width at each end. Loads are the frame's own constants:
 24t + 1.50 finishes + 1.00 partitions, live 2.00, 1.4G + 1.6Q.
 """
-import json, math, os
+import json, math, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.environ.get('PLAN_DOCS') or os.path.join(ROOT, 'docs')
 OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 CONC, FIN, PART, LIVE = 24.0, 1.50, 1.00, 2.00
 GG, GQ = 1.4, 1.6
-FY, FCU = 400.0, 25.0
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from basis import FCU, FY, FY_PRINT      # one basis for the whole group: B500, 500/1.15
 COVER, BAR = 20.0, 10.0
 VC = 0.16 * math.sqrt(FCU)
 

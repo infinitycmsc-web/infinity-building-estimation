@@ -31,7 +31,7 @@ SHEAR_COEFF = 0.16
 
 # ECP 203 upper limits, also unverified clause text, printed as rules not clauses.
 PUNCH_VMAX_COEFF = 0.70
-STEEL_FY = 400.0    # N/mm2
+STEEL_FY = 434.8    # N/mm2, B500 over 1.15 - see tool/basis.py
 STEEL_GAMMA_S = 1.15
 CONCRETE_E_COEFF = 4400.0   # E = 4400 sqrt(fcu), N/mm2
 

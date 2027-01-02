@@ -19,9 +19,11 @@ def main():
         rows = []
         n = 1
         notes = ['One sheet: the 0s20 flat plate, 13.00 x 24.15 m bounding box, 297 m2 actual.',
-                 'Bottom mesh and top mesh are designed; the 3T16/m column strips are his detail',
-                 'and are NOT drawn on the sheet yet.',
-                 'Punching: worst column C58, 176 kN against 257 kN, ratio 0.68 at 200 mm.']
+                 'Bottom mesh and top over the column strips are designed at fy 435; neither is drawn yet.',
+                 'The plate sheet is HELD: its printed top steel (3T16/m = 603 mm2/m) is below the design',
+                 'requirement of 955 mm2/m and is being corrected. Do not issue this set until it is replaced.',
+                 'Punching: worst column C58, 176 kN against 257 kN, ratio 0.68 at 200 mm.',
+                 'fy 435 N/mm2 (B500 = 500/1.15), fcu 25 - one basis for the whole group.']
     else:
         title = 'SET A  -  LEFT BLOCK  -  SOLID SLABS ON BEAMS'
         panels = [s for s in geo['slabs'] if s['layer'] in ('0s12', '0s14')]
@@ -30,18 +32,22 @@ def main():
         for i, s in enumerate(panels):
             xs = [p[0] for p in s['pts']]; ys = [p[1] for p in s['pts']]
             w, h = max(xs) - min(xs), max(ys) - min(ys)
-            if w < 0.05 or h < 0.05:
-                continue
             r = None
-            for q in des['panels']:
-                if (abs(q['Lx'] - w) < 0.03 and abs(q['Ly'] - h) < 0.03) or \
-                   (abs(q['Lx'] - h) < 0.03 and abs(q['Ly'] - w) < 0.03):
-                    r = q; break
-            rows.append((f'A{len(rows)+1}', s['layer'], w, h, r))
+            if w >= 0.05 and h >= 0.05:
+                for q in des['panels']:
+                    if (abs(q['Lx'] - w) < 0.03 and abs(q['Ly'] - h) < 0.03) or \
+                       (abs(q['Lx'] - h) < 0.03 and abs(q['Ly'] - w) < 0.03):
+                        r = q; break
+            # the sheet number is the position in this list, so the cover and the
+            # sheets carry the same number for the same outline - the zero-height
+            # line keeps its number and is labelled as a line, not dropped
+            rows.append((f'A{i+1}', s['layer'], w, h, r))
         n = len(rows)
-        notes = [f'{n} panels, one sheet each. The left 0s20 flat part follows as its own sheet at the end of the set.',
+        notes = [f'{n} outlines, one sheet each: {sum(1 for r in rows if r[4])} panels and '
+                 f'{sum(1 for r in rows if not r[4])} outline that is a line, not a panel (labelled below).',
                  'Thicknesses 120 and 140 mm, T10@200 both ways, cover 20 mm.',
                  'Top steel over supports is not in the design: this set is a bottom-mesh set and says so.',
+                 'fy 435 N/mm2 (B500 = 500/1.15), fcu 25 - one basis for the whole group.',
                  'The beams these panels sit on are a separate left-block sheet, not part of this set.']
 
     doc = ezdxf.new()
@@ -60,7 +66,7 @@ def main():
         for lab, layer, w, h, r in rows:
             line = (f'{lab:6s}{layer:8s}{w:7.2f}{h:8.2f}'
                     + (f'{r["t"]*1000:7.0f}{r["mark"]:>6s}{"T10@"+format(r["s"],".0f"):>10s}'
-                       f'{r["Asr"]:8.0f}{r["Asp"]:9.0f}{r["governs"]:>10s}' if r else f'{"":7s}{"no row":>6s}'))
+                       f'{r["Asr"]:8.0f}{r["Asp"]:9.0f}{r["governs"]:>10s}' if r else f'{"-":>7s}{"line":>6s}{"no panel, no design":>28s}'))
             msp.add_text(line, height=0.42, dxfattribs={'layer': BODY}).set_placement((M + 0.6, y)); y -= 0.66
     y -= 0.3
     for ln in notes:
