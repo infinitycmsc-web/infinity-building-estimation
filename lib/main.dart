@@ -4480,7 +4480,33 @@ DxfReport analyseDxf(String raw) {
       final left = kept.where((c) => c.cx < cut).toList();
       final right = kept.where((c) => c.cx >= cut).toList();
       blocks = [left.length, right.length];
-      columns = left; // analyse the first block; the copy is reported, not counted
+      // A wide gap does not mean a copy. This file has two DIFFERENT blocks on one
+      // drawing: 29 columns on beams at x 25-38 and 30 columns under a flat plate at
+      // x 52-65. Only treat the right-hand one as a duplicate when it looks like the
+      // same block - the same number of columns over the same span - and otherwise
+      // read both, because reading one of two different blocks silently designs half
+      // a building.
+      // A copy is the same block twice: every column of one has a twin in the other
+      // at the same y and the same x offset. Two blocks of the same width are not
+      // copies - this file's right block is 13.0 m wide against 12.7 m on the left
+      // and holds a flat plate, not beams - so a count-and-width test is not enough.
+      var looksCopy = right.isNotEmpty && left.length == right.length;
+      double? offset;
+      if (looksCopy) {
+        for (final r in right) {
+          final twin = left.where((l) => (l.cy - r.cy).abs() <= 0.05).toList();
+          if (twin.isEmpty) { looksCopy = false; break; }
+          final d = r.cx - twin.first.cx;
+          offset ??= d;
+          if ((d - offset).abs() > 0.05) { looksCopy = false; break; }
+        }
+      }
+      if (looksCopy) {
+        columns = left; // a copy of the same floor: analyse one, report the copy
+      } else {
+        columns = kept; // two different blocks: both are the job
+        cut = double.nan;
+      }
     } else {
       cut = double.nan;
     }
