@@ -9308,7 +9308,7 @@ Future<Uint8List> buildBeamSectionsPdf(List<BeamDesign> beams,
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Text('ASSUMPTIONS', style: pw.TextStyle(font: serif, fontSize: 7.0, color: ink, letterSpacing: 0.8)),
               pw.SizedBox(height: mm(1.2)),
-              pw.Text('Code basis: $codeBasis. ${steelBasisLine('B400')}. Cover to the stirrup ${coverBeam.round()} mm, tie T$tieDia, maximum tie spacing ${tieMax.round()} mm, minimum clear spacing ${clear.round()} mm.',
+              pw.Text('Code basis: $codeBasis. ${steelBasisLine('B500')}. Cover to the stirrup ${coverBeam.round()} mm, tie T$tieDia, maximum tie spacing ${tieMax.round()} mm, minimum clear spacing ${clear.round()} mm.',
                   style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
               pw.Text('Beam moments use the end-span coefficients (wL2/14 at midspan, wL2/10 at the support); continuity is not read from the drawing, so support steel is a coefficient, not a continuous-beam moment.',
                   style: pw.TextStyle(font: serif, fontSize: 5.4, color: grey)),
