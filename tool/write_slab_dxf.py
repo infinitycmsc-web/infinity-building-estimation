@@ -25,7 +25,9 @@ LAYERS = [(SLAB_EDGE, 8), (SLAB_BAR, 5), (SLAB_TOP, 1), (SLAB_TXT, 7), (FLAT_TXT
 
 BAND = 2.0        # m: Ahmed's corrected band, 2.0 m total, 1.0 m each side of the centre
 BAND_HALF = BAND / 2.0
-STRIP_AS = 3 * 3.141592653589793 * 8 ** 2   # 3T16 per metre = 603 mm2/m, his detail
+STRIP_DIA, STRIP_SP = 12, 175      # T12@175 = 646 mm2/m: his 3T16/m is 603 mm2/m but at
+STRIP_AS = 3.141592653589793 * (STRIP_DIA / 2) ** 2 * 1000 / STRIP_SP
+# 333 mm centres, and the maximum spacing this work uses for slab main steel is 200 mm
 
 COVER = 0.020
 
@@ -228,14 +230,17 @@ def main():
         msp.add_text(f"FLAT SLAB {fs['T']:.0f} mm", height=0.18,
                      dxfattribs={'layer': FLAT_TXT}).set_placement(
             ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 + 0.2))
-        msp.add_text(f"top 3T16/m over columns ({STRIP_AS:.0f} mm2/m)", height=0.13,
+        msp.add_text(f"top T{STRIP_DIA}@{STRIP_SP} over columns ({STRIP_AS:.0f} mm2/m)", height=0.13,
                      dxfattribs={'layer': FLAT_TXT}).set_placement(
             ((fx0 + fx1) / 2 - 1.2, (fy0 + fy1) / 2 - 0.1))
         flat_note = [
             f"The 0s20 panel is a flat slab on its own design, not a panel of the schedule above:",
             f"{fs['T']:.0f} mm thick, d {fs['dTop']:.0f} both ways, load {fs['W']:.1f} kN/m2 factored,",
             f"bottom mesh {fs['meshBotAs']:.0f} mm2/m, top mesh {fs['meshTopAs']:.0f} mm2/m.",
-            f"Column strip 3T16 per metre both ways = {STRIP_AS:.0f} mm2/m. The top mesh COUNTS toward",
+            f"Column strip T{STRIP_DIA}@{STRIP_SP} both ways = {STRIP_AS:.0f} mm2/m. His 3T16 per metre is",
+            f"603 mm2/m but at 333 mm centres, and the maximum spacing used here for slab main steel is",
+            f"200 mm, so the same area is provided with a smaller bar at a legal spacing.",
+            f"The top mesh COUNTS toward",
             f"the requirement: {STRIP_AS:.0f} from the bars plus {fs['meshTopAs']:.0f} from the mesh is",
             f"{STRIP_AS + fs['meshTopAs']:.0f} mm2/m against the {fs['extraAs']:.0f} mm2/m required. The",
             f"bars alone are short of it by {fs['extraAs'] - STRIP_AS:.0f}, so the mesh is part of the design.",
