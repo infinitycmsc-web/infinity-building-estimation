@@ -9,8 +9,8 @@ interaction diagram per section, then a biaxial load contour.
 Every constant is stated so a reader can redo a row by hand:
   concrete   equivalent block 0.67 fcu over a = 0.8 x, the same block the
              beam and slab design in this repo uses (fcu 25 N/mm2)
-  steel      design stress 350 N/mm2, Es 200000, strain limited to the yield
-             strain; ECP's own design value for B400 is what this stands for
+  steel      design stress 435 N/mm2 (B500 over 1.15, tool/basis.py), Es 200000,
+             strain limited to the yield strain
   concrete strain at the compression face 0.003
   axial cap  Nu = 0.35 fcu Ac + 0.67 fy As, the value already printed on his
              column sheets, so the diagram is never used above it
@@ -21,7 +21,10 @@ Every constant is stated so a reader can redo a row by hand:
 """
 import math
 
-FCU, FY, ES, ECU = 25.0, 350.0, 200000.0, 0.003
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from basis import FCU, FY, FY_PRINT   # one basis for the whole group: B500, 500/1.15
+ES, ECU = 200000.0, 0.003
 BLOCK, BLOCK_DEPTH = 0.67 * FCU, 0.8
 
 

@@ -6,9 +6,11 @@ Method, stated so a row can be recomputed by hand:
   a strip 1.00 m wide is taken through each column line, the slab's own EI, and
   it is solved as a continuous beam on the columns of that line (the equivalent
   frame method). w is the factored slab load 13.7 kN/m2, so 13.7 kN/m on the
-  strip. The column's own width is a rigid segment, so the moment at the FACE of
-  the column is what the steel over the column is sized for, not the moment at
-  the centreline.
+  strip. The nodes sit on the column AXES and no rigid segment is inserted for
+  the column width, so the support moment this returns is the moment at the axis,
+  NOT at the face. It is conservative: the face moment is lower by about V c / 2.
+  An earlier version of this docstring claimed the face was what came out; the
+  code never did that, and the sheets now say axis.
   the mesh is sized for the smallest moment the strip carries anywhere; the
   additional top is sized for the moment above the mesh's own capacity, and its
   extent is the distance from the face where the moment falls to that capacity.
