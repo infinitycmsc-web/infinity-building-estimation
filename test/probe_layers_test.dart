@@ -1,28 +1,40 @@
+// Probe: is every entity accounted for? Reads the real plan3.dxf, then the same
+// file with the beam layer renamed to "0" (which is what his upload looked like
+// to the old reader), and prints what the reader says about each layer.
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:infinity_estimation/main.dart';
+
+import '../lib/main.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  test('beam layers and counts', () async {
-    final f = File('/workspace/fixtures/structural (1)-5df7a63a-b0cedb6f.dxf');
-    final rep = analyseDxf(latin1.decode(f.readAsBytesSync()));
-    final byLayer = <String, int>{};
-    for (final b in rep.beams) { byLayer[b.layer] = (byLayer[b.layer] ?? 0) + 1; }
+  test('every layer accounted for, before and after a rename', () {
+    final raw = latin1.decode(
+        File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync());
+    final a = analyseDxf(raw);
     // ignore: avoid_print
-    print('BEAM SEGMENTS ${rep.beams.length} by layer $byLayer');
-    final model = buildBeamMembers(rep);
-    final panels = findSlabPanels(model.members, rep: rep);
-    final rect = panels.where((p) => p.rectangular).toList();
-    var tot = 0.0; for (final p in panels) { tot += p.area; }
-    // ignore: avoid_print
-    print('members ${model.members.length} pairs ${model.pairs} singles ${model.singles} strays ${model.strayLines.length} dirs ${model.directions}');
-    // ignore: avoid_print
-    print('panels ${panels.length} four-sided ${rect.length} area ${tot.toStringAsFixed(2)}');
-    for (final p in rect) {
+    print('PROBE plain: entities=${a.entityCount} beams=${a.beams.length} '
+        'columns=${a.columns.length} unplaced=${a.unplaced}');
+    for (final e in a.layerClasses.entries) {
       // ignore: avoid_print
-      print('  FOUR ${p.width.toStringAsFixed(2)} x ${p.height.toStringAsFixed(2)} = ${p.area.toStringAsFixed(2)} m2');
+      print('PROBE   ${e.key}: ${e.value}');
+    }
+
+    // the same drawing with the beam layer called "0" - the case that used to
+    // vanish without a word
+    final renamed = raw.replaceAll('\r\n0b12\r\n', '\r\n0\r\n');
+    final b = analyseDxf(renamed);
+    // ignore: avoid_print
+    print('PROBE renamed 0b12->0: entities=${b.entityCount} beams=${b.beams.length} '
+        'columns=${b.columns.length}');
+    // ignore: avoid_print
+    print('PROBE unplaced=${b.unplaced}');
+    for (final e in b.layerClasses.entries) {
+      if (e.key == '0') {
+        // ignore: avoid_print
+        print('PROBE   layer 0: ${e.value}');
+      }
     }
   });
 }

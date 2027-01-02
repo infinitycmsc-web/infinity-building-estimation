@@ -11,6 +11,8 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
 
 import 'sheets_gallery.dart';
+import 'analyse_service.dart';
+import 'plan_inputs.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
@@ -4154,6 +4156,13 @@ class DxfReport {
   final bool unitsInferred;
   final int unitsCode;
   final List<String> unread;
+  /// Every layer the file carries, with how many entities it held and what each
+  /// was read as. Nothing is dropped silently: a layer that could not be placed
+  /// appears here with its count, and in [unplaced] in words.
+  final Map<String, Map<String, int>> layerClasses;
+  /// The entities the geometry could not place, one line per layer: kept and
+  /// reported, never discarded.
+  final List<String> unplaced;
   /// A drawing names its axes in bubbles: a single capital letter or a number.
   /// A lone lowercase letter is a stray text, not an axis name.
   static bool isAxisName(String raw) {
@@ -4190,6 +4199,8 @@ class DxfReport {
     required this.unitsInferred,
     required this.unitsCode,
     required this.unread,
+    this.layerClasses = const {},
+    this.unplaced = const [],
   });
   double get slabArea => slabs.fold<double>(0, (a, s) => a + s.area);
   double get wallLength => shearWalls.fold<double>(
@@ -4756,7 +4767,74 @@ DxfReport analyseDxf(String raw) {
     stairs = findTreadFlights(parsed.where(inBlock).toList());
   }
 
+  // ---- every entity accounted for -------------------------------------------
+  // Each layer is reported with its count and what its entities were read as,
+  // and whatever the geometry could not place is named rather than dropped.
+  final layerClasses = <String, Map<String, int>>{};
+  final unplacedByLayer = <String, int>{};
+  final beamCandidates = <String, int>{};
+  final candidateLength = <String, double>{};
+  for (final p in parsed) {
+    final String cls;
+    if (p.type == 'TEXT' || p.type == 'MTEXT' || _isAnnotationLayer(p.layer)) {
+      cls = 'نص/ملاحظات';
+    } else if (_isAxisLayer(p.layer)) {
+      cls = 'محور';
+    } else if (_isVoidLayer(p.layer)) {
+      // the classifier skips a void layer before it tests for a column, so the
+      // inventory tests it in the same order or it reports a lie
+      cls = 'فتحة';
+    } else if (colShaped(p) && !(_isSlabLayer(p.layer) && !_isFlatSlabLayer(p.layer))) {
+      cls = 'عمود';
+    } else if (wallShaped(p) ||
+        (_isWallLayer(p.layer) && p.type == 'LWPOLYLINE' && p.closed) ||
+        p.layer == '0wall') {
+      cls = 'حائط';
+    } else if (_isStairLayer(p.layer)) {
+      cls = 'سلم';
+    } else if (_isSlabLayer(p.layer) && p.type == 'LWPOLYLINE') {
+      cls = 'بلاطة';
+    } else if (_isBeamLayer(p.layer)) {
+      cls = 'كمرة';
+    } else if (p.type == 'LINE' || p.type == 'LWPOLYLINE' || p.type == 'POLYLINE') {
+      // A long thin line that no name claims is what a beam looks like when its
+      // layer is called something the code has never seen. It is not adopted on
+      // that guess - it is offered to him as a beam candidate, counted with its
+      // length, and left out of the design until he says yes.
+      var len = 0.0;
+      if (p.type == 'LINE' && p.xs.length > 1) {
+        len = math.sqrt(math.pow(p.xs[1] - p.xs[0], 2) + math.pow(p.ys[1] - p.ys[0], 2));
+      } else {
+        for (var i = 1; i < p.xs.length; i++) {
+          len += math.sqrt(math.pow(p.xs[i] - p.xs[i - 1], 2) + math.pow(p.ys[i] - p.ys[i - 1], 2));
+        }
+      }
+      if (len >= 1.5) {
+        cls = 'خط طويل — مرشح ككمرة (بانتظار تأكيدك)';
+        beamCandidates[p.layer] = (beamCandidates[p.layer] ?? 0) + 1;
+        candidateLength[p.layer] = (candidateLength[p.layer] ?? 0) + len;
+      } else {
+        cls = 'غير مصنَّف';
+        unplacedByLayer[p.layer] = (unplacedByLayer[p.layer] ?? 0) + 1;
+      }
+    } else {
+      cls = 'غير مقروء (${p.type})';
+      unplacedByLayer[p.layer] = (unplacedByLayer[p.layer] ?? 0) + 1;
+    }
+    final m = layerClasses.putIfAbsent(p.layer, () => <String, int>{});
+    m[cls] = (m[cls] ?? 0) + 1;
+  }
+  final unplaced = <String>[
+    for (final e in unplacedByLayer.entries)
+      '${e.key}: ${e.value} كيانًا لم يُصنَّف — يظهر في القائمة ولا يدخل التحليل',
+    for (final e in beamCandidates.entries)
+      '${e.key}: ${e.value} خطًا طويلًا (${(candidateLength[e.key] ?? 0).toStringAsFixed(1)} م) — '
+          'مرشح ككمرة ولم يُعتمد بعد'
+  ];
+
   return DxfReport(
+    layerClasses: layerClasses,
+    unplaced: unplaced,
     entityCount: parsed.length,
     layers: layerCount,
     columnsRaw: colEnts.length,
@@ -5000,6 +5078,88 @@ class _DxfPageState extends State<DxfPage> {
   String _error = '';
   bool _busy = false;
 
+  // the analysis server: the chain needs numpy and a minute, so it runs there
+  final _srv = TextEditingController(text: 'http://192.168.1.10:8077');
+  String _srvNote = 'اكتب عنوان الجهاز اللي عليه السيرفر (بيظهر لما تشغّله)';
+  bool _srvBusy = false;
+  List<String> _srvSheets = const [];
+  Map<String, String> _srvUrls = const {};
+  Uint8List? _srvImage;
+
+  /// The bearing and the envelope the chain needs, from the drawing and from his
+  /// own bearing capacity. Nothing here is a design number: the chain designs.
+  Map<String, dynamic> _raftFor(DxfReport rep) {
+    final xs = rep.columns.map((c) => c.cx).toList();
+    final ys = rep.columns.map((c) => c.cy).toList();
+    final w = xs.isEmpty ? 0.0 : xs.reduce(math.max) - xs.reduce(math.min);
+    final l = ys.isEmpty ? 0.0 : ys.reduce(math.max) - ys.reduce(math.min);
+    return {
+      'qAllow': 156.9, // his bearing capacity, 1.6 kg/cm2
+      'floors': 10,
+      'raftW': w,
+      'raftL': l,
+      'raftArea': w * l,
+      'footprint': rep.columns.length,
+    };
+  }
+
+  Future<void> _runOnServer() async {
+    final rep = _rep;
+    if (rep == null) return;
+    final base = Uri.tryParse(_srv.text.trim());
+    if (base == null || !base.hasScheme) {
+      setState(() => _srvNote = 'العنوان مش صالح — اكتبه بالشكل http://192.168.1.10:8077');
+      return;
+    }
+    setState(() {
+      _srvBusy = true;
+      _srvSheets = const [];
+      _srvUrls = const {};
+      _srvImage = null;
+      _srvNote = 'بجهّز الملفات الخمسة من اللي قرأته...';
+    });
+    try {
+      final files = planInputs(rep, raft: _raftFor(rep));
+      setState(() => _srvNote = 'بعتت ${files.length} ملفات للسيرفر، بستنى الرد...');
+      final runId = await startOnServer(base: base, files: files);
+      setState(() => _srvNote = 'السيرفر بدأ التشغيل (${runId.substring(0, 8)})...');
+      Map<String, dynamic> st = const {};
+      for (var i = 0; i < 120; i++) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        st = await statusOnServer(base: base, runId: runId);
+        final state = '${st['state']}';
+        setState(() => _srvNote = state == 'done'
+            ? 'خلص في ${st['seconds']} ثانية'
+            : 'شغّال... ${st['elapsed'] ?? i * 3} ثانية');
+        if (state == 'done' || state == 'failed') break;
+      }
+      if ('${st['state']}' == 'failed') {
+        setState(() => _srvNote = 'السيرفر رفض: ${st['error']}');
+        return;
+      }
+      final sheets = [for (final x in (st['sheets'] as List? ?? const [])) '$x'];
+      final urls = <String, String>{
+        for (final e in ((st['sheet_urls'] as Map?) ?? const {}).entries)
+          '${e.key}': '${e.value}'
+      };
+      setState(() {
+        _srvSheets = sheets;
+        _srvUrls = urls;
+        _srvNote = sheets.isEmpty ? 'رد السيرفر من غير ورق' : 'وصل ${sheets.length} ورقات';
+      });
+      if (sheets.isNotEmpty && urls[sheets.first] != null) {
+        final png = await fetchSheet(base, urls[sheets.first]!);
+        if (mounted) setState(() => _srvImage = png);
+      }
+    } on AnalyseServiceError catch (e) {
+      setState(() => _srvNote = 'مشكلة: $e');
+    } catch (e) {
+      setState(() => _srvNote = 'مشكلة: $e');
+    } finally {
+      if (mounted) setState(() => _srvBusy = false);
+    }
+  }
+
   void _fail(String m) => setState(() {
         _error = m;
         _rep = null;
@@ -5133,9 +5293,65 @@ class _DxfPageState extends State<DxfPage> {
               _card('ما قرأه من الملف', [
                 'الملف: $_name',
                 'عدد الكيانات المقروءة: ${n(r.entityCount)}',
-                'الطبقات: ${r.layers.entries.map((e) => '${e.key} (${e.value})').join(' — ')}',
+                for (final e in r.layerClasses.entries)
+                  'الطبقة ${e.key}: ${e.value.values.fold<int>(0, (a, b) => a + b)} كيانًا — '
+                      '${e.value.entries.map((k) => '${k.key} ${k.value}').join('، ')}',
+                if (r.unplaced.isEmpty)
+                  'كل كيان في الملف دخل التصنيف'
+                else
+                  for (final u in r.unplaced) 'لم يُصنَّف — $u',
                 'الوحدات: ${r.unitsInferred ? 'استُنتجت من المدى' : 'من الهيدر (${r.unitsCode})'} — معامل ${r.unitsScale}',
               ]),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: kLine),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('التصميم على السيرفر',
+                        style: _cairo(fontSize: 13, fontWeight: FontWeight.w700, color: kNavy)),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _srv,
+                      textDirection: TextDirection.ltr,
+                      style: _cairo(fontSize: 12),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        labelText: 'عنوان السيرفر',
+                        hintText: 'http://192.168.1.10:8077',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _rep == null || _srvBusy ? null : _runOnServer,
+                      icon: const Icon(Icons.play_arrow),
+                      label: Text(_srvBusy ? 'بيشتغل...' : 'شغّل التصميم'),
+                      style: FilledButton.styleFrom(backgroundColor: kNavy, foregroundColor: kGold),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(_srvNote, style: _cairo(fontSize: 11.5, color: kNavy)),
+                    if (_srvSheets.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [for (final n in _srvSheets) Chip(label: Text(n, style: _cairo(fontSize: 10)))],
+                        ),
+                      ),
+                    if (_srvImage != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Image.memory(_srvImage!, fit: BoxFit.contain),
+                      ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               _card('الأعمدة والتنقية', [
                 'كيانات العمود في الملف: ${n(r.columnsRaw)}',

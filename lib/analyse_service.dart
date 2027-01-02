@@ -97,6 +97,66 @@ Future<AnalyseRun> analyseOnServer({
   }
 }
 
+/// Start the chain and return at once with the run id. The chain takes a minute
+/// or more on a real drawing, so the app asks about the run instead of holding a
+/// socket open and showing nothing.
+Future<String> startOnServer({
+  required Uri base,
+  required Map<String, String> files,
+  Duration timeout = const Duration(seconds: 60),
+  http.Client? client,
+}) async {
+  final missing = [
+    for (final e in analyseFields.entries)
+      if (!files.containsKey(e.value)) e.value
+  ];
+  if (missing.isNotEmpty) {
+    throw AnalyseServiceError('missing inputs: ${missing.join(', ')}');
+  }
+  final req = http.MultipartRequest('POST', _join(base, '/api/analyse-dxf/start'));
+  for (final e in analyseFields.entries) {
+    req.files.add(http.MultipartFile.fromBytes(e.key, utf8.encode(files[e.value]!),
+        filename: e.value, contentType: _json));
+  }
+  final c = client ?? http.Client();
+  try {
+    final streamed = await c.send(req).timeout(timeout);
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode != 200) throw AnalyseServiceError(_reason(res));
+    final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final id = j['run_id'];
+    if (id is! String || id.isEmpty) {
+      throw AnalyseServiceError('the server did not name the run');
+    }
+    return id;
+  } on TimeoutException {
+    throw AnalyseServiceError('the server did not answer within ${timeout.inSeconds} s');
+  } finally {
+    if (client == null) c.close();
+  }
+}
+
+/// What the server says about a run: its state, how long it has been going, and
+/// on success the sheets it can fetch. On failure, the chain's own words.
+Future<Map<String, dynamic>> statusOnServer({
+  required Uri base,
+  required String runId,
+  http.Client? client,
+}) async {
+  final c = client ?? http.Client();
+  try {
+    final res = await c
+        .get(_join(base, '/api/analyse-dxf/$runId/status'))
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode != 200) throw AnalyseServiceError(_reason(res));
+    return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  } on TimeoutException {
+    throw AnalyseServiceError('the server did not answer the status request');
+  } finally {
+    if (client == null) c.close();
+  }
+}
+
 /// Fetch one rendered sheet by the path the run returned.
 Future<Uint8List> fetchSheet(Uri base, String path,
     {Duration timeout = const Duration(minutes: 2), http.Client? client}) async {
