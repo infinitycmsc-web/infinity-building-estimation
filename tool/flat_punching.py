@@ -2,9 +2,15 @@
 """Punching at the flat slab columns, and what each fix buys.
 
 Capacity uses the repo's own form: q = 0.16 sqrt(fcu/1.5) = 0.653 N/mm2 on the
-perimeter at d/2 from the column face. The demand is the flat slab's own share
-of that column over the nine floors above the first floor slab - the beam loads
-a column also carries never pass through the slab, so they are not in it.
+perimeter at d/2 from the column face.
+
+THE DEMAND IS ONE FLOOR, NOT THE FLOORS ABOVE. Punching at a slab-column joint is
+the load that slab transfers into the column. The axial a column accumulates
+over the storeys above it passes down the column, not through this slab, and it
+is a column or footing question. This file used to multiply the per-floor load
+by FLOORS_ABOVE = 1                # one floor: the slab transfers its own load, not the storeys above, which made every ratio about ten times too big and produced
+"every column fails at 200 mm, worst 5.52" - a number that was wrong and was
+reported before it was caught. The per-floor value is now used as it is.
 """
 import json, math, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -13,7 +19,7 @@ OUT = os.environ.get('PLAN_OUT') or '/downloads'
 D = lambda f: json.load(open(os.path.join(DOCS, f)))
 from ecp203 import FCU, GAMMA_C as GAMMA, punch_stress
 QCU = punch_stress(FCU, GAMMA)               # 0.653 N/mm2, from tool/ecp203.py
-FLOORS_ABOVE = 9
+FLOORS_ABOVE = 1                # one floor: the slab transfers its own load, not the storeys above
 F2F = 2.80
 COVER, BAR = 20.0, 8.0
 
@@ -46,7 +52,7 @@ def main():
     for m, perFloor in sorted(flat.items(), key=lambda kv: -kv[1]):
         if perFloor < 1:
             continue
-        N = perFloor * FLOORS_ABOVE
+        N = perFloor                 # one floor's load, see the note at the top
         c = colBy[m]
         b, t = c['w'] * 1000, c['h'] * 1000
         d225 = 225 - COVER - BAR

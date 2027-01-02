@@ -332,7 +332,21 @@ if __name__ == '__main__':
     tot = sum(loads[m]['wTotal'] * beamDir(beamByMark[m])[2] for m in loads)
     area = sum(loads[m]['trib'] * beamDir(beamByMark[m])[2] for m in loads)
     print(f'beam line load total {tot:9.1f} kN  (factored, per floor)')
-    print(f'tributary area carried by the beam grid {area:7.1f} m2 of the 280.3 m2 footprint')
+    def _shoelace(pts):
+        a = 0.0
+        for i in range(len(pts)):
+            x1, y1 = pts[i]; x2, y2 = pts[(i + 1) % len(pts)]
+            a += x1 * y2 - x2 * y1
+        return abs(a) / 2
+    _seen, _tot = set(), 0.0
+    for _p in slabs:
+        _k = tuple(sorted((round(px, 3), round(py, 3)) for px, py in _p['pts']))
+        if _k in _seen:
+            continue
+        _seen.add(_k)
+        _tot += _shoelace(_p['pts'])
+    print(f'beam line load built on the old strip tributary of {area:7.1f} m2 - kept only to '
+          f'compare with the sampled split printed below, not used for any load')
     print('thicknesses used:', sorted({loads[m]['t'] for m in loads}))
     for m in sorted(beamByMark)[:5]:
         print(m, {k: (round(v,2) if isinstance(v,float) else v) for k,v in loads[m].items()})
@@ -342,8 +356,13 @@ if __name__ == '__main__':
 # The slab load goes to the nearest member: every square metre of the floor is
 # given to the beam it is closest to, which is what a slab does between beams.
 # Sampling the floor this way keeps the total: the sampled area IS the floor.
-FOOT = dict(x0=min(c['cx'] for c in cols) - 0.0, x1=max(c['cx'] for c in cols) + 0.0,
-            y0=min(c['cy'] for c in cols) - 0.0, y1=max(c['cy'] for c in cols) + 0.0)
+# The sampling box is the floor he drew, not the ring of column centres: a box
+# between the outer columns cuts the perimeter strip of every slab panel, and
+# that strip is floor that carries load. 26 m2 per floor went missing that way.
+FOOT = dict(x0=min(p[0] for s in slabs for p in s['pts']),
+            x1=max(p[0] for s in slabs for p in s['pts']),
+            y0=min(p[1] for s in slabs for p in s['pts']),
+            y1=max(p[1] for s in slabs for p in s['pts']))
 VOID = dict(x0=31.171, x1=33.475, y0=15.821, y1=18.411)   # the stair well
 
 def panelThickAt(x, y):
@@ -358,22 +377,28 @@ def panelThickAt(x, y):
                 best, ba = s['thickness'], a
     return best
 
+def inAnySlab(x, y):
+    """Is this point on a slab panel he drew? The floor is the panels, not the
+    rectangle around the columns: the two blocks are 14 m apart, and a footprint
+    box spanning both would load 320 m2 of nothing as if it were floor."""
+    for s in slabs:
+        if inPoly(x, y, s['pts']):
+            return True
+    return False
+
+
 def build_cells(step=0.10):
     cells = []
     y = FOOT['y0'] + step / 2
     while y < FOOT['y1']:
         x = FOOT['x0'] + step / 2
         while x < FOOT['x1']:
-            if not (VOID['x0'] <= x <= VOID['x1'] and VOID['y0'] <= y <= VOID['y1']):
+            if not (VOID['x0'] <= x <= VOID['x1'] and VOID['y0'] <= y <= VOID['y1']) \
+                    and inAnySlab(x, y):
                 cells.append((x, y, step * step))
             x += step
         y += step
     return cells
-
-# The flat slab: his 0s20 layer is a flat slab, so its load goes to the columns
-# directly and never to a beam. The boundary is the polygon he drew, not a
-# rectangle around it.
-FLAT_POLY = [s['pts'] for s in slabs if s['layer'] == '0s20']
 
 def inPoly(x, y, poly):
     inside = False
@@ -386,6 +411,41 @@ def inPoly(x, y, poly):
             if x < xin:
                 inside = not inside
     return inside
+
+# The flat plate: a 0s20 panel carries to its columns directly and never to a
+# beam. 0s20 is his 200 mm layer, and he draws the left block's whole floor on it
+# as well as the right block's plate, so the layer alone does not say which is
+# the plate. The plate is the 0s20 panel with no beam inside it; the left block
+# is a beam-and-slab floor at 200 mm and its load goes to its beams.
+def _flat_polys():
+    """Which 0s20 panel is the plate.
+
+    0s20 is his 200 mm layer and he draws the left block's lower floor on it as
+    well as the right block's plate, so the layer alone does not say. The plate
+    is the panel whose block has no beam anywhere except on its own edges: a
+    beam floor always has at least one beam crossing the middle of a panel, and
+    the right block now has three edge beams and nothing else. A beam lying on
+    the panel's own edge (within 0.5 m of it) is an edge beam, not evidence of a
+    beam floor.
+    """
+    def near_edge(b, pts):
+        mx, my = (b['x1'] + b['x2']) / 2, (b['y1'] + b['y2']) / 2
+        return min(distPointSeg(mx, my, pts[i][0], pts[i][1],
+                                pts[(i + 1) % len(pts)][0],
+                                pts[(i + 1) % len(pts)][1])[0]
+                   for i in range(len(pts))) <= 0.5
+    out = []
+    for q in [r for r in slabs if r['layer'] == '0s20']:
+        pts = q['pts']
+        x0, x1 = min(p[0] for p in pts) - 1.0, max(p[0] for p in pts) + 1.0
+        inblock = [b for b in beams if x0 <= (b['x1'] + b['x2']) / 2 <= x1]
+        if inblock and all(near_edge(b, pts) for b in inblock):
+            out.append(pts)
+    return out
+
+FLAT_POLY = _flat_polys()
+print(f'0s20 panels {len([q for q in slabs if q["layer"] == "0s20"])}, '
+      f'of which the plate (no beam inside) {len(FLAT_POLY)}')
 
 def inFlat(x, y):
     return any(inPoly(x, y, p) for p in FLAT_POLY)
@@ -430,12 +490,14 @@ def slab_load(step=0.10):
                 cArea[c['mark']] += a
                 cSum[c['mark']] += s * a
                 cSumF[c['mark']] += f * a
-            flatArea += a
+                flatArea += a
         else:
             b, _ = nearestBeam(x, y)
             area[b['mark']] += a
             wsum[b['mark']] += s * a
             wsumF[b['mark']] += f * a
+    # flatArea is the area that reaches a column with no beam on the way; the
+    # plate's edge strip goes into a beam and is counted there, not twice.
     return dict(area=area, service=wsum, factored=wsumF, totalArea=sum(area.values()) + flatArea,
                 beamArea=sum(area.values()), flatArea=flatArea,
                 colArea=cArea, colService=cSum, colFactored=cSumF,
@@ -516,6 +578,15 @@ for m, pts in stationList.items():
 
 SLAB = slab_load(0.10)
 SERVICE = bool(os.environ.get('FRAME_SERVICE'))
+if __name__ == '__main__':
+    _b, _p = SLAB['beamArea'], SLAB['flatArea']
+    print(f'the floor, sampled: {SLAB["totalArea"]:7.1f} m2 = through the beam grid {_b:7.1f} m2 '
+          f'({100*_b/SLAB["totalArea"]:.0f}%) + straight to columns, no beam path {_p:7.1f} m2 '
+          f'({100*_p/SLAB["totalArea"]:.0f}%)')
+    print(f'  per floor: beams {sum(SLAB["service"].values()):7.1f} kN service, '
+          f'{sum(SLAB["factored"].values()):7.1f} kN factored; plate '
+          f'{sum(SLAB["colService"].values()):7.1f} kN service, '
+          f'{sum(SLAB["colFactored"].values()):7.1f} kN factored')
 
 LEVELS = C['storeys']
 H = C['storeyHeight']

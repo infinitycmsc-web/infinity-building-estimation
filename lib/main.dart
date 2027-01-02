@@ -4504,7 +4504,15 @@ DxfReport analyseDxf(String raw) {
       if (looksCopy) {
         columns = left; // a copy of the same floor: analyse one, report the copy
       } else {
-        columns = kept; // two different blocks: both are the job
+        // two different blocks: both are the job. The left block keeps its own order
+        // so the marks he already has (C1..C29) do not move; the other block follows.
+        final idx = {for (var i = 0; i < kept.length; i++) kept[i]: i};
+        columns = List<DxfEnt>.from(kept)
+          ..sort((a, b) {
+            final fa = a.cx < cut ? 0 : 1, fb = b.cx < cut ? 0 : 1;
+            if (fa != fb) return fa - fb;
+            return (idx[a] ?? 0) - (idx[b] ?? 0);
+          });
         cut = double.nan;
       }
     } else {
