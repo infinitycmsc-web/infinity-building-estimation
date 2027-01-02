@@ -15,7 +15,7 @@ void main() {
         File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync());
     final rep = analyseDxf(raw);
     final raft = jsonDecode(File('docs/raft.json').readAsStringSync()) as Map<String, dynamic>;
-    final files = planInputs(rep, raft: raft);
+    final files = planInputs(rep, raft: raft, floors: 10);
     final dir = Directory('/tmp/inputs')..createSync(recursive: true);
     for (final e in files.entries) {
       File('${dir.path}/${e.key}').writeAsStringSync(e.value);

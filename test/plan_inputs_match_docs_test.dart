@@ -16,7 +16,7 @@ void main() {
         File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync()));
     final raft = jsonDecode(File('docs/raft.json').readAsStringSync()) as Map<String, dynamic>;
 
-    final built = planInputs(rep, raft: raft);
+    final built = planInputs(rep, raft: raft, floors: 10);
 
     for (final name in built.keys) {
       final committed = File('docs/$name');

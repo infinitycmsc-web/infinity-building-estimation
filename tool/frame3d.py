@@ -34,6 +34,31 @@ _INPUTS = ('plan_geometry.json', 'beam_depths.json', 'raft_columns.json',
            'loads_design.json', 'column_bars_table.json', 'continuity_list.json')
 
 
+def _storeys_from_inputs():
+    """The floor count is an input, never a constant.
+
+    raft_columns.json carries the floors the caller designed for; FRAME_STOREYS
+    overrides it for a sensitivity run. This was the literal 10, so every plan
+    that reached the chain was designed as a ten-storey building whatever the
+    drawing and the app said.
+    """
+    env = os.environ.get('FRAME_STOREYS')
+    if env:
+        return max(1, int(float(env)))
+    try:
+        r = json.load(open(os.path.join(DOCS, 'raft_columns.json')))
+        n = int(float((r.get('raft') or {}).get('floors') or 0))
+        if n >= 1:
+            return n
+    except Exception:
+        pass
+    raise SystemExit('frame3d: raft_columns.json carries no floor count - set '
+                     'raft.floors or FRAME_STOREYS; refusing to guess a building height')
+
+
+STOREYS = _storeys_from_inputs()
+
+
 def _frame_key():
     h = hashlib.sha256()
     for name in _INPUTS:
@@ -54,6 +79,10 @@ def _frame_key():
         except Exception:
             h.update(b'widths=?')
     h.update(b'service=' + os.environ.get('FRAME_SERVICE', '').encode())
+    # every input the answer depends on belongs in the key: the storey count was
+    # left out, so a four-storey run would have been answered from a ten-storey
+    # solve and printed as if it were new
+    h.update(b'storeys=' + str(STOREYS).encode())
     return h.hexdigest()[:32]
 
 
@@ -65,7 +94,7 @@ if os.path.exists(_CACHED):
     sys.exit(0)
 
 CHOICES = dict(
-    storeys=10,
+    storeys=STOREYS,
     storeyHeight=2.80,          # m, floor to floor; his file carries no levels
     concreteUnit=25.0,          # kN/m3
     fcu=25.0, fy=350.0,         # N/mm2 design values used throughout the repo

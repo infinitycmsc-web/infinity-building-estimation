@@ -15,7 +15,7 @@ Map<String, String> planInputs(
   DxfReport rep, {
   double slabT = 0.20,
   String use = 'residential',
-  int floors = 10,
+  required int floors,
   double storeyHeight = 3.0,
   required Map<String, dynamic> raft,
 }) {

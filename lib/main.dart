@@ -208,6 +208,9 @@ class AppModel extends ChangeNotifier {
   PlanAnalysis? dxfPlan;
   DxfOut? sheetsOut;
   String dxfName = '';
+  // where the analysis server is, once he has typed it: retyping an address that
+  // changes with the network is how a working server gets reported as broken
+  String serverUrl = '';
 
   void setDxf(DxfReport rep, String name) {
     dxf = rep;
@@ -263,6 +266,7 @@ class AppModel extends ChangeNotifier {
       length = (m['length'] as num?)?.toDouble() ?? length;
       width = (m['width'] as num?)?.toDouble() ?? width;
       floors = (m['floors'] as num?)?.toInt() ?? floors;
+      serverUrl = (m['server'] as String?) ?? serverUrl;
       adminPct = (m['admin'] as num?)?.toDouble() ?? adminPct;
       contPct = (m['cont'] as num?)?.toDouble() ?? contPct;
       projectNotes = (m['n1'] as String?) ?? '';
@@ -286,6 +290,7 @@ class AppModel extends ChangeNotifier {
         'length': length,
         'width': width,
         'floors': floors,
+        'server': serverUrl,
         'admin': adminPct,
         'cont': contPct,
         'n1': projectNotes,
@@ -5097,7 +5102,7 @@ class _DxfPageState extends State<DxfPage> {
   }
 
   // the analysis server: the chain needs numpy and a minute, so it runs there
-  final _srv = TextEditingController(text: 'http://192.168.1.10:8077');
+  final _srv = TextEditingController();
   String _srvNote = 'اكتب عنوان الجهاز اللي عليه السيرفر (بيظهر لما تشغّله)';
   bool _srvBusy = false;
   List<String> _srvSheets = const [];
@@ -5113,7 +5118,7 @@ class _DxfPageState extends State<DxfPage> {
     final l = ys.isEmpty ? 0.0 : ys.reduce(math.max) - ys.reduce(math.min);
     return {
       'qAllow': 156.9, // his bearing capacity, 1.6 kg/cm2
-      'floors': 10,
+      'floors': app.floors, // his own floor count, never a number typed here
       'raftW': w,
       'raftL': l,
       'raftArea': w * l,
@@ -5126,9 +5131,13 @@ class _DxfPageState extends State<DxfPage> {
     if (rep == null) return;
     final base = Uri.tryParse(_srv.text.trim());
     if (base == null || !base.hasScheme) {
-      setState(() => _srvNote = 'العنوان مش صالح — اكتبه بالشكل http://192.168.1.10:8077');
+      setState(() => _srvNote = 'العنوان مش صالح — اكتبه بالشكل http://192.168.1.10:8000');
       return;
     }
+    // remember it: the address only changes with the network, and retyping it on
+    // every launch is how a server that is running gets reported as broken
+    app.serverUrl = _srv.text.trim();
+    app.save();
     setState(() {
       _srvBusy = true;
       _srvSheets = const [];
@@ -5137,7 +5146,7 @@ class _DxfPageState extends State<DxfPage> {
       _srvNote = 'بجهّز الملفات الخمسة من اللي قرأته...';
     });
     try {
-      final files = planInputs(rep, raft: _raftFor(rep));
+      final files = planInputs(rep, raft: _raftFor(rep), floors: app.floors);
       setState(() => _srvNote = 'بعتت ${files.length} ملفات للسيرفر، بستنى الرد...');
       final runId = await startOnServer(base: base, files: files);
       setState(() => _srvNote = 'السيرفر بدأ التشغيل (${runId.substring(0, 8)})...');
@@ -5232,6 +5241,9 @@ class _DxfPageState extends State<DxfPage> {
   @override
   Widget build(BuildContext context) {
     final r = _rep;
+    // the saved address arrives asynchronously, so it is picked up here rather
+    // than in initState: an empty box on every launch is the same as no memory
+    if (_srv.text.isEmpty && app.serverUrl.isNotEmpty) _srv.text = app.serverUrl;
     return Scaffold(
       backgroundColor: kBg,
       body: SafeArea(
@@ -5344,7 +5356,7 @@ class _DxfPageState extends State<DxfPage> {
                       decoration: const InputDecoration(
                         isDense: true,
                         labelText: 'عنوان السيرفر',
-                        hintText: 'http://192.168.1.10:8077',
+                        hintText: 'http://192.168.1.10:8000',
                       ),
                     ),
                     const SizedBox(height: 8),

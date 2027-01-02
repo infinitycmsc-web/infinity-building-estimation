@@ -20,7 +20,7 @@ void main() {
         File('/workspace/fixtures/plan3-33487b67-d51fa36d.dxf').readAsBytesSync()));
     final raft = jsonDecode(File('docs/raft.json').readAsStringSync()) as Map<String, dynamic>;
 
-    final files = planInputs(rep, raft: raft);
+    final files = planInputs(rep, raft: raft, floors: 10);
     final run = await analyseOnServer(base: base, files: files);
 
     expect(run.sheets.length, 6, reason: 'the chain renders six sheets');

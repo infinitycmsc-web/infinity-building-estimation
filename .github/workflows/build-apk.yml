@@ -40,6 +40,12 @@ jobs:
           ls -l assets/fonts/
           sed -i 's/android:label="[^"]*"/android:label="INFINITY"/' android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
+          # flutter create puts INTERNET only in the debug and profile manifests, so a
+          # release APK cannot open a socket at all; and targetSdk 36 blocks plain http
+          # to the office laptop unless cleartext is allowed. Both belong in main.
+          sed -i 's|<manifest \(.*\)>|<manifest \1><uses-permission android:name="android.permission.INTERNET"/>|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<application android:usesCleartextTraffic="true"|' android/app/src/main/AndroidManifest.xml
+          grep -n 'INTERNET\|usesCleartextTraffic' android/app/src/main/AndroidManifest.xml
           # compileSdk only when the generated file still uses the old token
           if [ -f android/app/build.gradle.kts ] && grep -q 'flutter.compileSdkVersion' android/app/build.gradle.kts; then
             sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
