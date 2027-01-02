@@ -5067,7 +5067,15 @@ class DxfPlanPainter extends CustomPainter {
 }
 
 class DxfPage extends StatefulWidget {
-  const DxfPage({super.key});
+  /// [initial] opens the page on a drawing that is already read, which is how a
+  /// test renders this screen without a file picker. It is the same screen.
+  const DxfPage({super.key, this.initial, this.initialName = '', this.showServer = true});
+  final DxfReport? initial;
+  final String initialName;
+
+  /// The server card is left out of a picture taken before the server works, so a
+  /// preview never advertises a control that does nothing.
+  final bool showServer;
   @override
   State<DxfPage> createState() => _DxfPageState();
 }
@@ -5077,6 +5085,16 @@ class _DxfPageState extends State<DxfPage> {
   String _name = '';
   String _error = '';
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final init = widget.initial;
+    if (init != null) {
+      _rep = init;
+      _name = widget.initialName;
+    }
+  }
 
   // the analysis server: the chain needs numpy and a minute, so it runs there
   final _srv = TextEditingController(text: 'http://192.168.1.10:8077');
@@ -5230,7 +5248,7 @@ class _DxfPageState extends State<DxfPage> {
                     Text('تحليل ملف DXF',
                         style: _cairo(
                             fontSize: 20, fontWeight: FontWeight.w800, color: kNavy)),
-                    Text('يُقرأ على الجهاز — لا يُرفع لأي سيرفر',
+                    Text('الملف يُقرأ على الموبايل — والتصميم يشتغل على سيرفر جهازك',
                         style: _cairo(fontSize: 11, color: kMuted)),
                   ],
                 ),
@@ -5293,9 +5311,12 @@ class _DxfPageState extends State<DxfPage> {
               _card('ما قرأه من الملف', [
                 'الملف: $_name',
                 'عدد الكيانات المقروءة: ${n(r.entityCount)}',
-                for (final e in r.layerClasses.entries)
-                  'الطبقة ${e.key}: ${e.value.values.fold<int>(0, (a, b) => a + b)} كيانًا — '
-                      '${e.value.entries.map((k) => '${k.key} ${k.value}').join('، ')}',
+                for (final e in r.layerClasses.entries) ...[
+                  // one number per line: two numbers with Arabic between them get
+                  // reordered by the shaper and read as the same number twice
+                  '${e.key} — ${e.value.values.fold<int>(0, (a, b) => a + b)} كيانًا',
+                  '      ${e.value.entries.map((k) => '${k.key} ${k.value}').join('، ')}',
+                ],
                 if (r.unplaced.isEmpty)
                   'كل كيان في الملف دخل التصنيف'
                 else
@@ -5303,7 +5324,7 @@ class _DxfPageState extends State<DxfPage> {
                 'الوحدات: ${r.unitsInferred ? 'استُنتجت من المدى' : 'من الهيدر (${r.unitsCode})'} — معامل ${r.unitsScale}',
               ]),
               const SizedBox(height: 12),
-              Container(
+              if (widget.showServer) Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -5353,7 +5374,7 @@ class _DxfPageState extends State<DxfPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              _card('الأعمدة والتنقية', [
+              _card('الأعمدة والاستبعاد', [
                 'كيانات العمود في الملف: ${n(r.columnsRaw)}',
                 if (r.columns.any((c) => !_isColLayer(c.layer)))
                   'منها ${n(r.columns.where((c) => !_isColLayer(c.layer)).length)} عمودًا على طبقة غير طبقة الأعمدة ('
@@ -5379,8 +5400,8 @@ class _DxfPageState extends State<DxfPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              _card('الحوائط القصية والسلالم', [
-                'الحوائط القصية: ${n(r.shearWalls.length)}'
+              _card('حوائط القص والسلالم', [
+                'حوائط القص: ${n(r.shearWalls.length)}'
                     '${r.shearWalls.isEmpty ? '' : ' — سماكة ${dec(r.wallThickness * 100)} سم، طول ${dec(r.wallLength)} م'}',
                 for (final w in r.shearWalls)
                   'حائط ${dec(math.min(w.maxX - w.minX, w.maxY - w.minY) * 100)} × ${dec(math.max(w.maxX - w.minX, w.maxY - w.minY) * 100)} سم — ${w.layer}',
@@ -7486,7 +7507,7 @@ List<DriftCheck> driftChecks(DxfReport rep, PlanAnalysis plan, double fb,
     if (rep.shearWalls.isEmpty) {
       notes.add('لا حوائط قصية في الملف: كل القص على الكمرات والأعمدة.');
     } else if (wn == 0) {
-      notes.add('الحوائط القصية في الملف تعمل في الاتجاه الآخر فقط.');
+      notes.add('حوائط القص في الملف تعمل في الاتجاه الآخر فقط.');
     }
     notes.add('الافتراض: الحوائط كابولي بين طابقين، وأعمدة بنصف عزمها (تشقق)، والكمرات غير محسوبة — فالإطار أطرى من الحقيقة ونصيب الحوائط لا يقل عن هذا.');
     return DriftCheck(dir, wk, fk, share, 1 - share, wn, rep.columns.length, fb,
